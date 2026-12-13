@@ -64,6 +64,9 @@ final class AudioEngine: NSObject {
     private var playGen = 0
 
     private var timeObserver: Any?
+    // Le lecteur qui a posé timeObserver : AVPlayer.removeTimeObserver lève une NSException
+    // (donc plante l'app) si on le retire d'un autre lecteur que celui qui l'a créé.
+    private var timeObserverPlayer: AVPlayer?
     private var itemEndObserver: NSObjectProtocol?
     private var itemStatusObs: NSKeyValueObservation?
     private var nextItemStatusObs: NSKeyValueObservation?
@@ -307,8 +310,7 @@ final class AudioEngine: NSObject {
         if let tok = itemEndObserver { NotificationCenter.default.removeObserver(tok); itemEndObserver = nil }
         itemStatusObs = nil
         rateObs = nil
-        if let obs = timeObserver, let p = player { p.removeTimeObserver(obs) }
-        timeObserver = nil
+        removeProgressObserver()
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         player = nil
@@ -441,7 +443,7 @@ final class AudioEngine: NSObject {
         if let tok = itemEndObserver { NotificationCenter.default.removeObserver(tok); itemEndObserver = nil }
         itemStatusObs = nil
         rateObs = nil
-        if let obs = timeObserver { player?.removeTimeObserver(obs); timeObserver = nil }
+        removeProgressObserver()
         player?.pause()
         player?.replaceCurrentItem(with: nil)
 
@@ -531,6 +533,8 @@ final class AudioEngine: NSObject {
     }
 
     private func onPlaybackFailure(_ item: AVPlayerItem) {
+        NSLog("[sevenz-audio] lecture KO pour %@ (%@) : %@", current.videoId,
+              retriedWithProxy ? "proxy" : "direct", String(describing: item.error))
         // Un échec sur l'URL directe googlevideo retente via le proxy une fois.
         if !retriedWithProxy, let fb = currentFallbackUrl, !fb.isEmpty {
             retriedWithProxy = true
@@ -565,12 +569,19 @@ final class AudioEngine: NSObject {
         lastIsPlaying = (player?.rate ?? 0) > 0 || player?.timeControlStatus == .playing
     }
 
+    private func removeProgressObserver() {
+        if let obs = timeObserver { timeObserverPlayer?.removeTimeObserver(obs) }
+        timeObserver = nil
+        timeObserverPlayer = nil
+    }
+
     private func startProgressObserver() {
-        if let obs = timeObserver, let p = player { p.removeTimeObserver(obs) }
+        removeProgressObserver()
         timeObserver = player?.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: checkIntervalSec, preferredTimescale: 30),
             queue: .main
         ) { [weak self] _ in self?.onPeriodicTick() }
+        timeObserverPlayer = player
     }
 
     // MARK: - Résolution d'URL (backend)
@@ -599,7 +610,10 @@ final class AudioEngine: NSObject {
         guard let data = UserDefaults.standard.data(forKey: AudioEngine.urlCacheKey),
               let saved = try? JSONDecoder().decode([String: CachedUrl].self, from: data) else { return }
         let now = Date()
-        urlCache = saved.filter { $0.value.expiresAt > now }
+        // Écarte les entrées empoisonnées par une ancienne version (adresse = racine de l'API).
+        urlCache = saved.filter {
+            $0.value.expiresAt > now && ($0.value.url.contains("/videoplayback") || $0.value.url.contains("/audio/"))
+        }
     }
 
     private func saveUrlCache() {
@@ -649,8 +663,10 @@ final class AudioEngine: NSObject {
             let best = streams.filterAudioOnly()
                 .filter { $0.fileExtension == .m4a }
                 .highestAudioBitrateStream()
+            if best == nil { NSLog("[sevenz-audio] aucun flux m4a pour %@ (%d flux au total)", videoId, streams.count) }
             return best?.url.absoluteString
         } catch {
+            NSLog("[sevenz-audio] extraction locale KO pour %@ : %@", videoId, String(describing: error))
             return nil
         }
     }
@@ -664,12 +680,20 @@ final class AudioEngine: NSObject {
             guard let self = self else { return }
             guard let data = data, err == nil,
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                NSLog("[sevenz-audio] repli serveur KO pour %@ : %@", videoId, err?.localizedDescription ?? "réponse invalide")
                 DispatchQueue.main.async { completion(nil, nil, "Résolution audio impossible: \(err?.localizedDescription ?? "réponse invalide")") }
                 return
             }
             let audioUrl = json["audioUrl"] as? String ?? ""
             let proxyUrl = json["proxyUrl"] as? String ?? ""
-            let proxyAbsolute = proxyUrl.hasPrefix("http") ? proxyUrl : "\(self.proxyBase.replacingOccurrences(of: "/api$", with: ""))\(proxyUrl)"
+            if audioUrl.isEmpty && proxyUrl.isEmpty {
+                // Réponse d'erreur du serveur (ex. anti-bot YouTube) : ne rien mettre en cache.
+                let reason = json["error"] as? String ?? "Aucune URL audio retournée"
+                NSLog("[sevenz-audio] repli serveur sans flux pour %@ : %@", videoId, reason)
+                DispatchQueue.main.async { completion(nil, nil, reason) }
+                return
+            }
+            let proxyAbsolute = proxyUrl.hasPrefix("http") ? proxyUrl : "\(self.proxyBase.replacingOccurrences(of: "/api$", with: "", options: .regularExpression))\(proxyUrl)"
             let primary = !audioUrl.isEmpty ? audioUrl : (proxyAbsolute.isEmpty ? nil : proxyAbsolute)
             let fallback = proxyAbsolute.isEmpty ? nil : proxyAbsolute
             guard let primary = primary else {

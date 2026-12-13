@@ -106,8 +106,15 @@ public class YouTube {
             request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
             request.setValue("en-US,en", forHTTPHeaderField: "accept-language")
             request.httpShouldHandleCookies = false
-            let (data, _) = try await URLSession.shared.data(for: request)
-            _watchHTML = String(data: data, encoding: .utf8) ?? ""
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if response.url?.host?.hasSuffix("youtube.com") == false {
+                // Rate-limited IPs get redirected to a captcha page (google.com/sorry), while the embed page
+                // still provides the player JS URL and ytcfg
+                os_log("Watch page blocked, falling back to embed page", log: log, type: .info)
+                _watchHTML = try await embedHTML
+            } else {
+                _watchHTML = String(data: data, encoding: .utf8) ?? ""
+            }
             return _watchHTML!
         }
     }
@@ -131,29 +138,32 @@ public class YouTube {
     
     /// check whether the video is available
     public func checkAvailability() async throws {
-        let (status, messages) = try Extraction.playabilityStatus(watchHTML: await watchHTML)
+        let html = try await watchHTML
+        // Skipped without an initial player response (e.g. embed page fallback), as InnerTube responses still report playability
+        guard case let (status, messages)? = try? Extraction.playabilityStatus(watchHTML: html) else {
+            return
+        }
 
-        for reason in messages {
-            switch status {
-            case .unplayable:
-                if reason?.starts(with: "Join this channel to get access to members-only content") ?? false { // TODO: original compared to tuple
-                    throw YouTubeKitError.membersOnly
-                }
-            case .loginRequired:
-                if reason.map({ $0.starts(with: "This is a private video") || $0.starts(with: "This video is private") }) ?? false { // TODO: original: reason == ["This is a private video. ", "Please sign in to verify that you may see it."] {
-                    throw YouTubeKitError.videoPrivate
-                }
-            case .error:
-                throw YouTubeKitError.videoUnavailable
-            case .liveStream:
-                let streamingData = try await videoInfos.map { $0.streamingData }
-                if streamingData.allSatisfy({ $0?.hlsManifestUrl == nil }) {
-                    throw YouTubeKitError.liveStreamError
-                }
-                continue
-            case .ok, .none:
-                continue
+        switch status {
+        case .unplayable:
+            if messages.contains(where: { $0.starts(with: "Join this channel to get access to members-only content") }) {
+                throw YouTubeKitError.membersOnly
             }
+        case .loginRequired:
+            if messages.contains(where: {
+                $0 == "Private video" || $0.starts(with: "This is a private video") || $0.starts(with: "This video is private")
+            }) {
+                throw YouTubeKitError.videoPrivate
+            }
+        case .error:
+            throw YouTubeKitError.videoUnavailable
+        case .liveStream:
+            let streamingData = try await videoInfos.map { $0.streamingData }
+            if streamingData.allSatisfy({ $0?.hlsManifestUrl == nil }) {
+                throw YouTubeKitError.liveStreamError
+            }
+        case .ok, .none:
+            break
         }
     }
     
@@ -239,13 +249,15 @@ public class YouTube {
                 switch method {
 #if canImport(JavaScriptCore)
                 case .local:
-                    let allStreamingData = try await self.streamingData
+                    // loads fallback clients if the default ones returned no streaming data
+                    _ = try await self.streamingData
                     let videoInfos = try await self.videoInfos
                     
                     var streams = [Stream]()
                     var existingITags = Set<Int>()
                     
-                    func process(streamingData: InnerTube.StreamingData, videoInfo: InnerTube.VideoInfo) async throws {
+                    func process(videoInfo: InnerTube.VideoInfo) async throws {
+                        guard let streamingData = videoInfo.streamingData else { return }
                         
                         var streamManifest = Extraction.applyDescrambler(streamData: streamingData)
                         
@@ -263,7 +275,7 @@ public class YouTube {
                         // filter out dubbed audio tracks
                         streamManifest = Extraction.filterOutDubbedAudio(streamManifest: streamManifest)
                         
-                        let newStreams = streamManifest.compactMap { try? Stream(format: $0) }
+                        let newStreams = streamManifest.compactMap { try? Stream(format: $0, availableAt: videoInfo.streamsAvailableAt) }
                         
                         // make sure only one stream per itag exists
                         for stream in newStreams {
@@ -273,15 +285,15 @@ public class YouTube {
                         }
                     }
                     
-                    for (streamingData, videoInfo) in zip(allStreamingData, videoInfos) {
-                        try await process(streamingData: streamingData, videoInfo: videoInfo)
+                    for videoInfo in videoInfos {
+                        try await process(videoInfo: videoInfo)
                     }
                     
                     // if no progressive (audio+video) tracks were found, try to do one more call to maybe get them
                     if !streams.contains(where: { $0.includesVideoAndAudioTrack }) {
-                        if let videoInfo = try? await loadAdditionalVideoInfos(forClient: .mediaConnectFrontend), let streamingData = videoInfo.streamingData {
+                        if let videoInfo = try? await loadAdditionalVideoInfos(forClient: .mediaConnectFrontend), videoInfo.streamingData != nil {
                             os_log("Found no progressive streams. Called mediaConnectFrontend client to get additional video infos", log: log, type: .info)
-                            try await process(streamingData: streamingData, videoInfo: videoInfo)
+                            try await process(videoInfo: videoInfo)
                         }
                     }
                     
@@ -361,7 +373,7 @@ public class YouTube {
             let signatureTimestamp = try await signatureTimestamp
             let ytcfg = try await ytcfg
             
-            let innertubeClients: [InnerTube.ClientType] = [.visionOS, .web]
+            let innertubeClients: [InnerTube.ClientType] = [.tvSamsung, .visionOS, .web]
             
             let results: [Result<InnerTube.VideoInfo, Error>] = await innertubeClients.concurrentMap { [videoID, useOAuth, allowOAuthCache] client in
                 let innertube = InnerTube(client: client, signatureTimestamp: signatureTimestamp, ytcfg: ytcfg, useOAuth: useOAuth, allowCache: allowOAuthCache)

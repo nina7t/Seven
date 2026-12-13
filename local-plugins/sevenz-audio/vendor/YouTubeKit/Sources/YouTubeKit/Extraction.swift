@@ -27,6 +27,8 @@ class Extraction {
     /// Allows to override player id in case we have a (currently) unsolvable in the future
     private static let PLAYER_ID_OVERRIDE: String? = nil
     private static let PLAYER_STS_OVERRIDE: Int? = nil
+    /// Fetches the `tv` variant (like yt-dlp), as the page's `player_ias*` variants of some players are unsolvable
+    private static let PLAYER_VARIANT_OVERRIDE: String? = "/tv-player-ias.vflset/tv-player-ias.js"
 
     /// Get the base JavaScript url
     class func jsURL(html: String) throws -> String {
@@ -36,12 +38,11 @@ class Extraction {
         // Replace potentially broken player ID with known working one
         // Format: /s/player/{PLAYER_ID}/{VARIANT_PATH}
         let playerIDPattern = NSRegularExpression(#"(/s/player/)([a-zA-Z0-9_]+)(/.*)"#)
-        if let PLAYER_ID_OVERRIDE,
-           let (_, groupMatches) = playerIDPattern.firstMatch(in: baseURL, includingGroups: [1, 2, 3]),
+        if let (_, groupMatches) = playerIDPattern.firstMatch(in: baseURL, includingGroups: [1, 2, 3]),
            let prefix = groupMatches[1]?.content,
-           let _ = groupMatches[2]?.content,
+           let playerID = groupMatches[2]?.content,
            let suffix = groupMatches[3]?.content {
-            let fixedURL = prefix + PLAYER_ID_OVERRIDE + suffix
+            let fixedURL = prefix + (PLAYER_ID_OVERRIDE ?? playerID) + (PLAYER_VARIANT_OVERRIDE ?? suffix)
             guard let normalizedURL = URL(string: fixedURL, relativeTo: URL(string: "https://youtube.com"))?.absoluteURL else {
                 throw YouTubeKitError.regexMatchError
             }
@@ -120,19 +121,16 @@ class Extraction {
     /// of "This is a private video. Please sign in to verify that you may see it."
     /// - parameter watchHTML: The html contents of the watch page
     /// - returns: playability status and reason of the video
-    class func playabilityStatus(watchHTML: String) throws -> (InitialPlayerResponse.PlayabilityStatus.Status?, [String?]) {
+    class func playabilityStatus(watchHTML: String) throws -> (InitialPlayerResponse.PlayabilityStatus.Status?, [String]) {
         let playerResponse = try initialPlayerResponse(watchHTML: watchHTML)
         let status = playerResponse.playabilityStatus
         if status?.liveStreamability != nil {
             return (.liveStream, ["Video is a live stream"])
-        } else if let currentStatus = status?.status {
-            if let reason = status?.reason {
-                return (currentStatus, [reason])
-            } else if let messages = status?.messages {
-                return (currentStatus, messages)
-            }
         }
-        return (nil, [nil])
+        let interstitial = status?.errorScreen?.playerInterstitialRenderer?.content?.interstitialViewModel
+        let messages = [status?.reason, interstitial?.title?.content, interstitial?.description?.content].compactMap { $0 }
+            + (status?.messages ?? [])
+        return (status?.status, messages.removeDuplicates())
     }
     
     /// Extracts the signature timestamp (sts) from javascript.
@@ -145,7 +143,7 @@ class Extraction {
             return PLAYER_STS_OVERRIDE
         }
 
-        let pattern = NSRegularExpression(#"(?:signatureTimestamp|sts)\s*:\s*([0-9]{5})"#)
+        let pattern = NSRegularExpression(#"(?:signatureTimestamp|sts)\s*:\s*([0-9]{5,8})"#)
         if let match = pattern.firstMatch(in: js, group: 1) {
             return Int(match.content)
         }
@@ -240,52 +238,43 @@ class Extraction {
     
     /// Parses input html to find the end of a JavaScript object.
     class func findObjectFromStartpoint(html fullHTML: String, startPoint: String.Index) throws -> String {
-        let html = String(fullHTML[startPoint...])
-        guard ["{", "["].contains(html.first ?? " ") else {
+        // Walk Unicode scalars so combining marks after a quote do not merge with it into one Character.
+        let scalars = fullHTML[startPoint...].unicodeScalars
+        guard let first = scalars.first, first == "{" || first == "[" else {
             throw YouTubeKitError.htmlParseError
         }
-        
-        var stack = [html.first!]
-        var i = html.index(after: html.startIndex)
-        
-        let contextClosers: [Character: Character] = [
-            "{": "}",
-            "[": "]",
-            "\"": "\""
-        ]
-        
-        let endIndex = html.endIndex
-        while i < endIndex {
-            guard let currentContext = stack.last else {
-                break
-            }
-            let currentChar = html[i]
-            
-            // current context gets closed
-            if currentChar == contextClosers[currentContext] {
-                _ = stack.popLast()
-                i = html.index(after: i)
+
+        var closers: [Unicode.Scalar] = [first == "{" ? "}" : "]"]
+        var inString = false
+        var escaped = false
+
+        for i in scalars.indices.dropFirst() {
+            let scalar = scalars[i]
+            if inString {
+                if escaped {
+                    escaped = false
+                } else if scalar == "\\" {
+                    escaped = true
+                } else if scalar == "\"" {
+                    inString = false
+                }
                 continue
             }
-            
-            // strings require special context handling because they can contain context openers and closers
-            if currentContext == "\"" {
-                if currentChar == "\\" {
-                    i = html.index(i, offsetBy: 2)
-                    continue
+
+            switch scalar {
+            case "\"": inString = true
+            case "{": closers.append("}")
+            case "[": closers.append("]")
+            case "}", "]":
+                guard closers.popLast() == scalar else { throw YouTubeKitError.htmlParseError }
+                if closers.isEmpty {
+                    return String(scalars[...i])
                 }
-            } else {
-                // non-string contexts are when we need to look for context openers
-                if contextClosers.keys.contains(currentChar) {
-                    stack.append(currentChar)
-                }
+            default: break
             }
-            
-            i = html.index(after: i)
         }
-        
-        let fullObject = String(html[..<i])
-        return fullObject
+
+        throw YouTubeKitError.htmlParseError
     }
     
     /// JSONifies an object parsed from HTML.
@@ -313,6 +302,28 @@ class Extraction {
             let reason: String?
             let messages: [String]?
             let liveStreamability: LiveStreamabilityRenderer?
+            let errorScreen: ErrorScreen?
+
+            struct ErrorScreen: Decodable {
+                let playerInterstitialRenderer: PlayerInterstitialRenderer?
+
+                struct PlayerInterstitialRenderer: Decodable {
+                    let content: Content?
+
+                    struct Content: Decodable {
+                        let interstitialViewModel: InterstitialViewModel?
+
+                        struct InterstitialViewModel: Decodable {
+                            let title: Text?
+                            let description: Text?
+
+                            struct Text: Decodable {
+                                let content: String?
+                            }
+                        }
+                    }
+                }
+            }
 
             enum Status: String, Decodable {
                 case ok = "OK"
@@ -374,6 +385,9 @@ class Extraction {
         if let adaptiveFormats = streamData.adaptiveFormats {
             formats += adaptiveFormats
         }
+
+        // Protected formats must not displace playable alternatives during itag deduplication.
+        formats.removeAll { !($0.drmFamilies?.isEmpty ?? true) }
         
         for (i, data) in formats.enumerated() {
             if data.url == nil {

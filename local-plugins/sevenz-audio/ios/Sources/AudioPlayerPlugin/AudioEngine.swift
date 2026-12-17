@@ -224,6 +224,7 @@ final class AudioEngine: NSObject {
         lastIsPlaying = false
         lastPosSec = 0
         lastDurSec = 0
+        silentSince = nil
         emit("playbackStateChanged", ["isPlaying": false])
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
@@ -289,6 +290,7 @@ final class AudioEngine: NSObject {
     private func makePlayer(urlString: String) -> AVPlayer? {
         guard let url = URL(string: urlString) else { return nil }
         let item = AVPlayerItem(url: url)
+        meters.setObject(LevelMeter.attach(to: item), forKey: item)
         let p = AVPlayer(playerItem: item)
         p.automaticallyWaitsToMinimizeStalling = true
         return p
@@ -353,6 +355,7 @@ final class AudioEngine: NSObject {
         player = nil
         lastPosSec = 0
         lastDurSec = 0
+        silentSince = nil
     }
 
     private func stopOutgoing() {
@@ -405,6 +408,7 @@ final class AudioEngine: NSObject {
 
         lastPosSec = pos
         lastDurSec = dur
+        let endDur = cappedDur(dur)
 
         // Plafond de durée : YouTube sert parfois la version « album » ou un fichier avec
         // plusieurs minutes de silence derrière un titre de 4 min. Si la durée réelle du
@@ -412,19 +416,25 @@ final class AudioEngine: NSObject {
         // vraie fin et on affiche la vraie durée.
         if let exp = expectedDur[current.videoId], exp >= 30, dur > exp + 25 {
             lastDurSec = exp
-            if pos >= exp + 1, capFiredFor != current.videoId {
+            // Le son de ces fichiers s'arrête souvent avant la durée Deezer : dans les
+            // 30 dernières secondes, 1,5 s de silence suffit pour passer au suivant.
+            if let peak = meters.object(forKey: item)?.takePeak() {
+                if peak > 0.003 { silentSince = nil } else if silentSince == nil { silentSince = pos }
+            }
+            let silentEnd = pos >= exp - 30 && pos - (silentSince ?? pos) >= 1.5
+            if pos >= exp || silentEnd, capFiredFor != current.videoId {
                 capFiredFor = current.videoId
-                debug("[cap] \(current.videoId) : fin à \(Int(exp)) s au lieu de \(Int(dur)) s")
+                debug("[cap] \(current.videoId) : fin à \(Int(pos)) s (titre \(Int(exp)) s, fichier \(Int(dur)) s)")
                 onTrackEnded()
                 return
             }
         }
 
         // Détection de fin via durée (didPlayToEndTime reste le signal principal)
-        let remaining = dur - pos
+        let remaining = endDur - pos
         guard crossfadeMs > 0, !fadeOutStarted, p.timeControlStatus != .paused else { return }
 
-        let effectiveCf = min(Double(crossfadeMs) / 1000.0, dur / 2.0)
+        let effectiveCf = min(Double(crossfadeMs) / 1000.0, endDur / 2.0)
 
         // Demande anticipée du prochain titre à JS (extraction ~1-3 s côté serveur).
         if !nextTrackRequested && remaining <= effectiveCf + requestNextLeadSec {
@@ -717,6 +727,8 @@ final class AudioEngine: NSObject {
         return dur
     }
     private var capFiredFor: String?
+    private var silentSince: Double?
+    private let meters = NSMapTable<AVPlayerItem, LevelMeter>.weakToStrongObjects()
 
     func setExpectedDurations(_ d: [String: Double]) {
         for (k, v) in d where v.isFinite && v > 0 { expectedDur[k] = v }

@@ -9530,13 +9530,37 @@ function updateRecentSearchesVisibility(){
   // le champ passe en sombre avec « Annuler ». Pendant la frappe, seules des
   // suggestions sont cherchées (cf. exploreInputChanged) — la page de résultats
   // complète attend toujours la validation.
-  document.getElementById('searchExplore')?.classList.toggle('is-focused',interacting);
+  const ex=document.getElementById('searchExplore'), box=ex?.querySelector('.explore-search');
+  const before=box&&ex.classList.contains('is-focused')!==interacting?box.getBoundingClientRect():null;
+  ex?.classList.toggle('is-focused',interacting);
+  if(before) animateSearchFocus(ex,box,before,interacting);
   const hint=document.getElementById('searchFocusHint');
   if(hint){
     // Texte tapé → la liste de suggestions prend le relais, le hint reste vide.
     hint.innerHTML=!interacting||typed?'':hasRecent
       ?''
       :'<strong>Écoute ce que tu aimes</strong><p>Cherche des artistes, des titres, des albums.</p>';
+  }
+}
+// Passage champ normal ⇄ champ actif (technique FLIP) : on mesure le champ avant et
+// après le changement de classe, puis on anime l'écart. La rangée entière (avec son
+// bandeau) glisse en hauteur, le champ glisse de côté pour laisser la place à la flèche
+// « Annuler », qui arrive en fondu. Au retour, l'en-tête et les genres réapparaissent
+// en fondu. Rien ne change dans la logique : la recherche attend toujours la validation.
+function animateSearchFocus(ex,box,before,entering){
+  if(_motionOff?.matches||!box.animate||!ex.offsetParent) return;
+  const after=box.getBoundingClientRect(), row=box.parentElement;
+  const dx=before.left-after.left, dy=before.top-after.top;
+  if(Math.abs(dx)<1&&Math.abs(dy)<1) return;
+  const o={duration:280,easing:EASE_OUT};
+  row.animate([{transform:`translateY(${dy}px)`},{transform:'none'}],o);
+  if(Math.abs(dx)>=1) box.animate([{transform:`translateX(${dx}px)`},{transform:'none'}],o);
+  if(entering){
+    ex.querySelector('.explore-search-cancel')?.animate([{opacity:0,transform:'translateX(-12px)'},{opacity:1,transform:'none'}],{duration:200,delay:80,easing:EASE_OUT,fill:'backwards'});
+  }else{
+    ex.querySelectorAll('.mobile-page-head,.explore-browse-title,.explore-genre-grid').forEach(el=>{
+      if(el.offsetParent) el.animate([{opacity:0},{opacity:1}],{duration:220,delay:80,easing:EASE_OUT,fill:'backwards'});
+    });
   }
 }
 function cancelExploreSearch(){
@@ -18251,6 +18275,8 @@ body.sz-edge-page .edge-back-ind { display: none; }
   :where(.np-ctrl, .icon-btn, .ctrl-btn, .player-like, .np-feedback-btn, .np-bottom-btn, .lib-chip, .search-chip) { transition: filter var(--t-micro) var(--ease-standard); }
   :where(.np-ctrl, .icon-btn, .ctrl-btn, .player-like, .np-feedback-btn, .np-bottom-btn, .lib-chip, .search-chip):active { filter: var(--press-dim); transition-duration: var(--t-instant); }
   :where(.np-ctrl-lg, .play-big):active { transform: scale(var(--press-scale)); }
+  /* Tuile d'accueil sous le doigt (avant l'appui long) : la pochette s'assombrit, sans rétrécir. */
+  .home-track-card:active .htc-cover { filter: var(--press-dim); }
 }
 </style>
 <script id="sevenz-motion">

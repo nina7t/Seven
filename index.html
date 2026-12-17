@@ -5375,6 +5375,9 @@ body:not(.audio-playing) .result-item.playing .result-title::before { animation-
 .np-lyrics-preview { display: flex; flex-direction: column; gap: 8px; font: 700 18px/1.25 var(--font); text-align: left; }
 .np-lyrics-preview .np-lp-line { color: rgba(255,255,255,.72); }
 .np-lyrics-preview .np-lp-line.is-now { color: var(--text-primary); }
+/* Tuile d'accueil : son bouton « ⋯ » n'est pas affiché, il sert seulement à l'appui long
+   (le gestionnaire de gestes des lignes de titres retrouve la ligne grâce à lui). */
+.home-track-card .track-more { display: none; }
 .np-title.is-marquee { text-overflow: clip; }
 .np-title .mq { display: inline-block; animation: szMarquee var(--mq-dur, 8s) ease-in-out infinite alternate; }
 @keyframes szMarquee {
@@ -11465,6 +11468,7 @@ function renderAlbumPage(view, data) {
 }
 
 let _playlistDownloadInProgress = false;
+let _dlProgress = null; // { id, done, total } : playlist en cours de téléchargement
 
 function _openPlaylistDirect(id) {
   const pl = S.playlists.find(p => p.id === id);
@@ -11556,8 +11560,11 @@ function _openPlaylistDirect(id) {
   const dlBtn = document.getElementById('detailDownloadBtn');
   if (dlBtn) {
     dlBtn.disabled = _playlistDownloadInProgress;
-    dlBtn.innerHTML = _playlistDownloadInProgress
-      ? '<i class="ti ti-loader-2" style="animation:spin 1s linear infinite"></i> Téléchargement...'
+    dlBtn.dataset.pl = id;
+    dlBtn.removeAttribute('aria-label');
+    if (_dlProgress && _dlProgress.id === id) setDownloadProgress(dlBtn, _dlProgress.done, _dlProgress.total);
+    else dlBtn.innerHTML = _playlistDownloadInProgress
+      ? `${dlRingHTML(0, 0)} Téléchargement…`
       : '<i class="ti ti-download"></i> Télécharger tout';
     dlBtn.onclick = () => downloadPlaylistOffline(id);
   }
@@ -11568,6 +11575,25 @@ function _openPlaylistDirect(id) {
   }
   renderSidebarPlaylists();
   hydrateDurations(pl.tracks, savePlaylists);
+}
+
+// Anneau de progression du téléchargement : un cercle qui se remplit (done / total),
+// à la place d'un spinner sans fin. Le trait vert est le même que celui des barres d'égaliseur.
+function dlRingHTML(done, total) {
+  const r = 8, c = 2 * Math.PI * r, pct = total ? Math.min(1, done / total) : 0;
+  return `<svg class="dl-ring" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+    <circle cx="10" cy="10" r="${r}" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="2.5"/>
+    <circle cx="10" cy="10" r="${r}" fill="none" stroke="var(--accent-primary)" stroke-width="2.5" stroke-linecap="butt"
+      stroke-dasharray="${(c * pct).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 10 10)"/>
+  </svg>`;
+}
+function setDownloadProgress(btn, done, total) {
+  if (!btn) return;
+  // Le bouton est le même élément d'une playlist à l'autre : n'afficher la
+  // progression que sur la page de la playlist qui se télécharge.
+  if (_dlProgress && btn.dataset.pl && btn.dataset.pl !== _dlProgress.id) return;
+  btn.innerHTML = `${dlRingHTML(done, total)} ${done}/${total}`;
+  btn.setAttribute('aria-label', `Téléchargement : ${done} sur ${total}`);
 }
 
 async function downloadPlaylistOffline(playlistId) {
@@ -11583,20 +11609,25 @@ async function downloadPlaylistOffline(playlistId) {
 
   _playlistDownloadInProgress = true;
   const dlBtn = document.getElementById('detailDownloadBtn');
-  if (dlBtn) {
-    dlBtn.disabled = true;
-    dlBtn.innerHTML = '<i class="ti ti-loader-2" style="animation:spin 1s linear infinite"></i> Téléchargement...';
+  const total = pl.tracks.length;
+  _dlProgress = { id: playlistId, done: 0, total };
+  if (dlBtn) dlBtn.disabled = true;
+  setDownloadProgress(dlBtn, 0, total);
+  // Lancé depuis un autre écran que la page de la playlist : l'anneau n'est pas
+  // visible, un seul message au départ (le bilan arrive à la fin).
+  if (!dlBtn || !dlBtn.offsetParent || dlBtn.dataset.pl !== playlistId) {
+    showToast(`Téléchargement de ${total} titre${total > 1 ? 's' : ''}…`, 'info');
   }
 
   let saved = 0;
   let skipped = 0;
   let failed = 0;
-  const total = pl.tracks.length;
 
   try {
     for (let i = 0; i < total; i++) {
       const track = pl.tracks[i];
-      showToast(`Téléchargement ${i + 1}/${total}`, 'info');
+      _dlProgress.done = i;
+      setDownloadProgress(document.getElementById('detailDownloadBtn'), i, total);
       try {
         let vid = track.id;
         if (!vid && track.meta) {
@@ -11625,9 +11656,12 @@ async function downloadPlaylistOffline(playlistId) {
     }
   } finally {
     _playlistDownloadInProgress = false;
-    if (dlBtn) {
-      dlBtn.disabled = false;
-      dlBtn.innerHTML = '<i class="ti ti-download"></i> Télécharger tout';
+    _dlProgress = null;
+    const b = document.getElementById('detailDownloadBtn');
+    if (b) {
+      b.disabled = false;
+      b.removeAttribute('aria-label');
+      b.innerHTML = '<i class="ti ti-download"></i> Télécharger tout';
     }
   }
 
@@ -13841,6 +13875,7 @@ function homeTrackCard(t, i, which) {
       </div>
       <div class="htc-title">${esc(t.title)}</div>
       <div class="htc-artist">${artistLinkInline(t.channel || '', t.title)}</div>
+      ${trackMenuBtn(t, { context: 'home' })}
     </div>`;
 }
 
@@ -18529,9 +18564,44 @@ body.sz-edge-page .edge-back-ind { display: none; }
       if (bg) bg.style.transform = `translate3d(0,${s * .35}px,0) scale(${1 + clamp(-s / 300) * .15})`;
     }
   }
+  // Tirer la page artiste vers le bas agrandit la photo, qui revient en place au lâcher. Sur iPhone
+  // le rebond natif fait descendre scrollTop sous 0 et heroFrame() s'en charge ; la WebView Android
+  // ne descend jamais sous 0, on suit donc le doigt à la main (scrollTop strictement égal à 0).
+  function bindArtistPull(sc) {
+    let pull = null;
+    const bg = () => document.querySelector('#artistView .artist-hero-bg');
+    // `rest` : transform de repos (le scale(1.05) du CSS, ou celui posé par heroFrame) ; on le garde
+    // et on ajoute l'étirement par-dessus, pour revenir exactement au même état au lâcher.
+    let rest = '';
+    const grow = d => `${rest} scale(${1 + d / 520})`;
+    const set = d => { const b = bg(); if (b) b.style.transform = d ? grow(d) : rest; };
+    sc.addEventListener('touchstart', e => {
+      pull = (mobile() && window._currentView?.() === 'artist' && sc.scrollTop === 0 && e.touches.length === 1 && !mqReduce.matches)
+        ? { y0: e.touches[0].clientY, d: 0 } : null;
+      const b = pull && bg();
+      if (b) rest = b.style.transform || getComputedStyle(b).transform.replace('none', '');
+    }, { passive: true });
+    sc.addEventListener('touchmove', e => {
+      if (!pull) return;
+      const dy = e.touches[0].clientY - pull.y0;
+      if (sc.scrollTop !== 0 || dy <= 0) { if (pull.d) { pull.d = 0; set(0); } return; }
+      pull.d = Math.min(dy * .55, 160);      // résistance : le doigt va plus vite que la photo
+      set(pull.d);
+    }, { passive: true });
+    const end = () => {
+      if (!pull) return;
+      const b = bg(), d = pull.d; pull = null;
+      if (!b || !d) return;
+      const from = grow(d);
+      b.style.transform = rest;
+      b.animate([{ transform: from }, { transform: rest || 'none' }], { duration: 320, easing: 'cubic-bezier(.3,0,0,1)' });
+    };
+    sc.addEventListener('touchend', end); sc.addEventListener('touchcancel', end);
+  }
   function bindHeroes() {
     const sc = $('mainContent'); if (!sc || sc._szHero) return; sc._szHero = true;
     sc.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => heroFrame(sc)); }, { passive: true });
+    bindArtistPull(sc);
   }
 
   /* ════ 4. MICRO-INTERACTIONS ════ */

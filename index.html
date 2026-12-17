@@ -4069,6 +4069,7 @@ body.kb-open .player { display: none !important; }
 
     <div class="mobile-home-filters" aria-label="Filtres de l’accueil">
       <button class="mobile-home-avatar" onclick="toggleMobileMenu()" aria-label="Profil"><img src="sevenz-icone-192.png" alt=""></button>
+      <button class="mobile-home-filter mobile-home-clear" onclick="setHomeFilter('home')" aria-label="Effacer la sélection du filtre"><i class="ti ti-x"></i></button>
       <button class="mobile-home-filter active" data-view="home" onclick="setHomeFilter('home')">Tout</button>
       <button class="mobile-home-filter" data-view="liked" onclick="setHomeFilter('liked')">Musique</button>
       <button class="mobile-home-filter" data-view="playlists" onclick="setHomeFilter('playlists')">Playlists</button>
@@ -4672,6 +4673,11 @@ body:has(#cplAdd.open) .toast { z-index: var(--z-layer-6); }   /* « Ajouté à 
     font: 400 13px/32px var(--font);
   }
   .mobile-home-filters .mobile-home-filter:not(.active) { background: #333; color: #fff; }
+  /* Filtre choisi (comme la Bibliothèque et Spotify) : une croix pour revenir à « Tout »,
+     seule la puce choisie reste ; flipChips() anime le passage. */
+  .mobile-home-filters .mobile-home-clear { display: none; width: 32px; flex: 0 0 32px; padding: 0; place-items: center; font-size: var(--fs-title-s); }
+  .main[data-home-filter] .mobile-home-filters .mobile-home-clear { display: grid; }
+  .main[data-home-filter] .mobile-home-filters .mobile-home-filter[data-view]:not(.active) { display: none; }
 
   /* Grille de raccourcis : 8 cases de 48 de haut, image de 48 collée à gauche. */
   .main[data-view="home"] .mobile-quick-grid { padding: 0 16px; gap: 8px; }
@@ -5904,6 +5910,12 @@ body:not(.audio-playing) .result-item.playing .result-title::before { animation-
   @media (hover: hover) { .lyric-line[data-time]:hover { color: rgba(255,255,255,.9); } }
   /* Ligne en cours : plein contraste, sans halo (Spotify n'en met pas). */
   .lyric-line.active { color: var(--text-primary); transform: scale(1.02); transform-origin: left center; }
+  /* Paroles en plein écran, comme Spotify : la carte du lecteur grandit jusqu'à couvrir
+     l'écran (lyricsGrow), au lieu d'une feuille qui monte. Pas de voile ni de glissé CSS :
+     l'animation est entièrement faite en JS. */
+  #lyricsOverlay { align-items: stretch; background: none; transition: none; }
+  #lyricsOverlay .lyrics-sheet { height: 100%; max-height: none; border-radius: 0; padding-top: calc(12px + var(--safe-top)); transform: none; transition: none; }
+  #lyricsOverlay .np-sheet-handle { display: none; }
   .lyrics-status { color: rgba(255,255,255,.75); font-size: var(--fs-body); font-weight: var(--fw-medium); }
   .add-to-playlist.active { z-index: var(--z-layer-3); left: 18px; right: 18px; bottom: calc(18px + var(--safe-bottom)); max-width: none; }
 
@@ -9383,15 +9395,17 @@ function setHomeFilter(view) {
   if (view === current && view !== 'home') view = 'home';
   else if (view === current) return;
   tapFeedback();
-  if (HOME_FILTER_VIEWS.includes(current) && spaStack[spaIdx]) {
-    spaStack[spaIdx] = { view, params: { homeFilter: true } };   // remplace, n'empile pas
-    applyView(view, { homeFilter: true });
-    restoreScroll(0);
-    animateSwap(document.getElementById('mainContent'));
-  } else {
-    _navKind = 'tab';
-    navigateTo(view, { homeFilter: true });
-  }
+  flipChips(document.querySelector('.mobile-home-filters'), () => {
+    if (HOME_FILTER_VIEWS.includes(current) && spaStack[spaIdx]) {
+      spaStack[spaIdx] = { view, params: { homeFilter: true } };   // remplace, n'empile pas
+      applyView(view, { homeFilter: true });
+      restoreScroll(0);
+      animateSwap(document.getElementById('mainContent'));
+    } else {
+      _navKind = 'tab';
+      navigateTo(view, { homeFilter: true });
+    }
+  });
 }
 
 function navigateTo(view, params={}) {
@@ -15683,7 +15697,7 @@ async function openLyricsPanel() {
   const overlay = document.getElementById('lyricsOverlay');
   const content = document.getElementById('lyricsContent');
   document.getElementById('lyricsTrack').textContent = `${decodeEntities(track.title)} — ${decodeEntities(cleanArtistName(track.channel))}`;
-  overlay.classList.add('open');
+  if (!overlay.classList.contains('open')) { overlay.classList.add('open'); lyricsGrow(true); }
   const key = `${track.channel || ''}|${track.title || ''}`;
   if (lyricsCache.has(key)) {
     const cached = lyricsCache.get(key);
@@ -15731,9 +15745,46 @@ async function openLyricsPanel() {
 function closeLyricsPanel(event) {
   const overlay = document.getElementById('lyricsOverlay');
   if (!event || event.target === overlay) {
-    overlay.classList.remove('open');
     stopLyricsSync();
+    if (overlay._closing || !overlay.classList.contains('open')) return;
+    // Fermé en glissant le doigt : la feuille a déjà quitté l'écran, pas d'animation.
+    const dragged = !!overlay.querySelector('.lyrics-sheet')?.style.transform;
+    const anim = dragged ? null : lyricsGrow(false);
+    if (!anim) { overlay.classList.remove('open'); return; }
+    overlay._closing = true;
+    const done = () => {
+      overlay.classList.remove('open');
+      overlay._closing = false;
+      overlay.querySelectorAll('.lyrics-sheet, .lyrics-sheet > *').forEach(el => el.getAnimations().forEach(a => a.cancel()));
+    };
+    anim.finished.then(done, done);
   }
+}
+
+// La carte Paroles du lecteur s'agrandit en plein écran (même idée que la pochette
+// partagée) : la page des paroles, déjà à sa place, est découpée (clip-path) au
+// rectangle exact de la carte puis la découpe s'ouvre jusqu'aux bords ; la fermeture
+// fait l'inverse. Le texte arrive en fondu pour ne pas apparaître coupé. Téléphone
+// seulement ; sans carte visible, la page monte du bas ; mouvement réduit : rien.
+function lyricsGrow(opening) {
+  const sheet = document.querySelector('#lyricsOverlay .lyrics-sheet');
+  if (!sheet?.animate || _motionOff?.matches || !matchMedia('(max-width: 768px)').matches) return null;
+  const card = document.querySelector('#now-playing-overlay.open .np-lyrics-card');
+  const r = card?.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+  const kids = [...sheet.children];
+  if (!r || !r.width || r.bottom <= 0 || r.top >= H) {
+    if (!opening) return null;
+    return sheet.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: 320, easing: EASE_OUT });
+  }
+  const rad = getComputedStyle(card).borderTopLeftRadius || '0px';
+  const atCard = `inset(${r.top}px ${W - r.right}px ${H - r.bottom}px ${r.left}px round ${rad})`;
+  const full = 'inset(0px 0px 0px 0px round 0px)';
+  if (opening) {
+    kids.forEach(k => k.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 160, easing: EASE_OUT, fill: 'backwards' }));
+    return sheet.animate([{ clipPath: atCard }, { clipPath: full }], { duration: 360, easing: EASE_OUT });
+  }
+  kids.forEach(k => k.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: 'linear', fill: 'forwards' }));
+  return sheet.animate([{ clipPath: full }, { clipPath: atCard }], { duration: 300, easing: EASE_OUT, fill: 'forwards' });
 }
 
 function shareCurrentTrack() { shareTrack(S.currentTrack); }

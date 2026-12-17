@@ -29,6 +29,9 @@ public class MainActivity extends BridgeActivity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             getWindow().setNavigationBarContrastEnforced(false);
         }
+        // Même raison : si le WebView ne passe pas sous la barre, c'est le fond
+        // de la fenêtre qu'on voit. Il doit être sombre, comme l'app.
+        getWindow().getDecorView().setBackgroundColor(0xFF121212);
         createNotificationChannel();
         requestNotificationPermission();
     }

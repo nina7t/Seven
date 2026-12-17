@@ -5,8 +5,11 @@ import android.content.Context;
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.common.C;
 import androidx.media3.database.StandaloneDatabaseProvider;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.ResolvingDataSource;
 import androidx.media3.datasource.cache.CacheDataSource;
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
 import androidx.media3.datasource.cache.SimpleCache;
@@ -41,6 +44,18 @@ public final class AudioCache {
 
     private AudioCache() {}
 
+    static long remainingStreamBytes(String host, String contentLength, long position) {
+        if (host == null || !(host.equals("googlevideo.com") || host.endsWith(".googlevideo.com"))) {
+            return C.LENGTH_UNSET;
+        }
+        try {
+            long total = Long.parseLong(contentLength);
+            return position >= 0 && total > position ? total - position : C.LENGTH_UNSET;
+        } catch (NumberFormatException e) {
+            return C.LENGTH_UNSET;
+        }
+    }
+
     /** null si le cache n'a pas pu être créé (disque plein, dossier verrouillé…). */
     @Nullable
     private static synchronized SimpleCache get(Context context) {
@@ -59,17 +74,24 @@ public final class AudioCache {
     }
 
     /**
-     * Fabrique de sources pour ExoPlayer.Builder#setMediaSourceFactory, ou null
-     * pour garder la fabrique par défaut (sans cache).
+     * Fabrique de sources pour les deux lecteurs, avec ou sans cache disque.
      */
-    @Nullable
     public static MediaSource.Factory mediaSourceFactory(Context context) {
+        // Sans borne de fin, Google bride certains flux sous leur débit audio.
+        // `clen` donne la taille exacte : ExoPlayer envoie ainsi un Range borné.
+        DataSource.Factory upstream = new ResolvingDataSource.Factory(
+            new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true),
+            spec -> {
+                if (spec.length != C.LENGTH_UNSET) return spec;
+                long remaining = remainingStreamBytes(spec.uri.getHost(),
+                    spec.uri.getQueryParameter("clen"), spec.position);
+                return remaining > 0 ? spec.buildUpon().setLength(remaining).build() : spec;
+            });
         SimpleCache c = get(context);
-        if (c == null) return null;
+        if (c == null) return new DefaultMediaSourceFactory(upstream);
         CacheDataSource.Factory dataSource = new CacheDataSource.Factory()
             .setCache(c)
-            .setUpstreamDataSourceFactory(new DefaultHttpDataSource.Factory()
-                .setAllowCrossProtocolRedirects(true))
+            .setUpstreamDataSourceFactory(upstream)
             // Une erreur de lecture du cache (fichier abîmé) ne doit pas bloquer
             // la piste : on repasse par le réseau.
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);

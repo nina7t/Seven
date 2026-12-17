@@ -1,0 +1,156 @@
+/* ==========================================================================
+   SEVENZ — Design tokens (v0, Lot A)
+   Source de vérité des valeurs. N'est PAS encore branché sur index.html :
+   le Motion Lab (design/motion-lab/) le consomme, l'intégration dans l'app se
+   fera par blocs, après validation.
+
+   Étiquettes :
+     [observé]  mesuré sur les captures Spotify/SEVENZ (docs/spotify-compare/)
+                ou repris du code actuel d'index.html (numéro de ligne cité)
+     [estimé]   déduit d'une observation, à confirmer sur appareil
+     [proposé]  décision de design, à valider
+   ========================================================================== */
+
+:root {
+  /* ── COULEUR ─────────────────────────────────────────────────────────── */
+  --c-bg:            #121212;  /* [observé] fond de page, identique Spotify */
+  --c-surface:       #1f1f1f;  /* [observé] index.html --bg-secondary */
+  --c-surface-2:     #2a2a2a;  /* [observé] --bg-elevated : mini-lecteur, puces, survol */
+  --c-surface-press: #191919;  /* [observé] --bg-press */
+  --c-skeleton:      #282828;  /* [observé] --skeleton */
+  --c-nav:           #030303;  /* [observé] barre du bas, mesurée sur Android */
+  --c-chip-search:   #363636;  /* [observé] puces de résultats, champ de recherche focalisé */
+
+  --c-text:          #FFFFFF;  /* décision projet : le blanc pur est conservé (texte Spotify) */
+  --c-text-subdued:  #B3B3B3;  /* [observé] texte secondaire */
+  --c-text-faint:    #7C7C7C;  /* [observé] --dark-gray */
+  --c-text-placeholder: #535353; /* [observé] placeholder de recherche, identique Spotify */
+
+  --c-accent:        #1ED760;  /* [observé] vert Spotify, vérifié sur captures */
+  --c-accent-hover:  #3BE477;  /* [observé] */
+  --c-on-accent:     #000000;  /* [observé] */
+  --c-accent-rgb:    30,215,96;
+  --c-border:        rgba(255,255,255,.07); /* [observé] --border */
+
+  /* Règle du vert : état « en cours / actif / validé » et CTA lecture, rien d'autre. */
+
+  /* ── TYPOGRAPHIE ─────────────────────────────────────────────────────── */
+  /* Albert Sans (variable 100–900). 'StyreneA' dans index.html est un alias du
+     même fichier (fonts/AlbertSans-latin.woff2) : ce n'est PAS la police d'essai. */
+  --font: 'StyreneA', 'Albert Sans', system-ui, sans-serif;
+
+  --fs-micro:   10.5px; /* [observé] libellés de la barre du bas */
+  --fs-caption: 12px;   /* [observé] sous-titres de ligne */
+  --fs-small:   13px;   /* [observé] sous-titre mini-lecteur */
+  --fs-body:    14px;   /* [observé] puces, titres de ligne, mini-lecteur */
+  --fs-title-s: 16px;   /* [observé] */
+  --fs-title-m: 18px;   /* [observé] */
+  --fs-h1:      24px;   /* [observé] en-têtes Bibliothèque / Recherche */
+  --fs-display: 28px;   /* [observé] */
+
+  --fw-regular: 400;
+  --fw-medium:  500;    /* titres de ligne, puces, options de feuille */
+  --fw-semibold:600;
+  --fw-bold:    700;    /* h1, onglet actif */
+  --fw-heavy:   800;    /* [estimé] titre de boîte de dialogue (écart d'encre constaté) */
+
+  --lh-tight: 1.1;
+  --lh-body:  1.35;     /* [proposé] */
+  --ls-h1:   -.02em;    /* [observé] index.html l.3686 */
+
+  /* ── ESPACEMENT (base 4) ─────────────────────────────────────────────── */
+  --sp-1: 2px;  --sp-2: 4px;  --sp-3: 8px;  --sp-4: 12px;
+  --sp-5: 16px; /* [observé] marge de page */
+  --sp-6: 20px; --sp-7: 24px; --sp-8: 32px; --sp-9: 48px;
+
+  /* ── RAYONS ──────────────────────────────────────────────────────────── */
+  --r-object:  4px;   /* [observé] pochettes, tuiles */
+  --r-control: 8px;   /* [observé] champs, mini-lecteur, toast */
+  --r-panel:   12px;  /* [observé] panneaux desktop ; [estimé] haut des feuilles */
+  --r-pill:    999px; /* puces, boutons ronds */
+  --r-round:   50%;   /* artistes, boutons icône */
+
+  /* ── TAILLES DE COMPOSANTS ───────────────────────────────────────────── */
+  --size-avatar:      32px;  /* [observé] */
+  --size-chip-h:      32px;  /* [observé] */
+  --size-search-h:    48px;  /* [observé] */
+  --size-row-cover:   64px;  /* [observé] Bibliothèque, pas de ligne 80 */
+  --size-row-pitch:   80px;  /* [observé] */
+  --size-row-thumb:   48px;  /* [observé] recherche, récents */
+  --size-sheet-row:   56px;  /* [observé] menu contextuel (60 pour « Trier par ») */
+  --size-touch:       44px;  /* [proposé] zone tactile minimale (48 pour les icônes d'en-tête) */
+  --size-mini-cover:  40px;  /* [estimé] à mesurer */
+
+  /* ── ICÔNES ──────────────────────────────────────────────────────────── */
+  --icon-s: 16px;
+  --icon-m: 20px;   /* [observé] menus */
+  --icon-l: 24px;   /* [observé] barre du bas */
+  --icon-stroke: 1.75; /* [proposé] à comparer à Spotify dans le Lab (optical sizing) */
+
+  /* ── OPACITÉ ─────────────────────────────────────────────────────────── */
+  --o-disabled: .4;   /* [proposé] */
+  --o-scrim:    .5;   /* [observé] index.html l.15173 */
+  --press-dim:  brightness(.8);  /* [observé] appui Spotify : on fonce, on ne rétrécit pas */
+  --press-scale: .96;            /* [observé] réservé aux gros boutons ronds */
+
+  /* ── COUCHES (z-index) ───────────────────────────────────────────────── */
+  /* Échelle unique, de bas en haut. Chaque palier porte la valeur qu'avait déjà
+     index.html : la migration ne change aucun ordre d'empilement. */
+  --z-content: 1;      /* contenu positionné dans une page */
+  --z-sticky:  10;     /* en-têtes et barres collantes */
+  --z-raised:  40;     /* petites pièces flottantes (retrait, ghosts de page) */
+  --z-mini:    40;     /* alias de --z-raised (Motion Lab) */
+  --z-scrim:   200;    /* Motion Lab seulement : voile, feuille, toast de la maquette */
+  --z-sheet:   210;
+  --z-toast:   300;
+  --z-player:  100;    /* mini-lecteur */
+  --z-nav:     200;    /* barre du bas, menu utilisateur */
+  --z-drawer:  300;    /* tiroir latéral (300 voile, 301 panneau) */
+  --z-modal:   1000;   /* modales, feuilles d'action */
+  --z-full:    9999;   /* lecteur plein écran, onboarding, toasts */
+  --z-ghost:   10000;  /* pochette partagée, pied d'onboarding */
+  --z-layer-1: 10001;  /* transitions */
+  --z-layer-2: 10020;  /* feuilles du lecteur */
+  --z-layer-3: 10030;  /* création de playlist, radio, ajout, file d'attente */
+  --z-layer-4: 10031;  /* nom de playlist (au-dessus de la barre du bas) */
+  --z-layer-5: 10032;  /* ajout de titres */
+  --z-layer-6: 10033;  /* toasts au-dessus des feuilles */
+  --z-layer-7: 10040;  /* feuille de titre */
+  --z-top:     10050;  /* retour par le bord */
+
+  /* ── MOUVEMENT ───────────────────────────────────────────────────────── */
+  /* Durées : [proposé], proposition de la designer, à trancher dans le Motion Lab. */
+  --t-instant:    80ms;   /* pression tactile */
+  --t-fast:      120ms;   /* boutons, puces */
+  --t-micro:     180ms;   /* icônes, favoris */
+  --t-standard:  250ms;   /* menus, apparitions */
+  --t-navigation:300ms;   /* changement d'écran */
+  --t-expand:    380ms;   /* lecteur, feuilles */
+  --t-ambient:   500ms;   /* couleurs de fond [observé 550ms dans le code actuel] */
+
+  /* Courbes */
+  --ease-standard:   cubic-bezier(.3, 0, 0, 1);   /* [observé dans le code] « productive » */
+  --ease-decelerate: cubic-bezier(0, 0, 0, 1);    /* [proposé] entrées */
+  --ease-accelerate: cubic-bezier(.8, 0, 1, 1);   /* [observé l.16641] sorties */
+  --ease-linear:     linear;                      /* progression, shimmer uniquement */
+
+  /* Gestes : valeurs actuelles du code, et proposées pour la vélocité. */
+  --g-edge:          24;   /* px, [observé] retour depuis le bord */
+  --g-back-trigger:  80;   /* px, [observé] */
+  --g-longpress:    450;   /* ms, [observé] LONG_MS */
+  --g-row-arm:       72;   /* px, [observé] ARM_AT, glisser vers la file */
+  --g-swipe-skip:    60;   /* px, [observé] changement de morceau sur le mini-lecteur */
+  --g-close-dist:   100;   /* px, [observé] fermeture du lecteur (distance seule) */
+  --g-flick-vel:    .5;    /* px/ms, [proposé] au-delà, le geste se termine même court */
+  --g-rubber:       .55;   /* [observé] facteur d'amortissement du lecteur */
+}
+
+/* Réduction des animations : règle globale. Les gestes continuent de suivre le
+   doigt (c'est un retour direct, pas une animation) ; seules les transitions
+   décoratives et les ressorts sont raccourcies. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-micro: 1ms; --t-standard: 1ms; --t-navigation: 1ms;
+    --t-expand: 1ms; --t-ambient: 1ms;
+  }
+}

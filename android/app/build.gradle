@@ -4,6 +4,7 @@ android {
     namespace = "com.sevenz.app"
     compileSdk = rootProject.ext.compileSdkVersion
     compileOptions {
+        coreLibraryDesugaringEnabled true
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
@@ -64,6 +65,8 @@ dependencies {
     
     // YouTubeExtractor - extracts audio URLs directly on Android
     implementation 'com.github.TeamNewPipe:NewPipeExtractor:v0.26.3'
+    // NewPipeExtractor utilise des API Java 11+ (URLEncoder.encode(String, Charset)) absentes avant Android 13
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     
     // Glide for loading artwork images

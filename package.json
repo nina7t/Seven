@@ -5,7 +5,8 @@
   "main": "build.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "build": "node build.js"
+    "build": "node build.js",
+    "publier": "node build.js && firebase deploy --only hosting"
   },
   "repository": {
     "type": "git",

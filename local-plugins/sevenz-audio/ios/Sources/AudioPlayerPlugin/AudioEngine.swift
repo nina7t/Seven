@@ -83,6 +83,12 @@ final class AudioEngine: NSObject {
     private var currentFallbackUrl: String?
     private var nextFallbackUrl: String?
     private var retriedWithProxy = false
+    /// Une URL directe morte (expirée, changement de réseau) est d'abord ré-extraite sur l'iPhone :
+    /// le serveur est bloqué par YouTube, il ne vient qu'en dernier.
+    private var retriedFresh = false
+    /// Lecture bloquée en mise en mémoire tampon : passé ce délai, on considère l'URL morte.
+    private var stallWork: DispatchWorkItem?
+    private let stallTimeoutSec: Double = 15
 
     // Valeurs lues par getPosition() (pollé ~1/s par le JS)
     private var lastPosSec: Double = 0
@@ -126,6 +132,15 @@ final class AudioEngine: NSObject {
 
     func setUpcoming(tracks: [UpcomingTrack]) {
         upcoming = tracks
+        preloadFirstUpcoming()
+    }
+
+    /// Écran verrouillé, la WebView dort : personne d'autre ne préparera le titre suivant.
+    /// Sans adresse prête, l'avance native extrayait APRÈS la fin du titre (5-6 s sans son),
+    /// et iOS suspend une appli qui ne joue plus rien : la musique s'arrêtait.
+    private func preloadFirstUpcoming() {
+        guard let next = upcoming.first, cachedUrl(for: next.videoId) == nil else { return }
+        preload(videoId: next.videoId) { _ in }
     }
 
     func consumeUpcoming(_ videoId: String) {
@@ -144,20 +159,30 @@ final class AudioEngine: NSObject {
         playGen += 1
         let gen = playGen
         abortCrossfade()
-        stopCurrent()
+        // Adresse à extraire (5-6 s) et un titre qui joue : on le laisse jouer jusqu'à ce que
+        // le nouveau soit prêt, plutôt que d'imposer un silence. Adresse déjà en cache : le
+        // nouveau démarre tout de suite, inutile de garder l'ancien.
+        if cachedUrl(for: videoId) == nil, (player?.rate ?? 0) > 0 {
+            detachAsOutgoing()
+        } else {
+            stopCurrent()
+        }
 
         current = TrackMeta(videoId: videoId, title: title, artist: artist, thumb: thumb)
         retriedWithProxy = false
+        retriedFresh = false
 
         resolveAudio(videoId: videoId) { [weak self] primary, fallback, err in
             guard let self = self else { return }
+            // Un appui plus récent a pris la main : c'est lui qui arrêtera l'ancien titre.
             guard gen == self.playGen else { completion("Superseded"); return }
             if let primary = primary {
-                guard gen == self.playGen else { completion("Superseded"); return }
                 self.currentFallbackUrl = fallback
                 self.startPlayback(urlString: primary, autoplay: true)
                 completion(nil)
             } else {
+                // Échec : on coupe l'ancien titre, sinon il continuerait sous le message d'erreur.
+                self.stopOutgoing()
                 completion(err ?? "Résolution impossible")
             }
         }
@@ -172,11 +197,13 @@ final class AudioEngine: NSObject {
         current = TrackMeta(videoId: "", title: title, artist: artist, thumb: thumb)
         currentFallbackUrl = nil
         retriedWithProxy = true
+        retriedFresh = true
         startPlayback(urlString: url, autoplay: true)
     }
 
     func pause() {
         player?.pause()
+        outgoing?.pause()
         updateNowPlayingRate()
         lastIsPlaying = false
         emit("playbackStateChanged", ["isPlaying": false])
@@ -193,6 +220,7 @@ final class AudioEngine: NSObject {
         playGen += 1
         abortCrossfade()
         stopCurrent()
+        stopOutgoing()
         lastIsPlaying = false
         lastPosSec = 0
         lastDurSec = 0
@@ -267,6 +295,9 @@ final class AudioEngine: NSObject {
     }
 
     private func startPlayback(urlString: String, autoplay: Bool) {
+        // Le titre précédent, laissé en lecture pendant l'extraction, s'arrête ici.
+        stopOutgoing()
+        stopCurrent()
         guard let p = makePlayer(urlString: urlString) else {
             emitPlaybackError(name: "INVALID_URL", videoId: current.videoId)
             return
@@ -306,7 +337,32 @@ final class AudioEngine: NSObject {
         refreshCachedPosition()
     }
 
+    /// Titre précédent qui continue de jouer pendant l'extraction du suivant. Plus aucun
+    /// observateur : sa fin, ses erreurs ou sa progression ne doivent rien déclencher.
+    private var outgoing: AVPlayer?
+
+    private func detachAsOutgoing() {
+        guard let p = player else { return }
+        cancelStallWatchdog()
+        if let tok = itemEndObserver { NotificationCenter.default.removeObserver(tok); itemEndObserver = nil }
+        itemStatusObs = nil
+        rateObs = nil
+        removeProgressObserver()
+        stopOutgoing()
+        outgoing = p
+        player = nil
+        lastPosSec = 0
+        lastDurSec = 0
+    }
+
+    private func stopOutgoing() {
+        outgoing?.pause()
+        outgoing?.replaceCurrentItem(with: nil)
+        outgoing = nil
+    }
+
     private func stopCurrent() {
+        cancelStallWatchdog()
         if let tok = itemEndObserver { NotificationCenter.default.removeObserver(tok); itemEndObserver = nil }
         itemStatusObs = nil
         rateObs = nil
@@ -453,7 +509,9 @@ final class AudioEngine: NSObject {
         current = nextMeta
         currentFallbackUrl = nextFallbackUrl
         retriedWithProxy = false
+        retriedFresh = false
         consumeUpcoming(current.videoId)
+        preloadFirstUpcoming()
 
         player?.volume = 1.0
         if let item = player?.currentItem {
@@ -500,14 +558,28 @@ final class AudioEngine: NSObject {
             let vid = next.videoId
             current = TrackMeta(videoId: vid, title: next.title, artist: next.artist, thumb: next.thumb)
             debug("[queue] avance native → \(vid)")
+            // Entre deux titres, plus aucun son ne sort : iOS peut suspendre l'appli au milieu
+            // de l'extraction. Une tâche d'arrière-plan nous laisse le temps de relancer le son.
+            var bgTask = UIBackgroundTaskIdentifier.invalid
+            bgTask = UIApplication.shared.beginBackgroundTask(withName: "sevenz-next-track") {
+                UIApplication.shared.endBackgroundTask(bgTask)
+                bgTask = .invalid
+            }
+            let endBgTask = {
+                if bgTask != .invalid { UIApplication.shared.endBackgroundTask(bgTask); bgTask = .invalid }
+            }
             resolveAudio(videoId: vid) { [weak self] primary, fallback, _ in
+                defer { endBgTask() }
                 guard let self = self else { return }
                 if let primary = primary {
                     self.currentFallbackUrl = fallback
                     self.retriedWithProxy = false
+                    self.retriedFresh = false
                     self.stopCurrent()
                     self.startPlayback(urlString: primary, autoplay: true)
                     self.emit("trackChanged", ["videoId": vid])
+                    // Préparer tout de suite le titre d'après, pendant que celui-ci joue.
+                    self.preloadFirstUpcoming()
                 } else {
                     self.emit("trackEnded", [:])
                 }
@@ -535,23 +607,70 @@ final class AudioEngine: NSObject {
     private func onPlaybackFailure(_ item: AVPlayerItem) {
         NSLog("[sevenz-audio] lecture KO pour %@ (%@) : %@", current.videoId,
               retriedWithProxy ? "proxy" : "direct", String(describing: item.error))
-        // Un échec sur l'URL directe googlevideo retente via le proxy une fois.
+        recoverPlayback(reason: item.error.map { String(describing: $0) } ?? "SOURCE")
+    }
+
+    /// Ordre de secours : 1) nouvelle extraction sur l'iPhone (l'URL en cache a pu mourir),
+    /// 2) proxy serveur, 3) erreur au JS, qui passe au titre suivant.
+    private func recoverPlayback(reason: String) {
+        cancelStallWatchdog()
+        let vid = current.videoId
+        let resumeAt = lastPosSec
+        if !retriedFresh, !vid.isEmpty {
+            retriedFresh = true
+            debug("[audio] URL morte (\(reason)), nouvelle extraction")
+            urlCache.removeValue(forKey: vid)
+            saveUrlCache()
+            let gen = playGen
+            stopCurrent()
+            resolveAudio(videoId: vid) { [weak self] primary, fallback, err in
+                guard let self = self, gen == self.playGen, self.current.videoId == vid else { return }
+                guard let primary = primary else {
+                    self.emitPlaybackError(name: err ?? reason, videoId: vid)
+                    return
+                }
+                self.currentFallbackUrl = fallback
+                self.startPlayback(urlString: primary, autoplay: true)
+                if resumeAt > 2 {
+                    self.player?.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600))
+                }
+            }
+            return
+        }
         if !retriedWithProxy, let fb = currentFallbackUrl, !fb.isEmpty {
             retriedWithProxy = true
             debug("[audio] échec URL directe, retry via proxy")
+            stopCurrent()
             startPlayback(urlString: fb, autoplay: true)
             return
         }
-        emitPlaybackError(
-            name: item.error.map { String(describing: $0) } ?? "SOURCE",
-            videoId: current.videoId
-        )
+        emitPlaybackError(name: reason, videoId: vid)
+    }
+
+    private func cancelStallWatchdog() {
+        stallWork?.cancel()
+        stallWork = nil
     }
 
     private func onTimeControlStatus(_ p: AVPlayer) {
         let playing = p.timeControlStatus == .playing || (p.timeControlStatus == .waitingToPlayAtSpecifiedRate && p.rate != 0)
         // timeControlStatus .waitingToPlayAtSpecifiedRate = buffering → ne pas basculer "paused"
-        if p.timeControlStatus == .waitingToPlayAtSpecifiedRate { return }
+        if p.timeControlStatus == .waitingToPlayAtSpecifiedRate {
+            // Mise en mémoire tampon sans fin = URL morte sans erreur explicite d'AVPlayer.
+            if stallWork == nil, p === player {
+                let work = DispatchWorkItem { [weak self, weak p] in
+                    guard let self = self, let p = p, p === self.player,
+                          p.timeControlStatus == .waitingToPlayAtSpecifiedRate else { return }
+                    self.stallWork = nil
+                    NSLog("[sevenz-audio] lecture bloquée %.0f s pour %@", self.stallTimeoutSec, self.current.videoId)
+                    self.recoverPlayback(reason: "STALLED")
+                }
+                stallWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + stallTimeoutSec, execute: work)
+            }
+            return
+        }
+        if p === player { cancelStallWatchdog() }
         if playing != lastIsPlaying {
             lastIsPlaying = playing
             emit("playbackStateChanged", ["isPlaying": playing])
@@ -642,7 +761,7 @@ final class AudioEngine: NSObject {
         // le serveur, bloqué par YouTube depuis l'hébergeur, ne sert plus que de secours.
         Task { [weak self] in
             guard let self = self else { return }
-            if let local = await AudioEngine.extractLocally(videoId: videoId) {
+            if let local = await AudioEngine.extractLocallyWithRetry(videoId: videoId) {
                 DispatchQueue.main.async {
                     self.storeUrl(local, for: videoId)
                     completion(local, proxyFallback, nil)
@@ -651,6 +770,36 @@ final class AudioEngine: NSObject {
                 DispatchQueue.main.async {
                     self.debug("[audio] extraction locale KO, repli serveur")
                     self.resolveViaProxy(videoId: videoId, completion: completion)
+                }
+            }
+        }
+    }
+
+    /// Extraction plafonnée à 8 s ; un échec rapide (erreur, pas lenteur) est retenté une fois.
+    private static func extractLocallyWithRetry(videoId: String) async -> String? {
+        let start = Date()
+        if let url = await extractLocally(videoId: videoId, timeoutSec: 8) { return url }
+        guard Date().timeIntervalSince(start) < 4 else { return nil }
+        return await extractLocally(videoId: videoId, timeoutSec: 6)
+    }
+
+    /// Course entre l'extraction et un minuteur : YouTubeKit peut rester pendu sur un réseau lent.
+    private static func extractLocally(videoId: String, timeoutSec: Double) async -> String? {
+        await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
+            let lock = NSLock()
+            var done = false
+            let finish: (String?) -> Bool = { value in
+                lock.lock(); defer { lock.unlock() }
+                if done { return false }
+                done = true
+                cont.resume(returning: value)
+                return true
+            }
+            let task = Task { _ = finish(await extractLocally(videoId: videoId)) }
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeoutSec) {
+                if finish(nil) {
+                    task.cancel()
+                    NSLog("[sevenz-audio] extraction locale > %.0f s pour %@", timeoutSec, videoId)
                 }
             }
         }
@@ -676,7 +825,10 @@ final class AudioEngine: NSObject {
             completion(nil, nil, "Bad proxy URL")
             return
         }
-        URLSession.shared.dataTask(with: url) { [weak self] data, _, err in
+        // 10 s max : le serveur est souvent bloqué par YouTube ou en veille (Render gratuit).
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 10
+        URLSession.shared.dataTask(with: req) { [weak self] data, _, err in
             guard let self = self else { return }
             guard let data = data, err == nil,
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -716,16 +868,31 @@ final class AudioEngine: NSObject {
         if lastDurSec > 0 { info[MPMediaItemPropertyPlaybackDuration] = lastDurSec }
         if lastPosSec > 0 { info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = lastPosSec }
         info[MPNowPlayingInfoPropertyPlaybackRate] = lastIsPlaying ? 1.0 : 0.0
+        // Pochette déjà téléchargée pour ce titre : on la remet tout de suite. Sans ça, chaque
+        // mise à jour (démarrage, prêt à jouer) effaçait l'image de l'écran verrouillé puis la
+        // retéléchargeait : elle clignotait à chaque titre.
+        if let cached = artworkCache, cached.url == current.thumb {
+            info[MPMediaItemPropertyArtwork] = cached.art
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+            return
+        }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
 
         // Pochette async
-        if !current.thumb.isEmpty, let url = URL(string: current.thumb) {
+        if !current.thumb.isEmpty, let url = URL(string: current.thumb), artworkLoading != current.thumb {
             let capturedThumb = current.thumb
+            artworkLoading = capturedThumb
             URLSession.shared.dataTask(with: url) { data, _, _ in
-                guard let data = data, let img = UIImage(data: data) else { return }
+                let img = data.flatMap { UIImage(data: $0) }
                 DispatchQueue.main.async {
-                    guard self.current.thumb == capturedThumb else { return }
+                    if self.artworkLoading == capturedThumb { self.artworkLoading = nil }
+                    guard let img = img else {
+                        NSLog("[sevenz-audio] pochette illisible pour l'écran verrouillé : %@", capturedThumb)
+                        return
+                    }
                     let artwork = MPMediaItemArtwork(boundsSize: img.size) { _ in img }
+                    self.artworkCache = (capturedThumb, artwork)
+                    guard self.current.thumb == capturedThumb else { return }
                     var ni = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
                     ni[MPMediaItemPropertyArtwork] = artwork
                     MPNowPlayingInfoCenter.default().nowPlayingInfo = ni
@@ -733,6 +900,9 @@ final class AudioEngine: NSObject {
             }.resume()
         }
     }
+
+    private var artworkCache: (url: String, art: MPMediaItemArtwork)?
+    private var artworkLoading: String?
 
     private func updateNowPlayingRate() {
         refreshCachedPosition()

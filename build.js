@@ -22,3 +22,23 @@ if (fs.existsSync(fontsSrc)) {
   fs.cpSync(fontsSrc, path.join(destDir, 'fonts'), { recursive: true });
   console.log('Fonts copied');
 }
+
+// version.json : liste des fichiers de www/ avec leur SHA-256. L'app iOS le lit au
+// démarrage (plugin LiveUpdate) pour savoir s'il faut télécharger une nouvelle version
+// du code web. La version dérive du contenu : rien ne change => pas de mise à jour.
+const crypto = require('crypto');
+const walk = (dir, base = '') => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+  const rel = base ? `${base}/${e.name}` : e.name;
+  if (e.isDirectory()) return walk(path.join(dir, e.name), rel);
+  return (e.name.startsWith('.') || rel === 'version.json') ? [] : [rel];
+});
+const files = walk(destDir).sort().map((rel) => ({
+  path: rel,
+  sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(destDir, rel))).digest('hex'),
+}));
+const version = crypto.createHash('sha256')
+  .update(files.map((f) => `${f.path}:${f.sha256}`).join('\n')).digest('hex').slice(0, 12);
+const manifest = JSON.stringify({ version, files }, null, 2);
+fs.writeFileSync(path.join(destDir, 'version.json'), manifest);
+fs.writeFileSync(path.join(__dirname, 'version.json'), manifest); // servi par Firebase Hosting
+console.log(`version.json: ${version} (${files.length} fichiers)`);

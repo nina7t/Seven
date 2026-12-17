@@ -1,0 +1,129 @@
+{
+  "version": "0ce2d64dfa46",
+  "files": [
+    {
+      "path": "config.js",
+      "sha256": "bba3ca77702e1cef23e6747ef0504a7b38ff0513e16ea9b361d73f10e2052b38"
+    },
+    {
+      "path": "favicon-32.png",
+      "sha256": "f1690217d956e3b0dfde9a2162f384aaf9ff3b5d4596d52fafacbc1181b0d3a1"
+    },
+    {
+      "path": "favicon-48.png",
+      "sha256": "f6e40f1f906ac26c3d3c58ffbd316067eea25c8be661369838ed33a4d7bec588"
+    },
+    {
+      "path": "favicon.svg",
+      "sha256": "df5a0ecb3ae36c2b1b11e59ab42d222896a071fc31e50ad018edd612ac932563"
+    },
+    {
+      "path": "fonts/AlbertSans-Italic-latin-ext.woff2",
+      "sha256": "641724bc3b0205992912cf400651ebcfda5232e5422ce6675973d16303a00e1c"
+    },
+    {
+      "path": "fonts/AlbertSans-Italic-latin.woff2",
+      "sha256": "2cbe7eca243572011beed0802f087e9bcca97f45bdf0dc880337b3b3fedfab6d"
+    },
+    {
+      "path": "fonts/AlbertSans-OFL.txt",
+      "sha256": "5c856c086e8743b84932aae46ced424729a703932b601e9eb8aaeac15a617ec6"
+    },
+    {
+      "path": "fonts/AlbertSans-latin-ext.woff2",
+      "sha256": "2260ced3c4d5c69267f3debef40b0990d211e3fbdfddda6041b47bf7934b1649"
+    },
+    {
+      "path": "fonts/AlbertSans-latin.woff2",
+      "sha256": "acf304385d0648fd9377eff186c269f2802a5311d3ae62dca46683b05c9c2b48"
+    },
+    {
+      "path": "fonts/Benz Grotesk.ttf",
+      "sha256": "8aec936ee0600050de47726c1241ab1446c50f3eb63866c86630aba0f4b7e8c2"
+    },
+    {
+      "path": "fonts/StyreneA-Black-Trial-BF63f6cbd9da245.otf",
+      "sha256": "9cab8a377fcce3d76828600f85940cdaa92f613b919e4eedb1d70542b5b4182c"
+    },
+    {
+      "path": "fonts/StyreneA-BlackItalic-Trial-BF63f6cbd7cb688.otf",
+      "sha256": "7d6f28c5f8ddfd151f418aa6bffff545d52029b0fbbd72ac760c1f7452904793"
+    },
+    {
+      "path": "fonts/StyreneA-Bold-Trial-BF63f6cbda1877f.otf",
+      "sha256": "d6effcea1eacff70c812286dde0cca51341aad9873b72a25a08b1dda22472230"
+    },
+    {
+      "path": "fonts/StyreneA-BoldItalic-Trial-BF63f6cbd9bec08.otf",
+      "sha256": "bee6e7c198e70c4856a034d5f622ab07245f1b9a26a3fc95b24b7ba60a24ee73"
+    },
+    {
+      "path": "fonts/StyreneA-Light-Trial-BF63f6cbd99dc3e.otf",
+      "sha256": "13e121ef8d2d35ef40448ad3eaee49c3977502057fcf75c6a3204eea28763c2a"
+    },
+    {
+      "path": "fonts/StyreneA-LightItalic-Trial-BF63f6cbd9cb933.otf",
+      "sha256": "bf84b54035684d87d58903dbe86fb289e9c0b1624dd35c7f8f8b81d7e0bd63c8"
+    },
+    {
+      "path": "fonts/StyreneA-Medium-Trial-BF63f6cbdb24b6d.otf",
+      "sha256": "2caa292906b06202d905c2dbad644681bf6f01f290dfebad674c2f084b974b1f"
+    },
+    {
+      "path": "fonts/StyreneA-MediumItalic-Trial-BF63f6cbd925a68.otf",
+      "sha256": "5a0d3e5fd14150bfd59fc419ea45c3799f8d4be80bc210a01fc5878ce59a9d01"
+    },
+    {
+      "path": "fonts/StyreneA-Regular-Trial-BF63f6cbd970ee9.otf",
+      "sha256": "970ae623aa2b3fce0a29e35de5f8d1413aed2d4e9f48eb94f6fc9c2d20815e02"
+    },
+    {
+      "path": "fonts/StyreneA-RegularItalic-Trial-BF63f6cbd94325f.otf",
+      "sha256": "2457b6fb2623226309d1fe26b423403dea32ca600cd15fd8c572102b0f570997"
+    },
+    {
+      "path": "fonts/StyreneA-Thin-Trial-BF63f6cbd91263f.otf",
+      "sha256": "845380018fd084a49568c80435a621b58ef0c114d4a3671c4ade1b3d5830a1f2"
+    },
+    {
+      "path": "fonts/StyreneA-ThinItalic-Trial-BF63f6cbd95634b.otf",
+      "sha256": "ae19d99ef5bb9dc496713bdc2fdb2a5d97cc2ebf4fee93e237b8cc3bf011cf17"
+    },
+    {
+      "path": "index.html",
+      "sha256": "e5f4bad54ca9f7663183e87041e5524e530b62411510e71efa8dc8178bc10092"
+    },
+    {
+      "path": "logo-sevenz-sfond.png",
+      "sha256": "ec2eb371e4b92e2102dc19027ab72c1c6036da8b8ed67554d48d101c153722a2"
+    },
+    {
+      "path": "manifest.json",
+      "sha256": "c28508be203bcb0b5c899a4cc85f70a10a4ce0cc2bb5128b592e7aa9b1f5a134"
+    },
+    {
+      "path": "sevenz-icone-180-apple.png",
+      "sha256": "bdf7ae79022425d39f59a2b5b24aa3a97f4d015d983ce53eaed6b073120eb300"
+    },
+    {
+      "path": "sevenz-icone-192.png",
+      "sha256": "caa82bada263ced9b0f928ccadc5f5bb5166c06716c8a870b5a8db0e8b176682"
+    },
+    {
+      "path": "sevenz-icone-512.png",
+      "sha256": "f160d7c2347bf522645567eab8c9e05b11a633c96c53c6cf18f29bf8e053b806"
+    },
+    {
+      "path": "sevenz-logo-blanc.svg",
+      "sha256": "280ed497aaa6e05dd9c23580fe2825169022dbe8b76eab08647fe9cc4c73120e"
+    },
+    {
+      "path": "sevenz-symbole-blanc.svg",
+      "sha256": "961cbfa3fedfedb5cb6fe3ecd4a4b8735ccb81b072e460ebb3727e85435bee78"
+    },
+    {
+      "path": "sw.js",
+      "sha256": "11c62167e655cb106cf387968f4662fc5df724a13e8f5b171940c2997c82dc65"
+    }
+  ]
+}

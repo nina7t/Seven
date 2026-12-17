@@ -32,3 +32,7 @@ ios/App/App/GoogleService-Info.plist
 
 # Fichiers macOS
 .DS_Store
+/version.json
+
+# Réglages Xcode propres à chaque poste
+xcuserdata/

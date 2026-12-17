@@ -210,12 +210,33 @@ public class AudioPlayerPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// Résolution titre → videoId via le backend (parité avec resolveTrack Android).
+    /// Résolution titre → videoId : d'abord le catalogue YouTube Music, interrogé depuis
+    /// l'iPhone (comme NewPipe sur Android) ; le backend ne sert plus que de repli.
     @objc func resolveTrack(_ call: CAPPluginCall) {
         let artist = call.getString("artist") ?? ""
         let title = call.getString("title") ?? ""
         let q = "\(artist) \(title)".trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { call.reject("artist/title manquants"); return }
+        let durationSec = call.getInt("durationSec")
+        YTMusicSearch.find(artist: artist, title: title, durationSec: durationSec) { [weak self] match in
+            guard let self = self else { return }
+            guard let m = match else { self.resolveTrackViaServer(call, artist: artist, title: title, q: q); return }
+            if call.getBool("fetchAudio") == true {
+                DispatchQueue.main.async { self.engine.preload(videoId: m.videoId) { _ in } }
+            }
+            call.resolve([
+                "videoId": m.videoId,
+                "title": m.title,
+                "uploader": m.artists.joined(separator: ", "),
+                "durationSec": m.durationSec ?? 0,
+                "score": 1,
+                "thumb": m.thumb
+            ])
+        }
+    }
+
+    /// Ancien chemin : 1er résultat YouTube via le serveur Render (lent quand il dort).
+    private func resolveTrackViaServer(_ call: CAPPluginCall, artist: String, title: String, q: String) {
         let base = AudioEngine.resolutionProxyBase()
         guard let url = URL(string: "\(base)/youtube/search?q=\(q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q)&maxResults=1") else {
             call.reject("URL de recherche invalide")

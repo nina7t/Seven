@@ -3254,19 +3254,10 @@ body.kb-open .player { display: none !important; }
   }
   
   /* ══ SKELETON LOADING ══ */
-  @keyframes shimmer {
-    0% { background-position: -200% 0; }
-    100% { background-position: 200% 0; }
-  }
+  /* Un seul style de chargement : gris fixe (voir .skeleton plus bas, var(--skeleton)).
+     L'ancien reflet qui balayait (shimmer) était déjà neutralisé : code retiré. */
   .skeleton {
-    background: linear-gradient(
-      90deg,
-      rgba(255,255,255,0.05) 25%,
-      rgba(255,255,255,0.1) 50%,
-      rgba(255,255,255,0.05) 75%
-    );
-    background-size: 200% 100%;
-    animation: shimmer 1.5s infinite;
+    background: var(--skeleton);
     border-radius: var(--r-control);
   }
   .skeleton-card {
@@ -5375,6 +5366,21 @@ body:not(.audio-playing) .result-item.playing .result-title::before { animation-
   text-overflow: ellipsis;
   margin: 0 0 6px;
 }
+/* Titre trop long : il défile une fois la pause du début passée, puis revient (aller-retour
+   doux). Posé par fitNowPlayingTitle() seulement si le texte dépasse. */
+/* Carte Paroles : quand des paroles synchronisées existent, elle montre la ligne en cours et les
+   deux suivantes, qui défilent avec le titre. Sans paroles synchronisées, elle reste comme avant. */
+.np-lyrics-card .np-lyrics-head { display: flex; justify-content: space-between; align-items: center; width: 100%; }
+.np-lyrics-card.has-preview { height: auto; min-height: 76px; flex-direction: column; justify-content: flex-start; gap: 14px; text-align: left; }
+.np-lyrics-preview { display: flex; flex-direction: column; gap: 8px; font: 700 18px/1.25 var(--font); text-align: left; }
+.np-lyrics-preview .np-lp-line { color: rgba(255,255,255,.72); }
+.np-lyrics-preview .np-lp-line.is-now { color: var(--text-primary); }
+.np-title.is-marquee { text-overflow: clip; }
+.np-title .mq { display: inline-block; animation: szMarquee var(--mq-dur, 8s) ease-in-out infinite alternate; }
+@keyframes szMarquee {
+  0%, 18%   { transform: translateX(0); }
+  82%, 100% { transform: translateX(var(--mq-dist, 0px)); }
+}
 .np-artist {
   font-size: var(--fs-title-s);
   color: var(--text-secondary);
@@ -6196,7 +6202,7 @@ button, input, textarea, select { font: inherit; color: inherit; letter-spacing:
       <button class="np-bottom-btn" onclick="openQueueManager()" title="File d’attente" aria-label="File d’attente"><i class="ti ti-list"></i></button>
     </div>
 
-    <button class="np-lyrics-card" onclick="openLyricsPanel()" aria-label="Afficher les paroles">Paroles <i class="ti ti-arrows-maximize"></i></button>
+    <button class="np-lyrics-card" onclick="openLyricsPanel()" aria-label="Afficher les paroles"><span class="np-lyrics-head">Paroles <i class="ti ti-arrows-maximize"></i></span><span class="np-lyrics-preview" id="npLyricsPreview" aria-hidden="true"></span></button>
   </div>
 </div>
 
@@ -6952,9 +6958,11 @@ function searchResultsHead(query) {
 function setSearchFilter(f) {
   const el = document.getElementById('searchResults');
   el.dataset.filter = el.dataset.filter === f ? '' : f;
-  el.querySelectorAll('.sr-chips .search-chip').forEach(c => c.classList.toggle('active', c.dataset.f === el.dataset.filter));
-  // Filtre actif : comme Spotify, seules la croix et la puce choisie restent.
-  el.querySelector('.sr-chips')?.classList.toggle('filtered', !!el.dataset.filter);
+  flipChips(el.querySelector('.sr-chips'), () => {
+    el.querySelectorAll('.sr-chips .search-chip').forEach(c => c.classList.toggle('active', c.dataset.f === el.dataset.filter));
+    // Filtre actif : comme Spotify, seules la croix et la puce choisie restent.
+    el.querySelector('.sr-chips')?.classList.toggle('filtered', !!el.dataset.filter);
+  });
   document.getElementById('mainContent')?.scrollTo({ top: 0 });
 }
 // Croix du champ : vide la requête et rouvre le champ, clavier sorti. Rien n'est
@@ -9902,7 +9910,24 @@ let librarySort=(()=>{try{return localStorage.getItem('sevenz_library_sort')||'r
 let libraryLayout=(()=>{try{return localStorage.getItem('sevenz_library_layout')||'list'}catch(e){return 'list'}})();
 const LIBRARY_SORTS={recent:'Récents',added:'Ajoutés récemment',name:'Alphabétique',creator:'Créateur'};
 let _libItems=[], _libPressTimer=null, _libPressFired=false;
-function setLibraryFilter(filter){ if(filter===libraryFilter)filter='all'; tapFeedback(); libraryFilter=filter; renderLibraryView(filter); animateSwap(document.getElementById('libraryBody')); }
+// Puces de filtre : FLIP (First, Last, Invert, Play). On mesure chaque puce avant et après le
+// changement, puis on anime seulement l'écart : la puce choisie glisse à sa nouvelle place,
+// la croix apparaît en s'agrandissant. Sans ça, les puces sautaient d'un coup.
+function flipChips(bar, mutate) {
+  const kids = bar ? [...bar.children] : [];
+  const before = new Map(kids.map(k => [k, k.getBoundingClientRect()]));
+  mutate();
+  if (!bar || _motionOff?.matches || !bar.animate) return;
+  kids.forEach(k => {
+    const r = k.getBoundingClientRect();
+    if (!r.width) return;                                    // puce masquée
+    const b = before.get(k);
+    if (!b || !b.width) { k.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: EASE_OUT }); return; }
+    const dx = b.left - r.left;
+    if (Math.abs(dx) > 1) k.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 240, easing: EASE_OUT });
+  });
+}
+function setLibraryFilter(filter){ if(filter===libraryFilter)filter='all'; tapFeedback(); libraryFilter=filter; flipChips(document.getElementById('libraryFilterBar'),()=>renderLibraryView(filter)); animateSwap(document.getElementById('libraryBody')); }
 
 function setLibrarySort(s){ librarySort=s; try{localStorage.setItem('sevenz_library_sort',s)}catch(e){} renderLibraryView(); }
 function openLibrarySortSheet(){ _openSheet({cls:'lib-sheet lib-sort-sheet',label:'Trier par',icon:'ti-arrows-down-up',title:'Trier par',items:Object.entries(LIBRARY_SORTS).map(([k,l])=>({icon:k===librarySort?'ti-check':'',label:l,on:k===librarySort,run:()=>setLibrarySort(k)}))}); }
@@ -15985,13 +16010,24 @@ function playFromQueue(index) {
 
 function removeFromQueue(index) {
   if (index === S.currentIndex) return;
-  S.queue.splice(index, 1);
+  const removed = S.queue.splice(index, 1)[0];
   if (index < S.currentIndex) S.currentIndex--;
   nativeQueueChanged();
   // Re-render
   closeQueueManager(true);
   openQueueManager();
-  showToast('Retiré de la file d\'attente', 'info');
+  haptic('medium');
+  showToast('Retiré de la file d\'attente', 'info', removed ? { action: { label: 'Annuler', run: () => {
+    // La file a pu bouger pendant les secondes d'attente : on remet le titre à sa place,
+    // et on recale le titre en cours si l'insertion le précède.
+    const at = Math.min(index, S.queue.length);
+    S.queue.splice(at, 0, removed);
+    if (at <= S.currentIndex) S.currentIndex++;
+    nativeQueueChanged();
+    closeQueueManager(true);
+    openQueueManager();
+    haptic('light');
+  } } } : undefined);
 }
 
 // ════════════════════════════════════════════════════════════
@@ -17391,6 +17427,8 @@ function openNowPlaying() {
   if (!overlay) return;
   syncNowPlaying();
   overlay.classList.add('open');
+  requestAnimationFrame(fitNowPlayingTitle);   // la largeur n'existe qu'une fois ouvert
+  refreshLyricsPreview();
 }
 
 function closeNowPlaying() {
@@ -17784,11 +17822,108 @@ function nowPlayingContext() {
   return 'Lecture en cours';
 }
 
+// Fait défiler le titre du plein écran s'il ne tient pas dans sa ligne. À rappeler
+// quand le titre change ET quand le plein écran s'ouvre (fermé, il n'a aucune largeur).
+function fitNowPlayingTitle() {
+  const el = document.getElementById('np-title');
+  if (!el) return;
+  const text = el.dataset.fullText ?? el.textContent;
+  el.dataset.fullText = text;
+  el.textContent = text;                       // repart du texte brut, sans défilement
+  el.classList.remove('is-marquee');
+  if (_motionOff?.matches || !el.clientWidth) return;   // mouvement réduit : « … » comme avant
+  if (el.scrollWidth <= el.clientWidth + 1) return;     // ça tient : rien ne bouge
+  const span = document.createElement('span');
+  span.className = 'mq';
+  span.textContent = text;
+  el.textContent = '';
+  el.appendChild(span);
+  el.classList.add('is-marquee');
+  const dist = Math.max(0, span.offsetWidth - el.clientWidth);
+  el.style.setProperty('--mq-dist', `-${dist + 4}px`);
+  el.style.setProperty('--mq-dur', `${Math.max(6, 4 + dist / 28)}s`);   // ~28 px/s + pauses
+}
+
+// ── Aperçu des paroles dans la carte du plein écran ──
+const _lyricsMissing = new Set();
+let _lyricsPreviewTimer = null, _lyricsPreviewKey = '', _lyricsPreviewIdx = -2, _lyricsPreviewLines = null;
+const _lyricsKeyOf = t => `${t?.channel || ''}|${t?.title || ''}`;
+
+// Même requête et même cache que le panneau Paroles : ouvrir le panneau ensuite est instantané.
+async function fetchLyricsData(track) {
+  const key = _lyricsKeyOf(track);
+  if (lyricsCache.has(key)) return lyricsCache.get(key);
+  if (_lyricsMissing.has(key)) return null;
+  try {
+    const r = await fetch(`https://lrclib.net/api/get?artist_name=${encodeURIComponent(track.channel || '')}&track_name=${encodeURIComponent(track.title || '')}`);
+    if (!r.ok) throw new Error('not-found');
+    const d = await r.json();
+    const synced = parseSyncedLyrics(d.syncedLyrics);
+    const cached = synced.length ? { type: 'synced', lines: synced } : d.plainLyrics ? { type: 'plain', text: d.plainLyrics } : null;
+    if (!cached) throw new Error('not-found');
+    lyricsCache.set(key, cached);
+    if (lyricsCache.size > 100) lyricsCache.delete(lyricsCache.keys().next().value);
+    return cached;
+  } catch (e) { _lyricsMissing.add(key); return null; }
+}
+
+function stopLyricsPreview() { if (_lyricsPreviewTimer) { clearInterval(_lyricsPreviewTimer); _lyricsPreviewTimer = null; } }
+
+function tickLyricsPreview() {
+  const overlay = document.getElementById('now-playing-overlay');
+  if (!overlay?.classList.contains('open') || !_lyricsPreviewLines) { stopLyricsPreview(); return; }
+  const lines = _lyricsPreviewLines, t = getPlayerTime();
+  let idx = -1;
+  for (let i = 0; i < lines.length && lines[i].time <= t; i++) idx = i;
+  if (idx === _lyricsPreviewIdx) return;
+  _lyricsPreviewIdx = idx;
+  const box = document.getElementById('npLyricsPreview'), card = box?.closest('.np-lyrics-card');
+  if (!box) return;
+  const from = Math.max(idx, 0);
+  box.innerHTML = lines.slice(from, from + 3).map((l, i) => `<span class="np-lp-line${i === 0 && idx >= 0 ? ' is-now' : ''}">${esc(l.text)}</span>`).join('');
+  card?.classList.add('has-preview');
+  if (!_motionOff?.matches && box.animate) box.animate([{ opacity: .35 }, { opacity: 1 }], { duration: 220, easing: EASE_OUT });
+}
+
+// Le plein écran s'ouvre par plusieurs chemins (bouton, geste, animation de la pochette) :
+// on se branche sur sa classe « open » plutôt que sur chacun d'eux.
+document.addEventListener('DOMContentLoaded', () => {
+  const ov = document.getElementById('now-playing-overlay');
+  if (!ov) return;
+  let was = ov.classList.contains('open');
+  new MutationObserver(() => {
+    const now = ov.classList.contains('open');
+    if (now === was) return;
+    was = now;
+    if (now) requestAnimationFrame(() => { fitNowPlayingTitle(); refreshLyricsPreview(); });
+    else stopLyricsPreview();
+  }).observe(ov, { attributes: true, attributeFilter: ['class'] });
+});
+
+async function refreshLyricsPreview() {
+  const track = S.currentTrack, box = document.getElementById('npLyricsPreview');
+  if (!track || !box) return;
+  const key = _lyricsKeyOf(track);
+  if (_lyricsPreviewKey !== key) {                 // nouveau titre : on repart de zéro
+    _lyricsPreviewKey = key; _lyricsPreviewIdx = -2; _lyricsPreviewLines = null;
+    stopLyricsPreview(); box.innerHTML = ''; box.closest('.np-lyrics-card')?.classList.remove('has-preview');
+  }
+  const data = await fetchLyricsData(track);
+  if (_lyricsPreviewKey !== key || _lyricsKeyOf(S.currentTrack) !== key) return;   // le titre a changé pendant la requête
+  if (!data || data.type !== 'synced') return;     // pas de paroles synchronisées : la carte reste simple
+  _lyricsPreviewLines = data.lines;
+  if (!_lyricsPreviewTimer) _lyricsPreviewTimer = setInterval(tickLyricsPreview, 400);
+  tickLyricsPreview();
+}
+
 function syncNowPlaying() {
   const track = S.currentTrack;
   if (!track) return;
 
-  document.getElementById('np-title').textContent = decodeEntities(track.title) || '—';
+  const _npT = document.getElementById('np-title');
+  _npT.dataset.fullText = decodeEntities(track.title) || '—';
+  _npT.textContent = _npT.dataset.fullText;
+  if (document.getElementById('now-playing-overlay')?.classList.contains('open')) { fitNowPlayingTitle(); refreshLyricsPreview(); }
   setArtistField('np-artist', track.channel, '—', track.title);
   const ctxEl = document.getElementById('np-context');
   if (ctxEl) ctxEl.textContent = nowPlayingContext();

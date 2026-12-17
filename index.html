@@ -3647,7 +3647,7 @@ body.kb-open .player { display: none !important; }
   /* Loupe 20 → 21,7 px d'encre ; marges négatives : le texte ne bouge pas */
   #searchExplore .explore-search>i{font-size:26px;margin:0 -1px}
   /* Champ actif = clavier ouvert : Spotify masque la barre d'onglets (et le mini-lecteur) au lieu de les faire flotter au-dessus du clavier */
-  body:has(.main[data-view="search"] #searchExplore.is-focused) #mobileBottomNav,body:has(.main[data-view="search"] #searchExplore.is-focused) .player{display:none}
+  body.kb-open:has(.main[data-view="search"] #searchExplore.is-focused) #mobileBottomNav,body.kb-open:has(.main[data-view="search"] #searchExplore.is-focused) .player{display:none}
   #searchExplore .explore-genre-grid{gap:16px}
   #searchExplore .explore-genre-card{aspect-ratio:auto;height:101px;padding:0}
   #searchExplore .explore-genre-card span{top:9px;left:9px;max-width:100px;line-height:22px;font-size:16.5px;-webkit-hyphens:auto;hyphens:auto}
@@ -3660,7 +3660,7 @@ body.kb-open .player { display: none !important; }
   #searchExplore.is-focused .explore-search>i{display:none}
   #searchExplore.is-focused .explore-search input{font-weight:var(--fw-regular)}
   #searchExplore.is-focused .explore-search input::placeholder{color:var(--c-text-subdued)}
-  #searchExplore .explore-search-cancel{height:40px;padding:0 12px;border-radius:20px;background:var(--c-surface-2);color:var(--text-primary);font:500 14px/1 var(--font);place-items:center}
+  #searchExplore .explore-search-cancel{height:40px;padding:0 11px;border-radius:20px;background:var(--c-surface-2);color:var(--text-primary);font:400 14px/1 var(--font);place-items:center}
   #searchExplore.is-focused .explore-search-cancel{display:grid}
   #searchExplore.is-focused .explore-search-mic{width:28px;height:28px;flex:0 0 28px;font-size:var(--fs-title-m);color:var(--c-text-subdued)}
   #searchExplore.is-focused .explore-search-go{width:26px;height:26px;flex:0 0 26px;font-size:var(--fs-title-s)}
@@ -4135,8 +4135,8 @@ body.kb-open .player { display: none !important; }
 
       <section class="search-explore" id="searchExplore">
         <div class="mobile-page-head"><button class="mobile-page-avatar" onclick="toggleMobileMenu()"><img src="sevenz-icone-192.png" alt="Profil"></button><h1>Rechercher</h1></div>
-        <div class="explore-search-row"><div class="explore-search"><i class="ti ti-search"></i><input id="exploreSearchInput" placeholder="Que souhaitez-vous écouter&#8239;?" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" oninput="exploreInputChanged(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();submitExploreSearch();}"><button type="button" class="explore-search-clear" onmousedown="event.preventDefault()" onclick="clearExploreInput()" aria-label="Effacer le texte"><i class="ti ti-x"></i></button><button type="button" class="explore-search-mic" id="exploreMicBtn" onclick="startVoiceSearch(this)" aria-label="Recherche vocale"><i class="ti ti-microphone"></i></button><button type="button" class="explore-search-go" id="exploreSearchGo" hidden onclick="submitExploreSearch()" aria-label="Lancer la recherche"><i class="ti ti-arrow-right"></i></button></div><button type="button" class="explore-search-cancel" onmousedown="event.preventDefault()" onclick="cancelExploreSearch()" aria-label="Annuler"><i class="ti ti-arrow-left"></i></button></div>
-        <div class="search-recent" id="searchRecentSection"><h2>Récents</h2><div class="search-recent-list" id="searchRecentChips"></div><button type="button" class="search-recent-clear" onmousedown="event.preventDefault()" onclick="clearRecentSearches()">Effacer les recherches récentes</button></div>
+        <div class="explore-search-row"><div class="explore-search"><i class="ti ti-search"></i><input id="exploreSearchInput" placeholder="Que souhaitez-vous écouter&#8239;?" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" oninput="exploreInputChanged(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();submitExploreSearch();}"><button type="button" class="explore-search-clear" onmousedown="event.preventDefault()" onclick="clearExploreInput()" aria-label="Effacer le texte"><i class="ti ti-x"></i></button><button type="button" class="explore-search-mic" id="exploreMicBtn" onclick="startVoiceSearch(this)" aria-label="Recherche vocale"><i class="ti ti-microphone"></i></button><button type="button" class="explore-search-go" id="exploreSearchGo" hidden onclick="submitExploreSearch()" aria-label="Lancer la recherche"><i class="ti ti-arrow-right"></i></button></div><button type="button" class="explore-search-cancel" onmousedown="event.preventDefault()" onclick="cancelExploreSearch()">Annuler</button></div>
+        <div class="search-recent" id="searchRecentSection"><h2>Recherches récentes</h2><div class="search-recent-list" id="searchRecentChips"></div><button type="button" class="search-recent-clear" onmousedown="event.preventDefault()" onclick="clearRecentSearches()">Effacer les recherches récentes</button></div>
         <div class="search-focus-hint" id="searchFocusHint"></div>
         <div class="search-suggest" id="searchSuggestList"></div>
         <div class="explore-genre-grid" id="searchGenreGrid"></div>
@@ -4189,11 +4189,13 @@ body.kb-open .player { display: none !important; }
         <div class="detail-actions">
           <button class="play-big" id="detailPlay"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" style="display:block;width:1em;height:1em"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86a1 1 0 0 0-1.5.86Z"/></svg></button>
           <button class="ghost-btn" id="detailRegenBtn" style="display:none" title="Régénérer les découvertes"><i class="ti ti-refresh"></i> Régénérer</button>
-          <button class="ghost-btn" id="detailDownloadBtn" title="Télécharger tout pour le mode hors-ligne"><i class="ti ti-download"></i> Télécharger tout</button>
+          <button class="pl-mini-cover mobile-only" id="detailMiniCover" aria-label="Voir la pochette"></button>
+          <button class="ghost-btn" id="detailDownloadBtn" title="Télécharger tout pour le mode hors-ligne"><i class="ti ti-circle-arrow-down"></i> Télécharger tout</button>
           <button class="ghost-btn desktop-only" onclick="openEditModal()"><i class="ti ti-pencil"></i> Modifier</button>
           <button class="ghost-btn desktop-only" style="color:#ff6b6b" onclick="confirmDeletePlaylist()"><i class="ti ti-trash"></i> Supprimer</button>
           <button class="pl-icon-btn mobile-only" onclick="sharePlaylist()" aria-label="Partager"><i class="ti ti-share-2"></i></button>
-          <button class="more-btn mobile-only" onclick="showPlaylistOptions()" aria-label="Plus d'options"><i class="ti ti-dots-vertical"></i></button>
+          <button class="more-btn mobile-only" onclick="showPlaylistOptions()" aria-label="Plus d'options"><i class="ti ti-dots"></i></button>
+          <button class="pl-icon-btn pl-shuffle mobile-only" id="detailShuffle" onclick="plShuffleToggle()" aria-label="Lecture aléatoire" aria-pressed="false"><i class="ti ti-arrows-shuffle"></i></button>
         </div>
         <section class="tracklist" id="detailTracklist"></section>
       </div>
@@ -4500,7 +4502,22 @@ body:has(#cplAdd.open) .toast { z-index: var(--z-layer-6); }   /* « Ajouté à 
 .pl-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px 0 12px; border: 0; border-radius: var(--r-pill, 999px); background: #2a2a2a; color: var(--text-primary); font: 600 13px/1 var(--font); cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .pl-chip i { font-size: 17px; }
 .pl-chip:active { filter: var(--press-dim, brightness(.7)); }
-@media (min-width: 769px) { .pl-chips, .pl-find { display: none !important; } }
+@media (min-width: 769px) { .pl-chips, .pl-find { display: none !important; } .pl-meta-line .pl-lock, .pl-meta-line .pl-dur-sep { display: none; } }
+@media (max-width: 768px) {
+  /* Mini-pochette [observé] : petite vignette verticale en tête de la rangée d'actions. */
+  .main[data-view="playlist"] #playlistDetail .detail-actions > .pl-mini-cover { flex: 0 0 auto; width: 30px; height: 40px; margin: 0 6px 0 8px; padding: 0; border: 0; border-radius: 4px; background-color: #333; background-position: center; background-size: cover; background-repeat: no-repeat; box-shadow: 2px 0 0 rgba(255,255,255,.85); cursor: pointer; }
+  .main[data-view="playlist"] #playlistDetail .detail-actions > .pl-mini-cover[hidden] { display: none; }
+  /* Aléatoire [observé] : à gauche de la lecture ; vert avec un point quand il est actif. */
+  .main[data-view="playlist"] #playlistDetail .detail-actions > .pl-shuffle { order: 9; margin-left: auto; position: relative; }
+  .main[data-view="playlist"] #playlistDetail .detail-actions > .pl-shuffle.active { color: var(--accent-primary); }
+  .main[data-view="playlist"] #playlistDetail .detail-actions > .pl-shuffle.active::after { content: ''; position: absolute; left: 50%; bottom: 3px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
+  .main[data-view="playlist"] #playlistDetail .detail-actions:has(> .pl-shuffle) > .play-big { margin-left: 8px; }
+  .main[data-view="playlist"] #playlistDetail .pl-meta-line .pl-count { display: none; }
+}
+/* « + » devant le propriétaire [observé] ; ligne cadenas + durée [observé]. */
+#playlistDetail .pl-owner-add { flex: 0 0 24px; width: 24px; height: 24px; margin-right: -2px; padding: 0; border: 0; border-radius: 50%; background: rgba(255,255,255,.12); color: #fff; font-size: 14px; display: grid; place-items: center; cursor: pointer; }
+.pl-meta-line { display: inline-flex; align-items: center; gap: 6px; }
+.pl-meta-line .pl-lock { font-size: 14px; }
 
 /* « Rechercher sur cette page » : apparaît en tirant la page vers le bas [observé]. */
 .pl-find { display: none; align-items: center; gap: 8px; height: 36px; margin: calc(56px + var(--safe-top)) 16px 0; padding: 0 10px; border-radius: 6px; background: rgba(255,255,255,.1); color: var(--text-secondary); }
@@ -4764,6 +4781,37 @@ function plSetPublic(pl, on) {
   saveProfilePl();
 }
 
+// ── Ligne d'infos et rangée d'actions ──────────────────────────────
+// Durée [observé] : « 40 min » sous une heure, « 1 h 1 m » au-delà.
+function plDurationText(sec) {
+  const m = Math.round(sec / 60);
+  if (m < 60) return `${Math.max(1, m)} min`;
+  return `${Math.floor(m / 60)} h ${m % 60} m`;
+}
+function plMetaLine(pl) {
+  const n = pl.tracks.length, sec = pl.tracks.reduce((a, t) => a + (Number(t.duration) || 0), 0);
+  const priv = _plMine(pl) && !plIsPublic(pl);
+  return `<span class="pl-meta-line">${priv ? '<i class="ti ti-lock pl-lock" aria-label="Playlist privée"></i>' : ''}`
+    + `<span class="pl-count">${n} titre${n !== 1 ? 's' : ''}</span>`
+    + (sec ? `<span class="pl-dur-sep pl-count"> • </span><span class="pl-dur">${plDurationText(sec)}</span>` : '')
+    + `</span>`;
+}
+// Sur mobile, sans durée connue (titres pas encore résolus), on garde le nombre de titres.
+function _plMetaFallback() {
+  const line = document.querySelector('#detailInfo .pl-meta-line');
+  if (line && !line.querySelector('.pl-dur')) line.querySelectorAll('.pl-count').forEach(e => e.classList.remove('pl-count'));
+}
+function plShuffleToggle() {
+  toggleShuffle();
+  _plPaintShuffle();
+  tapFeedback();
+}
+function _plPaintShuffle() {
+  const b = document.getElementById('detailShuffle'); if (!b) return;
+  b.classList.toggle('active', !!S.shuffle);
+  b.setAttribute('aria-pressed', S.shuffle ? 'true' : 'false');
+}
+
 // ── Puces de la page et pochette cliquable ─────────────────────────
 function plDecorate(pl) {
   const detail = document.getElementById('playlistDetail');
@@ -4784,6 +4832,17 @@ function plDecorate(pl) {
   const cover = document.getElementById('detailCover');
   cover.onclick = mine && window.matchMedia('(max-width: 768px)').matches ? () => plCoverOpen(id) : null;
   cover.style.cursor = mine ? 'pointer' : '';
+  // Mini-pochette : ouvre la pochette en plein écran [SEVENZ ; chez Spotify, elle lance un aperçu].
+  const mini = document.getElementById('detailMiniCover');
+  if (mini) {
+    const art = pl.coverImage || playlistArtworks(pl, 1)[0];
+    mini.hidden = !mine;
+    mini.style.backgroundImage = art ? `url(${JSON.stringify(String(art))})` : '';
+    mini.classList.toggle('cv3', !art);
+    mini.onclick = () => plCoverOpen(id);
+  }
+  _plPaintShuffle();
+  _plMetaFallback();
   plFindReset();
 }
 
@@ -9435,7 +9494,7 @@ async function loadRecommendedTracksForCrossfade(videoId) {
 function toggleShuffle() {
   S.shuffle = !S.shuffle;
   resetShuffleSeen();
-  ['shufBtn', 'np-shuf-btn'].forEach(id => document.getElementById(id)?.classList.toggle('active', S.shuffle));
+  ['shufBtn', 'np-shuf-btn', 'detailShuffle'].forEach(id => document.getElementById(id)?.classList.toggle('active', S.shuffle));
   nativeQueueChanged();
 }
 
@@ -10455,11 +10514,14 @@ function clearRecentSearches(){
   rows.forEach((r,i)=>{ last=r.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateX(-12px)'}],{duration:160,delay:i*22,easing:'cubic-bezier(.3,0,1,1)',fill:'forwards'}); });
   last.finished.then(done,done);
 }
+let _exploreOpen=false;
 function updateRecentSearchesVisibility(){
   const input=document.getElementById('exploreSearchInput');
   const section=document.getElementById('searchRecentSection');
   if(!input||!section) return;
-  const interacting=document.activeElement===input||section.contains(document.activeElement);
+  // [observé, Spotify iPhone 17/12] l'écran des récentes reste ouvert clavier fermé et quand on
+  // revient sur l'onglet Recherche ; seul « Annuler » ramène à Parcourir.
+  const interacting=_exploreOpen||document.activeElement===input||section.contains(document.activeElement);
   const typed=!!input.value.trim(), hasRecent=getRecentSearches().length>0;
   section.style.display=interacting&&!typed&&hasRecent?'block':'none';
   // Champ actif = écran « recherche » de Spotify : en-tête et genres s'effacent,
@@ -10501,9 +10563,28 @@ function animateSearchFocus(ex,box,before,entering){
 }
 function cancelExploreSearch(){
   const input=document.getElementById('exploreSearchInput');
+  _exploreOpen=false;
   if(!input) return;
   input.value=''; exploreInputChanged(''); input.blur();
   setTimeout(updateRecentSearchesVisibility,0);
+}
+// ⊕ / ✓ des titres dans les recherches récentes, comme Spotify iPhone : ⊕ like tout de suite,
+// ✓ ouvre l'ajout à une playlist [observé : « Enregistré dans »]. [SEVENZ] la feuille d'ajout
+// n'a pas de ligne « Titres likés » : on retire le like depuis le lecteur ou le menu ⋯.
+function _recentTrack(e){ const m=e.m||{}; return {id:null,title:m.title||e.title,channel:m.artist||'',thumb:m.coverUrl||e.img||'',album:m.album||'',meta:m}; }
+function recentLikeBtn(e){
+  if(e.k!=='track'||!e.m) return '';
+  const on=isTrackLiked(_recentTrack(e));
+  return `<button type="button" class="sri-like${on?' on':''}" onmousedown="event.preventDefault()" onclick="recentQuickLike(this)" aria-label="${on?'Ajouter à une playlist':'Ajouter aux titres likés'}"><i class="ti ti-circle-${on?'check-filled':'plus'}"></i></button>`;
+}
+function recentQuickLike(btn){
+  const e=getRecentSearches()[+btn.closest('.search-recent-item').dataset.i]; if(!e||!e.m) return;
+  const t=_recentTrack(e);
+  if(isTrackLiked(t)){ addTrackToPlaylistFromMenu(S.favorites.find(f=>_sameTrack(f,t))||t); return; }
+  toggleTrackLike(t);
+  const on=isTrackLiked(t);
+  btn.classList.toggle('on',on); btn.setAttribute('aria-label',on?'Ajouter à une playlist':'Ajouter aux titres likés');
+  btn.firstElementChild.className='ti ti-circle-'+(on?'check-filled':'plus');
 }
 function pickRecentSearch(btn){
   const e=getRecentSearches()[+btn.closest('.search-recent-item').dataset.i]; if(!e) return;
@@ -10644,6 +10725,7 @@ exploreSearchInput?.addEventListener('focus',()=>{
   }
   updateRecentSearchesVisibility();
 });
+exploreSearchInput?.addEventListener('focus',()=>{ _exploreOpen=true; });
 exploreSearchInput?.addEventListener('blur',()=>setTimeout(updateRecentSearchesVisibility,0));
 function submitExploreSearch(){ submitSearch(document.getElementById('exploreSearchInput')?.value); }
 // Croix dans le champ : vide le texte et garde le clavier ouvert. Ne lance rien.
@@ -10685,7 +10767,7 @@ function renderSearchExplore(){
     const media=e.img?`<img class="sri-thumb${e.k==='artist'?' round':''}" src="${esc(e.img)}" alt="" loading="lazy" decoding="async" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'sri-icon',innerHTML:'<i class=&quot;ti ti-music&quot;></i>'}))">`
       :`<span class="sri-icon"><i class="ti ti-${e.k==='artist'?'user':e.k==='album'?'disc':e.k==='playlist'?'playlist':e.k==='track'?'music':'search'}"></i></span>`;
     const lines=e.sub?`<span class="sri-lines"><span class="sri-text">${esc(title)}</span><span class="sri-sub">${esc(e.sub)}</span></span>`:`<span class="sri-text">${esc(title)}</span>`;
-    return `<div class="search-recent-item" data-i="${i}" style="--i:${Math.min(i,8)}"><button type="button" class="sri-main" onmousedown="event.preventDefault()" onclick="pickRecentSearch(this)">${media}${lines}</button><button type="button" class="sri-remove" onmousedown="event.preventDefault()" onclick="removeRecentSearch(this)" aria-label="Retirer « ${esc(title)} » de l’historique"><i class="ti ti-x"></i></button></div>`;
+    return `<div class="search-recent-item" data-i="${i}" style="--i:${Math.min(i,8)}"><button type="button" class="sri-main" onmousedown="event.preventDefault()" onclick="pickRecentSearch(this)">${media}${lines}</button>${recentLikeBtn(e)}<button type="button" class="sri-remove" onmousedown="event.preventDefault()" onclick="removeRecentSearch(this)" aria-label="Retirer « ${esc(title)} » de l’historique"><i class="ti ti-x"></i></button></div>`;
   }).join('');
   updateRecentSearchesVisibility();
   const grid=document.getElementById('searchGenreGrid');
@@ -12449,12 +12531,12 @@ function _openPlaylistDirect(id) {
 
   document.getElementById('detailTitle').textContent = pl.name;
   const infoEl = document.getElementById('detailInfo');
-  infoEl.innerHTML = `${pl.tracks.length} titre${pl.tracks.length!==1?'s':''}`;
+  infoEl.innerHTML = plMetaLine(pl);
   // Ligne propriétaire (mobile, comme Spotify) : seulement pour mes playlists.
   if (!pl.smart && (!pl.ownerId || pl.ownerId === _currentUser?.uid)) {
     const who = _currentUser?.displayName || (_currentUser?.email || '').split('@')[0] || 'Vous';
     const av = _currentUser?.photoURL ? `<img src="${esc(_currentUser.photoURL)}" alt="">` : esc(who.charAt(0).toUpperCase());
-    infoEl.insertAdjacentHTML('afterbegin', `<div class="pl-owner"><span class="pl-owner-av">${av}</span><span>${esc(who)}</span></div>`);
+    infoEl.insertAdjacentHTML('afterbegin', `<div class="pl-owner"><button class="pl-owner-add" onclick="sharePlaylist()" aria-label="Inviter à écouter cette playlist"><i class="ti ti-plus"></i></button><span class="pl-owner-av">${av}</span><span>${esc(who)}</span></div>`);
   }
   if (pl.description) infoEl.innerHTML += `<div class="detail-desc">${esc(pl.description)}</div>`;
   if (pl.tags?.length) infoEl.innerHTML += `<div class="detail-tags">${pl.tags.map(t=>`<span class="detail-tag">${esc(t)}</span>`).join('')}</div>`;
@@ -12529,7 +12611,7 @@ function _openPlaylistDirect(id) {
     if (_dlProgress && _dlProgress.id === id) setDownloadProgress(dlBtn, _dlProgress.done, _dlProgress.total);
     else dlBtn.innerHTML = _playlistDownloadInProgress
       ? `${dlRingHTML(0, 0)} Téléchargement…`
-      : '<i class="ti ti-download"></i> Télécharger tout';
+      : '<i class="ti ti-circle-arrow-down"></i> Télécharger tout';
     dlBtn.onclick = () => downloadPlaylistOffline(id);
   }
   const regenBtn = document.getElementById('detailRegenBtn');
@@ -12626,7 +12708,7 @@ async function downloadPlaylistOffline(playlistId) {
     if (b) {
       b.disabled = false;
       b.removeAttribute('aria-label');
-      b.innerHTML = '<i class="ti ti-download"></i> Télécharger tout';
+      b.innerHTML = '<i class="ti ti-circle-arrow-down"></i> Télécharger tout';
     }
   }
 

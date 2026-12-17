@@ -78,6 +78,9 @@ Relevés à une image par seconde, puis en pleine résolution sur les images cl�
 
 - **[observé]** Sous le titre : mini-pochette, télécharger, partager, ⋯ à gauche ; aléatoire et lecture à droite. Puis une rangée de puces qui défile : « + Ajouter », « ≡ Modifier », « ✎ Nom et informations », « ⇅ Trier », « Sélectionner ». Puces pleines gris foncé, angles en pilule.
 - **[observé]** Toucher la grande pochette ouvre la pochette en plein écran (voir plus bas).
+- **[observé]** Sous la description : « + » rond devant l'avatar du propriétaire, puis une ligne cadenas + durée totale (« 40 min », « 1 h 1 m » au-delà d'une heure).
+- **[observé]** Rangée d'actions : mini-pochette verticale (environ 30 × 40 px, liseré clair à droite), télécharger dans un cercle, partager, ⋯ horizontal ; à droite, aléatoire (vert avec un point dessous quand il est actif) et lecture.
+- **[SEVENZ]** Le « + » ouvre le partage (SEVENZ n'a pas d'invitation de collaborateurs). La mini-pochette ouvre la pochette en plein écran ; chez Spotify, elle lance un aperçu. Le cadenas n'apparaît que pour une playlist non affichée sur le profil. Sans durée connue, le nombre de titres reste affiché.
 - **SEVENZ** : le crayon de la barre d'actions est remplacé par « Partager » ; les puces ne s'affichent que pour une playlist à soi qui contient des titres. La rangée de puces ne reste pas collée en haut au défilement, contrairement à Spotify : la barre d'actions collante de SEVENZ est gardée telle quelle.
 
 ## Rechercher sur cette page

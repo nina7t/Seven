@@ -192,7 +192,7 @@ Priorités : P0 = casse l'usage, P1 = visible et fréquent, P2 = qualité, P3 = 
 6. **Pile par onglet (B1)**.
 7. **Transition pochette mini-lecteur → lecteur (A3)**.
 8. **Mesures appareil (E)** : 60 images/s, listes longues, fuites d'écouteurs, safe areas.
-9. **Fonctionnalités absentes (§4)** : à prioriser avec Nina, une par une.
+9. **Fonctionnalités absentes (§4)** : à prioriser une par une.
 
 ## 7. Décisions à prendre avant toute modification
 

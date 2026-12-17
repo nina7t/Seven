@@ -47,7 +47,7 @@ Géométrie quasi identique : avatar 32 px à 16/62 ; h1 x 65,3–201,3, y 68–
 - 🔧 Icônes de droite et bouton grille décalés de 6 px vers la gauche (transversal 1).
 - 🔧/🔒 Titres de ligne plus maigres (transversal 2), hauteur de capitale 12,7 → 11,3.
 - 🔒 Puce « Podcasts » absente (normal : pas de podcasts) ; contenu différent.
-- 🔒 Sous-titre « Playlist • chouchouloveuse » chez Spotify, « Playlist • 28 titres » chez SEVENZ (choix éditorial).
+- 🔒 Sous-titre « Playlist • <pseudo> » chez Spotify, « Playlist • 28 titres » chez SEVENZ (choix éditorial).
 
 ## lib_grid
 - 🔧 Pochettes de 118,7 → 116,7 et marge droite 16 → 22 : c'est la gouttière de 6 px.
@@ -70,7 +70,7 @@ Puce ✕ 32 px et puce verte « Playlists » 66,7 → 66,3, identiques ; vert #1
 SEVENZ a été capturé avec le filtre Playlists actif, pour viser une playlist utilisateur.
 - 🔒/🔧 Entrées manquantes : « Télécharger » (Premium, 🔒), « Modifier la playlist » (🔧 si l'édition existe déjà), « Créer une pochette » (🔒/🔧). La feuille est donc plus basse (haut 380 → 501).
 - 🔧 Titre d'en-tête en gras chez SEVENZ, alors que « CREAT_DEV » est en medium chez Spotify : inverser, mettre le titre en ~500.
-- 🔒 Sous-titre : « par chouchouloveuse • Playlist publique » chez Spotify, « Playlist • nina.teraluna » chez SEVENZ. La formulation Spotify est reproductible (🔧).
+- 🔒 Sous-titre : « par <pseudo> • Playlist publique » chez Spotify, « Playlist • <pseudo> » chez SEVENZ. La formulation Spotify est reproductible (🔧).
 - Identiques : pas de 56 entre entrées, icônes de 20 px à x 18–38, libellés à x 53, pochette d'en-tête de 48 px, séparateur 16 px sous la pochette.
 - 🔧 Icônes un peu plus fines et libellés plus maigres (transversal 2).
 

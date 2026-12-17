@@ -29,7 +29,7 @@
 
 ## 3. Récupérer l'IP publique
 
-1. Une fois l'instance créée, tu verras l'**IP publique** (ex: `132.145.89.234`)
+1. Une fois l'instance créée, tu verras l'**IP publique** (ex: `<IP_DU_SERVEUR>`)
 2. **Copie cette IP** — tu en auras besoin pour SSH et pour l'app
 
 ---
@@ -40,7 +40,7 @@ Sur ton Mac :
 
 ```bash
 chmod 600 ~/Downloads/your_key.pem   # ou là où tu as sauvegardé la clé
-ssh -i ~/Downloads/your_key.pem ubuntu@132.145.89.234
+ssh -i ~/Downloads/your_key.pem ubuntu@<IP_DU_SERVEUR>
 ```
 
 > ⚠️ Remplace `your_key.pem` par le nom réel du fichier téléchargé
@@ -120,11 +120,11 @@ Sur **ton Mac** (pas sur la VM), dans le dossier du projet :
 
 ```bash
 # Copie le dossier server vers la VM
-scp -i ~/Downloads/your_key.pem -r ./server/* ubuntu@132.145.89.234:/opt/sevenz-proxy/
+scp -i ~/Downloads/your_key.pem -r ./server/* ubuntu@<IP_DU_SERVEUR>:/opt/sevenz-proxy/
 
 # Ou si le dossier distant n'existe pas encore, crée-le d'abord :
-ssh -i ~/Downloads/your_key.pem ubuntu@132.145.89.234 "sudo mkdir -p /opt/sevenz-proxy && sudo chown ubuntu:ubuntu /opt/sevenz-proxy"
-scp -i ~/Downloads/your_key.pem -r ./server/* ubuntu@132.145.89.234:/opt/sevenz-proxy/
+ssh -i ~/Downloads/your_key.pem ubuntu@<IP_DU_SERVEUR> "sudo mkdir -p /opt/sevenz-proxy && sudo chown ubuntu:ubuntu /opt/sevenz-proxy"
+scp -i ~/Downloads/your_key.pem -r ./server/* ubuntu@<IP_DU_SERVEUR>:/opt/sevenz-proxy/
 ```
 
 ---
@@ -193,7 +193,7 @@ echo '[colle le JSON ici]' | python3 cookies_netscape.py > cookies.txt
 Transfère sur la VM :
 
 ```bash
-scp -i ~/Downloads/your_key.pem cookies.txt ubuntu@132.145.89.234:/opt/sevenz-proxy/cookies.txt
+scp -i ~/Downloads/your_key.pem cookies.txt ubuntu@<IP_DU_SERVEUR>:/opt/sevenz-proxy/cookies.txt
 ```
 
 ---
@@ -276,7 +276,7 @@ Description : Sevenz Proxy Stream
 
 ```bash
 # Depuis ton Mac :
-curl http://132.145.89.234:3001/api/health
+curl http://<IP_DU_SERVEUR>:3001/api/health
 ```
 
 Si ça marche → l'IP publique est accessible. 🎉
@@ -289,7 +289,7 @@ Dans `www/config.js` :
 
 ```javascript
 window.APP_CONFIG = {
-  proxyUrl: 'http://132.145.89.234:3001/api',
+  proxyUrl: 'http://<IP_DU_SERVEUR>:3001/api',
   // ... le reste inchangé
 };
 ```
@@ -316,6 +316,6 @@ Tu peux pointer un domaine (ex: `proxy.tondomaine.com`) vers l'IP Oracle avec un
 
 Pour HTTPS, utilise **Cloudflare** (gratuit) qui fait proxy HTTPS gratuit :
 1. Ajoute ton domaine sur Cloudflare
-2. Crée un record A pointant vers `132.145.89.234`
+2. Crée un record A pointant vers `<IP_DU_SERVEUR>`
 3. Active le proxy Cloudflare (orange)
 4. Cloudflare fournit un certificat SSL automatique

@@ -40,3 +40,6 @@ xcuserdata/
 # Journaux de la CLI Firebase (contiennent le compte connecté)
 firebase-debug.log
 *-debug.log
+
+# Captures de comparaison Spotify : montrent des comptes personnels, gardées en local
+docs/spotify-compare/**/*.png

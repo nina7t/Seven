@@ -1,6 +1,6 @@
 # Rapport du 17/12/2026
 
-Journée en deux volets : retours de la copine de Nina sur iPhone, puis finitions « comme Spotify » sur téléphone. Détails techniques dans `CONSTRUCTION-SEVENZ.md` (§ 4 et « Comportements de l'app »).
+Journée en deux volets : retours de test sur iPhone, puis finitions « comme Spotify » sur téléphone. Détails techniques dans `CONSTRUCTION-SEVENZ.md` (§ 4 et « Comportements de l'app »).
 
 ## iPhone (retours de test)
 - Enchaînement des titres likés écran verrouillé : 15 titres d'avance au natif (5 sur Android), préparation du suivant côté Swift, tâche d'arrière-plan pendant l'extraction.

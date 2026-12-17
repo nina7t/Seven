@@ -5,7 +5,7 @@ Document de contexte pour un assistant IA (ChatGPT) qui doit reprendre ou compre
 
 ## 1. Ce qu'est l'app
 
-**SEVENZ** est un lecteur de musique perso (usage de Nina et de sa copine, pas de publication), dont l'interface imite l'appli mobile **Spotify** et dont le son vient de **YouTube**.
+**SEVENZ** est un lecteur de musique perso (usage privé, pas de publication), dont l'interface imite l'appli mobile **Spotify** et dont le son vient de **YouTube**.
 
 - Le dossier s'appelle « spoti » par style : **il n'y a aucune intégration Spotify** (pas d'OAuth ni de SDK Spotify, sauf l'import éventuel de playlists).
 - Cibles : PWA web, APK Android, app iOS (Capacitor 8).
@@ -31,7 +31,7 @@ Document de contexte pour un assistant IA (ChatGPT) qui doit reprendre ou compre
 2. Le `videoId` YouTube **n'existe pas à l'affichage** : il est résolu au clic (`resolveVideoId` / `ensureVideoId`). Une piste en attente a `id: null` et un objet `meta`.
 3. Structure d'une piste : `{ id, title, channel, thumb, duration }`.
 
-**Décision produit de Nina (11/09/2026), à ne pas défaire :** « je veux que ça fasse comme Spotify, exactement. Je cherche un titre, je l'ai, du bon artiste. » Elle a choisi Deezer et rejeté la recherche YouTube directe, qui remontait des reprises amateur. Le maillon faible est donc la résolution Deezer → YouTube, pas Deezer.
+**Décision produit (11/09/2026), à ne pas défaire :** « je veux que ça fasse comme Spotify, exactement. Je cherche un titre, je l'ai, du bon artiste. » Elle a choisi Deezer et rejeté la recherche YouTube directe, qui remontait des reprises amateur. Le maillon faible est donc la résolution Deezer → YouTube, pas Deezer.
 
 Autres règles produit : recherche **validée explicitement** (jamais de search-as-you-type), pas de badge Hi-Res (mensonger sur du flux YouTube).
 
@@ -84,7 +84,7 @@ Un audit a trouvé 10 impasses silencieuses. Corrigé : `markTrackDead` (pistes 
 ## 6. Design et rendu visuel
 
 ### Intention
-Un clone visuel de **Spotify mobile**, sombre, dense et à base de pochettes. Nina trouvait la première interface « cheap » et voulait l'UX qu'elle connaît. Décision du 19/10/2026 : look « à l'identique », avec le vert `#1ED760` choisi à la place de l'ancien bleu SEVENZ `#16B9FF`. Exclus : le nom, le logo et les polices Spotify (Circular / SpotifyMix).
+Un clone visuel de **Spotify mobile**, sombre, dense et à base de pochettes. La première interface faisait « cheap » ; l'objectif est l'UX déjà connue des utilisatrices. Décision du 19/10/2026 : look « à l'identique », avec le vert `#1ED760` choisi à la place de l'ancien bleu SEVENZ `#16B9FF`. Exclus : le nom, le logo et les polices Spotify (Circular / SpotifyMix).
 
 ### Palette (variables CSS dans `:root`, `index.html` ~l.110)
 | Rôle | Valeur |
@@ -157,7 +157,7 @@ Clés `localStorage` : `sevenz_favs`, `sevenz_playlists`, `sevenz_history`, `sev
 ## 9. Pièges à connaître
 
 - `index.html` est édité par **plusieurs sessions d'agents en parallèle** : relire avant d'écrire, ne jamais écraser.
-- Ne pas toucher à l'app ni tuer le serveur local (port 3001) pendant que Nina teste à la main.
+- Ne pas toucher à l'app ni tuer le serveur local (port 3001) pendant un test manuel.
 - `_XFADE_DEBUG` (toasts de diagnostic du fondu) doit être repassé à `false` avant livraison.
 - Ne jamais installer depuis `Sevenz-debug.apk` à la racine (fichier partagé, réécrit par d'autres sessions).
 - Ne pas proposer de revenir à la recherche YouTube pour les métadonnées, ni la mise à jour de NewPipe comme correctif.
@@ -176,5 +176,5 @@ Premier commit le 03/06/2026, environ 95 commits depuis. Étapes marquantes :
 5. lecture iOS avec YouTubeKit (20/10) et installation sur les iPhone ;
 6. radios par genre, époque et décennie (novembre) ;
 7. mise à jour auto du code web iOS (13/12) ;
-8. retours de la copine de Nina sur iPhone (17/12) : enchaînement des titres likés, latence, croix de recherche, ordre et réorganisation des likés ;
+8. retours de test sur iPhone (17/12) : enchaînement des titres likés, latence, croix de recherche, ordre et réorganisation des likés ;
 9. reprise de la dernière écoute, historique par onglet, clavier, erreurs avec « Réessayer », repli serveur Android (17/12) — voir `docs/RAPPORT-17-12.md`.

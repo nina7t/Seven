@@ -455,7 +455,7 @@ Toutes les entrées de la section « Ce qui manque » soldées en une passe :
 
 ### 17 septembre 2026 — Retours d'une première utilisatrice
 
-Une amie de Nina a essuyé les plâtres sur un téléphone neuf. Quatre problèmes,
+Une testeuse a essuyé les plâtres sur un téléphone neuf. Quatre problèmes,
 trois causes distinctes.
 
 **1. L'onboarding ne proposait que du rap**
@@ -514,7 +514,7 @@ débordement horizontal, aucune erreur JS.
 
 ### 11 septembre 2026 — Import de playlists Deezer
 
-**Objectif** : qu'une amie sur Deezer puisse verser ses playlists dans l'app.
+**Objectif** : qu'une personne sur Deezer puisse verser ses playlists dans l'app.
 
 **Pourquoi pas d'équivalent Exportify** : l'API publique Deezer ne demande ni clé
 ni OAuth. Le lien de la playlist suffit, tant qu'elle est publique. (Exportify
@@ -698,7 +698,7 @@ curl "https://ws.audioscrobbler.com/2.0/?method=track.getsimilar&artist=Daft+Pun
 
 ### 19 septembre 2026 — La radio mélange enfin le connu et la découverte
 
-Demande de Nina : « comme Spotify — j'ai des musiques que je connais et des
+Demande produit : « comme Spotify — j'ai des musiques que je connais et des
 musiques que je découvre ». Le moteur faisait l'inverse, par trois mécanismes
 qui poussaient tous vers l'inconnu :
 

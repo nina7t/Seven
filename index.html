@@ -6434,11 +6434,17 @@ function savePlayerState() {
     track: S.currentTrack,
     queue: S.queue,
     index: S.currentIndex,
-    position: S.player?.getCurrentTime?.() || 0,
+    // Pas S.player.getCurrentTime() : sur téléphone, le lecteur YouTube web
+    // n'existe pas et la position enregistrée était toujours 0.
+    position: getPlayerTime() || 0,
+    duration: getPlayerDuration() || 0,
     playing: S.isPlaying,
     ts: Date.now()
   })); } catch (e) { console.warn('[Player] état non sauvegardé :', e?.name || e); }
 }
+// L'app peut être tuée en arrière-plan sans repasser par visibilitychange
+// (enchaînements automatiques écran verrouillé) : on sauve aussi pendant la lecture.
+setInterval(() => { if (S.isPlaying) savePlayerState(); }, 15000);
 
 // La barre de lecture ne s'affiche qu'une fois une piste chargée : sans musique
 // elle mangerait de l'espace et alourdirait visuellement le reste de l'app.
@@ -6446,33 +6452,70 @@ function syncPlayerVisibility() {
   document.body.classList.toggle('player-hidden', !S.currentTrack);
 }
 
-// Restaure le player depuis la page précédente
-function restorePlayerState() {
+// Reprise de la dernière écoute, comme Spotify : l'app se rouvre sur le dernier
+// titre, sa file d'attente et sa position, EN PAUSE. Sur le web, si on recharge la
+// page moins de 10 min après, pendant une lecture, la musique repart d'elle-même.
+// Sur téléphone, le titre n'est relancé qu'à l'appui sur lecture (voir togglePlay).
+async function restorePlayerState() {
+  if (S.currentTrack) return;   // un titre a déjà été lancé entre-temps
   const raw = localStorage.getItem('sevenz_player_state');
   if (!raw) return;
   try {
     const st = JSON.parse(raw);
-    if (Date.now() - st.ts > 600000) return; // expire après 10 min
-    if (!st.track) return;
+    if (!st.track || !st.track.id) return;
+    const recent = Date.now() - st.ts < 600000;
     S.currentTrack = st.track;
     syncPlayerVisibility();
-    S.queue = st.queue || [];
-    S.currentIndex = st.index || 0;
+    S.queue = Array.isArray(st.queue) ? st.queue : [];
+    let idx = S.queue.findIndex(t => t && t.id === st.track.id);
+    if (idx < 0) { S.queue.unshift(st.track); idx = 0; }
+    S.currentIndex = (S.queue[st.index]?.id === st.track.id) ? st.index : idx;
     document.getElementById('playerTitle').textContent = decodeEntities(st.track.title);
     setArtistField('playerArtist', st.track.channel, '-', st.track.title);
     document.getElementById('playerCover').innerHTML = thumbOf(st.track)
       ? `<img src="${esc(thumbOf(st.track))}" alt="">` : '';
     updateNowPlayingPanel();
     updateLikeButton();
-    if (S.player?.loadVideoById) {
-      const startSec = Math.floor(st.position || 0);
-      S.player.loadVideoById({ videoId: st.track.id, startSeconds: startSec });
-      // Si la musique était en pause avant la navigation, on met en pause
-      if (!st.playing) {
-        setTimeout(() => S.player.pauseVideo(), 300);
+    const startSec = Math.floor(st.position || 0);
+    if (isNativeAudio()) {
+      // Le service natif peut avoir survécu à la WebView (Android) : il a alors
+      // encore le titre en main, et lecture/pause marchent sans rien relancer.
+      let alive = null;
+      try { alive = await window.Capacitor.Plugins.AudioPlayerPlugin.getPosition(); } catch (e) {}
+      if (S.currentTrack !== st.track) return;   // l'utilisatrice a lancé autre chose
+      if (alive && alive.duration > 0) {
+        S._nativePos = alive.position || 0;
+        S._nativeDur = alive.duration;
+        S.isPlaying = !!alive.isPlaying;
+        if (S.isPlaying) startProgress();
+      } else {
+        S._resumePending = { position: startSec };
+        S._nativePos = startSec;
+        S._nativeDur = st.duration || 0;
+        S.isPlaying = false;
       }
+      updatePlayButton();
+      paintRestoredProgress(S._nativePos, S._nativeDur);
+    } else if (S.player?.loadVideoById) {
+      if (recent && st.playing) S.player.loadVideoById({ videoId: st.track.id, startSeconds: startSec });
+      else S.player.cueVideoById({ videoId: st.track.id, startSeconds: startSec });
+      paintRestoredProgress(startSec, st.duration || 0);
     }
   } catch(e) {}
+}
+// Barre du mini-lecteur à la position restaurée. Pas updateProgress() : elle
+// compterait du temps d'écoute alors que rien ne joue.
+function paintRestoredProgress(t, dur) {
+  if (!dur) return;
+  const pct = Math.min(100, (t / dur) * 100);
+  const fill = document.getElementById('progressFill');
+  const thumb = document.getElementById('progressThumb');
+  const cur = document.getElementById('curTime');
+  const tot = document.getElementById('totalTime');
+  if (fill) fill.style.width = pct + '%';
+  if (thumb) thumb.style.left = pct + '%';
+  if (cur) cur.textContent = formatTime(t);
+  if (tot) tot.textContent = formatTime(dur);
 }
 
 const tag = document.createElement('script');
@@ -6494,6 +6537,8 @@ function getPlayerDuration() {
 function seekPlayer(seconds) {
   if (isNativeAudio()) {
     S._nativePos = seconds;
+    // Reprise en attente : rien n'est chargé, on retient la position pour l'appui sur lecture.
+    if (S._resumePending) { S._resumePending.position = seconds; paintRestoredProgress(seconds, S._nativeDur); return; }
     // Le natif met un instant à se positionner : on repousse la prochaine
     // synchro, sinon elle renverrait l'ancienne position et la barre reculerait.
     _nativePosAt = Date.now();
@@ -7308,8 +7353,9 @@ document.querySelectorAll('.cat-card').forEach(card => {
 // Topbar chip "Likés" — géré via onclick="navigateTo('liked')" dans le HTML
 
 // Playback
-function playTrack(index) {
+function playTrack(index, opts) {
   const reqId = ++_playRequestId;
+  S._resumePending = null;   // tout lancement remplace la reprise en attente
   if (navigator.vibrate) navigator.vibrate(10);
   const track = S.queue[index];
   if (!track) { haltPlayback('Plus aucun titre à lire'); return; }
@@ -7373,6 +7419,9 @@ function playTrack(index) {
       showLoadingState(false);
       S.isPlaying = true;
       updatePlayButton();
+      // Reprise de la dernière écoute : le plugin ne sait pas démarrer à une
+      // position donnée, on s'y place dès que le son est parti.
+      if (opts?.startAt > 3) seekPlayer(opts.startAt);
       // Tant que le JS tourne, on réapprovisionne le natif : c'est ce qui lui
       // permettra d'enchaîner seul si l'écran se verrouille ensuite.
       pushUpcomingToNative();
@@ -7525,6 +7574,16 @@ function haptic(kind) {
 
 async function togglePlay() {
   if (!S.currentTrack) return;
+
+  // Dernière écoute restaurée au lancement (téléphone) : rien n'est chargé dans
+  // le lecteur natif, resume() n'aurait aucun effet. On relance le titre là où
+  // il s'était arrêté.
+  if (S._resumePending) {
+    const { position } = S._resumePending;
+    tapFeedback();
+    playTrack(S.currentIndex, { startAt: position });
+    return;
+  }
 
   const wasPlaying = S.isPlaying;
   tapFeedback();
@@ -14374,6 +14433,9 @@ document.addEventListener('DOMContentLoaded', () => {
 // Synchronize playback state with native player
 document.addEventListener('DOMContentLoaded', () => {
   if (window.Capacitor?.isNativePlatform() && window.Capacitor.Plugins.AudioPlayerPlugin) {
+    // Sur téléphone, le lecteur YouTube web n'est jamais chargé : c'est donc ici,
+    // et non dans son onReady, que l'app reprend la dernière écoute.
+    restorePlayerState();
     window.Capacitor.Plugins.AudioPlayerPlugin.addListener('playbackStateChanged', (state) => {
       // Du son sort vraiment : la série de sauts est rompue. C'est le SEUL endroit
       // qui remet ce compteur à zéro — une promesse résolue par le plugin ne

@@ -123,3 +123,13 @@ Relevés à une image par seconde, puis en pleine résolution sur les images cl�
 
 - **[observé]** Avec « Playlists » actif, deux sous-filtres apparaissent : « Par vous » et « Par Spotify ».
 - **[SEVENZ]** « Par SEVENZ » regroupe les playlists générées par l'app. « Trier » de la page (titre, artiste, ajoutés récemment) n'est pas filmé : l'ordre choisi s'applique aussi à la lecture.
+
+## Captures iPhone du 17/12 (1170 px = 390 pt), mesurées au pixel
+
+- **Feuilles** [observé] : elles flottent à 9 pt des bords et du bas, avec de grands rayons, sur un fond #252525.
+- **Menu ⋯ d'un titre de playlist** [observé] : pochette de 40 pt, titre 17, sous-titre 14 (« artiste • Ajouté par … »). Lignes de 54 pt, icônes de 22, texte 17. Ordre : Partager, Ajouter à la playlist, Exclure le titre du profil d'écoute, Supprimer de cette playlist, Ajouter une note, Ajouter à la file d'attente, Accéder à la file d'attente. **[SEVENZ]** : « Ajouter une note » n'existe pas ; « J'aime », la radio, l'album et l'artiste suivent.
+- **Trier par** [observé] : titre 14 en gras, aligné à gauche. Lignes de 37 pt en 17 : Tri personnalisé, Ajoutés récemment, Titre, Artiste, Album. Choix actif en vert avec une coche verte à droite ; « Annuler » en gras gris, centré en bas.
+- **Modifier la playlist** [observé] : carte qui commence sous la barre d'état (rayon d'environ 20 pt), fond #1f1f1f. Pastilles de 43 pt (#3c3c3c), titre 19 en gras, lignes de 64 pt (titre 17, artiste 14), ⊖ de 16 pt, poignée à 18 pt du bord, « Sélectionner » de 31 pt (#3e3e3e) à 16 pt des côtés. **[SEVENZ]** : titre en 17 px, car notre police est plus large.
+- **Nom et informations** [observé] : en-tête 16 / 18, pochette de 107 pt, champs #444 de 31 et 61 pt en 17, lignes de 53 pt. Les réglages propres aux playlists collaboratives (« Activer les réactions », « Message ») ne sont pas repris.
+- **Ligne d'infos** [observé] : globe pour une playlist publique, cadenas pour une privée ; durée « 1 h 47 m ».
+- **Barre du bas** [observé] : #121212, la même couleur que la page, sans dégradé. Le relevé Android précédent donnait #030303 ; SEVENZ suit désormais l'iPhone sur les deux plateformes.

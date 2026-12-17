@@ -3844,7 +3844,7 @@ body.kb-open .player { display: none !important; }
   --c-surface-2:     #2a2a2a;  /* [observé] --bg-elevated : mini-lecteur, puces, survol */
   --c-surface-press: #191919;  /* [observé] --bg-press */
   --c-skeleton:      #282828;  /* [observé] --skeleton */
-  --c-nav:           #030303;  /* [observé] barre du bas, mesurée sur Android */
+  --c-nav:           #121212;  /* [observé] barre du bas = fond de page, capture Spotify iPhone 17/12 (Android relevé : #030303) */
   --c-chip-search:   #363636;  /* [observé] puces de résultats, champ de recherche focalisé */
 
   --c-text:          #FFFFFF;  /* décision projet : le blanc pur est conservé (texte Spotify) */
@@ -4639,6 +4639,59 @@ body:has(#cplAdd.open) .toast { z-index: var(--z-layer-6); }   /* « Ajouté à 
 .plcc-sw button { width: 36px; height: 36px; border: 2px solid transparent; border-radius: 50%; cursor: pointer; }
 .plcc-sw button.on { border-color: #fff; }
 .plcc-sw button.mosaic { background: #333 center/cover; display: grid; place-items: center; color: #fff; font-size: 16px; }
+/* ── Dimensions relevées sur des captures Spotify iPhone (17/12, 1170 px = 390 pt) ── */
+/* Feuilles flottantes [observé] : 9 pt des bords et du bas, grands rayons, fond #252525. */
+.tsheet.sz-float { width: calc(100% - 18px); margin: 0 9px 9px; border-radius: 38px; background: #252525; padding: 10px 0 14px; max-height: calc(100% - var(--safe-top) - 24px); }
+.sz-float .tsheet-handle { width: 35px; height: 4px; margin: 0 auto 10px; background: rgba(255,255,255,.35); }
+.sz-float .tsheet-head { gap: 18px; padding: 4px 16px 16px 14px; margin-bottom: 4px; }
+.sz-float .tsheet-cover { flex: 0 0 40px; width: 40px; height: 40px; }
+.sz-float .tsheet-title { font-size: 17px; }
+.sz-float .tsheet-sub { font-size: 14px; margin-top: 2px; }
+.sz-float .tsheet-item { min-height: 54px; gap: 12px; padding: 0 20px 0 15px; font-size: 17px; }
+.sz-float .tsheet-item i { flex: 0 0 22px; font-size: 22px; }
+/* « Trier par » [observé] : titre 14 gras à gauche, lignes de 37 pt, choix actif vert + coche, « Annuler » en bas. */
+.tsheet.pl-sort .tsheet-head { justify-content: flex-start; height: auto; border: 0; padding: 6px 32px 0; margin: 0 0 54px; }
+.tsheet.pl-sort .tsheet-title { font-size: 14px; font-weight: 700; color: #e6e6e6; }
+.tsheet.pl-sort .tsheet-item { min-height: 37px; padding: 0 28px 0 32px; font-size: 17px; font-weight: 400; }
+.tsheet.pl-sort .tsheet-item i { flex: 0 0 26px; font-size: 26px; color: var(--accent-primary); }
+.tsheet.pl-sort .tsheet-item.on { color: var(--accent-primary); }
+.tsheet.pl-sort .tsheet-item:last-child { justify-content: center; margin-top: 60px; min-height: 48px; font-weight: 700; font-size: 16px; color: #b3b3b3; }
+.tsheet.pl-sort .tsheet-item:last-child i { display: none; }
+/* Modifier la playlist [observé] : carte sous la barre d'état, pastilles de 43 pt (#3c3c3c),
+   titre 19, lignes 17 / 14, ⊖ de 16 pt, poignée à 18 pt du bord, « Sélectionner » de 31 pt. */
+.pe { top: var(--safe-top); border-radius: 20px 20px 0 0; background: #1f1f1f; }
+.pe-head { padding: 16px 16px 8px; gap: 6px; }
+.pe-head .pe-pill { height: 43px; padding: 0 13px; background: #3c3c3c; font-size: 15px; }
+/* 19 pt chez Spotify ; notre police est plus large : 17 px pour tenir entre les pastilles. */
+.pe-title { font-size: 17px; letter-spacing: -.01em; }
+.pe-hist { height: 43px; background: #3c3c3c; }
+.pe-hist button { height: 43px; }
+.pe-row { padding: 0 8px 0 12px; background: #1f1f1f; }
+.pe-del, .pe-check { flex: 0 0 24px; width: 24px; margin-right: -4px; font-size: 19px; }
+.pe-txt div { font-size: 17px; }
+.pe-txt span { font-size: 14px; }
+.pe-handle { flex: 0 0 36px; width: 36px; font-size: 21px; }
+.pe-foot { padding: 8px 16px max(10px, calc(var(--safe-bottom) - 8px)); }
+.pe-foot .pe-pill { height: 31px; background: #3e3e3e; font-size: 15px; }
+/* Nom et informations [observé] : feuille flottante, en-tête 16 / 18, pochette 107 pt,
+   champs #444 de 31 et 61 pt en 17, lignes de 53 pt. */
+#plInfo { align-items: flex-end; }
+#plInfo .pls { width: calc(100% - 18px); margin: 0 9px 9px; border-radius: 38px; background: #242424; }
+#plInfo .pls-handle { width: 35px; height: 4px; margin-top: 10px; background: rgba(255,255,255,.35); }
+.pli-head { grid-template-columns: auto 1fr auto; gap: 8px; padding: 14px 23px 22px; }
+.pli-head h2 { text-align: center; white-space: nowrap; }
+.pli-head button { font-size: 16px; }
+.pli-head h2 { font-size: 18px; }
+.pli-body { gap: 16px; padding: 0 23px 22px; }
+.pli-cover { flex: 0 0 107px; width: 107px; height: 107px; border-radius: 6px; }
+.pli-pen { width: 30px; height: 30px; right: 8px; bottom: 8px; }
+.pli-fields { gap: 15px; }
+.pli-fields input, .pli-fields textarea { background: #444; font-size: 17px; padding: 5px 6px; }
+.pli-fields input { height: 31px; }
+.pli-fields textarea { flex: 0 0 61px; min-height: 61px; }
+.pli-row { height: 53px; gap: 13px; padding: 0 23px; font-size: 17px; }
+.pli-row i { font-size: 24px; color: var(--text-primary); }
+.pli-rows { padding-bottom: 22px; }
 @media (prefers-reduced-motion: reduce) { .pe, .pls-overlay, .pls, .pla, .pla-back, .plc, .plcc, .pe-row.shift { transition: none !important; } }
 </style>
 
@@ -4739,21 +4792,23 @@ function _plSheetDrag(sheet, close) {
 
 // ── Ordre d'affichage (« Trier ») ─────────────────────────────────
 // Indices de pl.tracks dans l'ordre affiché ; la lecture suit le même ordre.
-const PL_SORTS = { custom: 'Ordre personnalisé', title: 'Titre', artist: 'Artiste', recent: 'Ajoutés récemment' };
+const PL_SORTS = { custom: 'Tri personnalisé', recent: 'Ajoutés récemment', title: 'Titre', artist: 'Artiste', album: 'Album' };   // [observé] libellés et ordre
 function plOrder(pl) {
   const idx = pl.tracks.map((_, i) => i), s = pl.sort;
   const by = f => idx.sort((a, b) => f(pl.tracks[a]).localeCompare(f(pl.tracks[b]), 'fr', { sensitivity: 'base' }) || a - b);
   if (s === 'title') return by(t => t.title || '');
   if (s === 'artist') return by(t => _trackArtist(t) || '');
+  if (s === 'album') return by(t => t.album || t.meta?.album || '');
   if (s === 'recent') return idx.sort((a, b) => (pl.tracks[b].addedAt || b) - (pl.tracks[a].addedAt || a));
   return idx;
 }
 function plSortSheet(id) {
   const pl = _plGet(id); if (!pl) return;
   const cur = pl.sort || 'custom';
-  _openSheet({ cls: 'lib-sheet lib-sort-sheet', label: 'Trier par', icon: 'ti-arrows-down-up', title: 'Trier par',
-    items: Object.entries(PL_SORTS).map(([k, l]) => ({ icon: k === cur ? 'ti-check' : '', label: l, on: k === cur,
-      run: () => { pl.sort = k === 'custom' ? undefined : k; _plRefresh(pl.id); } })) });
+  _openSheet({ cls: 'lib-sheet lib-sort-sheet sz-float pl-sort', label: 'Trier par', icon: 'ti-arrows-down-up', title: 'Trier par',
+    items: [...Object.entries(PL_SORTS).map(([k, l]) => ({ icon: k === cur ? 'ti-check' : '', label: l, on: k === cur,
+      run: () => { pl.sort = k === 'custom' ? undefined : k; _plRefresh(pl.id); } })),
+      { icon: '', label: 'Annuler', run: () => {} }] });
 }
 
 // ── Exclure de votre profil d'écoute ───────────────────────────────
@@ -4763,6 +4818,15 @@ function plSortSheet(id) {
 let _plNoProfileQueue = null;
 function plMarkQueue(pl) { _plNoProfileQueue = pl?.noProfile ? S.queue : null; }
 function plQueueExcluded() { return !!_plNoProfileQueue && S.queue === _plNoProfileQueue; }
+// Titre exclu un par un (menu ⋯ d'un titre de playlist [observé]).
+function _plTrackKey(t) { return String(t?.id || `${t?.title || ''}::${_trackArtist(t) || ''}`); }
+function plTrackExcluded(t) { return lsParse('sevenz_profile_excluded', []).includes(_plTrackKey(t)); }
+function plToggleTrackExcluded(t) {
+  const k = _plTrackKey(t), set = new Set(lsParse('sevenz_profile_excluded', []));
+  const was = set.has(k); was ? set.delete(k) : set.add(k);
+  localStorage.setItem('sevenz_profile_excluded', JSON.stringify([...set]));
+  showToast(was ? 'Titre inclus dans votre profil d’écoute' : 'Titre exclu de votre profil d’écoute', 'success');
+}
 function plToggleProfile(id) {
   const pl = _plGet(id); if (!pl) return;
   pl.noProfile = !pl.noProfile || undefined;
@@ -4790,8 +4854,8 @@ function plDurationText(sec) {
 }
 function plMetaLine(pl) {
   const n = pl.tracks.length, sec = pl.tracks.reduce((a, t) => a + (Number(t.duration) || 0), 0);
-  const priv = _plMine(pl) && !plIsPublic(pl);
-  return `<span class="pl-meta-line">${priv ? '<i class="ti ti-lock pl-lock" aria-label="Playlist privée"></i>' : ''}`
+  const mine = _plMine(pl), pub = mine && plIsPublic(pl);
+  return `<span class="pl-meta-line">${mine ? `<i class="ti ti-${pub ? 'world' : 'lock'} pl-lock" aria-label="Playlist ${pub ? 'publique' : 'privée'}"></i>` : ''}`
     + `<span class="pl-count">${n} titre${n !== 1 ? 's' : ''}</span>`
     + (sec ? `<span class="pl-dur-sep pl-count"> • </span><span class="pl-dur">${plDurationText(sec)}</span>` : '')
     + `</span>`;
@@ -4896,7 +4960,7 @@ function plFindApply(q) {
 function plOptionsSheet(id) {
   const pl = _plGet(id); if (!pl) return;
   const mine = _plMine(pl);
-  _openSheet({ cls: 'lib-sheet', label: `Options pour ${pl.name}`, cover: pl.coverImage || playlistArtworks(pl, 1)[0] || '', icon: 'ti-music',
+  _openSheet({ cls: 'lib-sheet sz-float', label: `Options pour ${pl.name}`, cover: pl.coverImage || playlistArtworks(pl, 1)[0] || '', icon: 'ti-music',
     title: pl.name, sub: mine ? (plIsPublic(pl) ? 'Playlist publique' : 'Playlist privée') : 'Playlist',
     items: [
       { icon: 'ti-share-2', label: 'Partager', run: () => sharePlaylist() },
@@ -5467,7 +5531,7 @@ document.addEventListener('keydown', e => {
   }
   .main[data-view="home"] #homeExtras .hrc-name { margin-top: 8px; font-size: var(--fs-small); font-weight: var(--fw-medium); text-align: left; }
 
-  /* Barre du bas : fond quasi noir (var(--c-nav) relevé sur le téléphone), onglet actif blanc et plein. */
+  /* Barre du bas : même gris-noir que la page (var(--c-nav), capture iPhone 17/12), onglet actif blanc et plein. */
   #mobileBottomNav.mobile-bottom-nav {
     background: var(--c-nav);
     -webkit-backdrop-filter: none; backdrop-filter: none;
@@ -9884,7 +9948,7 @@ function saveToHistory(track) {
   localStorage.setItem('sevenz_history', JSON.stringify(history));
   // Playlist « exclue de votre profil d'écoute » : l'écoute reste dans Récents,
   // mais ne compte ni dans les stats, ni pour les recommandations, ni la rétrospective.
-  if (!(typeof plQueueExcluded === 'function' && plQueueExcluded())) recordStatsPlay(track);
+  if (!(typeof plQueueExcluded === 'function' && (plQueueExcluded() || plTrackExcluded(track)))) recordStatsPlay(track);
 }
 
 const STATS_MAX_TRACKS = 500;
@@ -16563,6 +16627,36 @@ function openTrackMenu(track, opts = {}) {
     }
     return fn(t);
   };
+  // Titre d'une playlist [observé, captures iPhone 17/12] : feuille flottante, « artiste • Ajouté par … »,
+  // puis Partager, Ajouter à la playlist, Exclure le titre du profil d'écoute, Supprimer de cette
+  // playlist, Ajouter à la file d'attente, Accéder à la file d'attente. « Ajouter une note » : pas
+  // d'équivalent dans SEVENZ.
+  if (ctx === 'playlist' && opts.playlistId) {
+    const excl = typeof plTrackExcluded === 'function' && plTrackExcluded(track);
+    _openSheet({
+      cls: 'sz-float', label: `Options pour ${title}`,
+      cover: track.thumb || track.meta?.coverUrl || (track.id ? hqThumb(track.id) : ''),
+      icon: 'ti-music', title, sub: artist + (track.addedBy?.name ? ` • Ajouté par ${track.addedBy.name}` : ''),
+      items: [
+        { icon: 'ti-share-2', label: 'Partager', run: withTrack(shareTrack) },
+        { icon: 'ti-circle-plus', label: 'Ajouter à la playlist', run: withTrack(addTrackToPlaylistFromMenu) },
+        { icon: excl ? 'ti-circle-check' : 'ti-circle-x', label: excl ? 'Inclure le titre dans le profil d’écoute' : 'Exclure le titre du profil d’écoute', run: () => plToggleTrackExcluded(track) },
+        { icon: 'ti-circle-minus', label: 'Supprimer de cette playlist', run: () => removeTrackFromPlaylistMenu(track, opts) },
+        { icon: 'ti-playlist-add', label: 'Ajouter à la file d’attente', run: withTrack(addTrackToQueue) },
+        { icon: 'ti-list', label: 'Accéder à la file d’attente', run: () => openQueueManager() },
+        liked
+          ? { icon: 'ti-heart-filled', label: 'Retirer des titres likés', on: true, run: withTrack(toggleTrackLike) }
+          : { icon: 'ti-heart', label: 'Ajouter aux titres likés', run: withTrack(toggleTrackLike) },
+        artist && { icon: 'ti-broadcast', label: 'Lancer la radio du titre', run: () => startRadio(artist, title) },
+        (albumId || albumName) && { icon: 'ti-disc', label: 'Accéder à l’album', run: () => {
+          if (albumId) { openAlbum(attrEnc(albumId)); return; }
+          searchAlbumTracks(attrEnc(artist), attrEnc(albumName));
+        } },
+        artist && { icon: 'ti-user', label: 'Accéder à l’artiste', run: () => openArtistPage(artist) },
+      ],
+    });
+    return;
+  }
   _openSheet({
     label: `Options pour ${title}`,
     cover: track.thumb || track.meta?.coverUrl || (track.id ? hqThumb(track.id) : ''),

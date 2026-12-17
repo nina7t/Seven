@@ -697,7 +697,7 @@ final class AudioEngine: NSObject {
             let pos = item.currentTime().seconds
             let dur = item.duration.seconds
             if pos.isFinite { lastPosSec = pos }
-            if dur.isFinite { lastDurSec = dur }
+            if dur.isFinite { lastDurSec = cappedDur(dur) }
         }
         lastIsPlaying = (player?.rate ?? 0) > 0 || player?.timeControlStatus == .playing
     }
@@ -710,6 +710,12 @@ final class AudioEngine: NSObject {
 
     /// Durées attendues (secondes) par videoId, envoyées par le JS : voir le plafond dans onPeriodicTick.
     private var expectedDur: [String: Double] = [:]
+
+    /// Durée à afficher : la vraie durée du titre quand le fichier annonce bien plus long.
+    private func cappedDur(_ dur: Double) -> Double {
+        if let exp = expectedDur[current.videoId], exp >= 30, dur > exp + 25 { return exp }
+        return dur
+    }
     private var capFiredFor: String?
 
     func setExpectedDurations(_ d: [String: Double]) {

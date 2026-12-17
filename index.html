@@ -16059,8 +16059,8 @@ function removeFromQueue(index) {
     S.queue.splice(at, 0, removed);
     if (at <= S.currentIndex) S.currentIndex++;
     nativeQueueChanged();
-    closeQueueManager(true);
-    openQueueManager();
+    // Ne rouvre pas le gestionnaire s'il a été fermé pendant que le message était affiché.
+    if (document.getElementById('queueManagerPanel')) { closeQueueManager(true); openQueueManager(); }
     haptic('light');
   } } } : undefined);
 }
@@ -17891,7 +17891,7 @@ async function fetchLyricsData(track) {
   if (_lyricsMissing.has(key)) return null;
   try {
     const r = await fetch(`https://lrclib.net/api/get?artist_name=${encodeURIComponent(track.channel || '')}&track_name=${encodeURIComponent(track.title || '')}`);
-    if (!r.ok) throw new Error('not-found');
+    if (!r.ok) throw new Error(r.status === 404 ? 'not-found' : 'http');
     const d = await r.json();
     const synced = parseSyncedLyrics(d.syncedLyrics);
     const cached = synced.length ? { type: 'synced', lines: synced } : d.plainLyrics ? { type: 'plain', text: d.plainLyrics } : null;
@@ -17899,7 +17899,11 @@ async function fetchLyricsData(track) {
     lyricsCache.set(key, cached);
     if (lyricsCache.size > 100) lyricsCache.delete(lyricsCache.keys().next().value);
     return cached;
-  } catch (e) { _lyricsMissing.add(key); return null; }
+  } catch (e) {
+    // Seul « pas de paroles » est retenu : une coupure réseau laisse réessayer plus tard.
+    if (e.message === 'not-found') _lyricsMissing.add(key);
+    return null;
+  }
 }
 
 function stopLyricsPreview() { if (_lyricsPreviewTimer) { clearInterval(_lyricsPreviewTimer); _lyricsPreviewTimer = null; } }

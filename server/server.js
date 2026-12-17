@@ -1230,14 +1230,23 @@ app.get('/api/youtube/videos', rateLimit, async (req, res) => {
   }
 });
 
-// Route pour vider le cache (admin)
-app.post('/api/admin/clear-cache', (req, res) => {
-  // Route sensible : exiger un token admin (header x-admin-token ou ?token=).
-  // Sans ADMIN_TOKEN défini, la route est désactivée pour éviter qu'un tiers
-  // vide le cache à distance (déni de service / explosion de quota).
+// Jeton admin (en-tête x-admin-token). Sans ADMIN_TOKEN défini, les routes
+// admin sont fermées. Comparaison en temps constant : un `!==` laisse deviner
+// le jeton caractère par caractère en mesurant les temps de réponse.
+function isAdmin(req) {
   const adminToken = process.env.ADMIN_TOKEN;
   const provided = req.headers['x-admin-token'];
-  if (!adminToken || provided !== adminToken) {
+  if (!adminToken || typeof provided !== 'string') return false;
+  const a = crypto.createHash('sha256').update(provided).digest();
+  const b = crypto.createHash('sha256').update(adminToken).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+// Route pour vider le cache (admin)
+app.post('/api/admin/clear-cache', (req, res) => {
+  // Route sensible : sans jeton, un tiers viderait le cache à distance
+  // (déni de service / explosion de quota).
+  if (!isAdmin(req)) {
     return res.status(403).json({ error: 'Non autorisé' });
   }
 
@@ -1605,6 +1614,11 @@ async function resolveAudioStream(videoId, preferM4a = false) {
 app.get('/api/stream/instances', (req, res) => {
   // Diagnostic de la chaine d'extraction : permet de verifier depuis l'exterieur
   // si yt-dlp est reellement installe et si les cookies sont bien pris en compte.
+  // Reserve a l'admin (en-tete x-admin-token) : le repo est public et ces
+  // details de config aident a cibler le serveur.
+  if (!isAdmin(req)) {
+    return res.status(403).json({ error: 'Non autorisé' });
+  }
   res.json({
     instances: INVIDIOUS_INSTANCES,
     invidiousConfigured: INVIDIOUS_INSTANCES.length > 0,

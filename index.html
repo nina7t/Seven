@@ -8994,8 +8994,18 @@ function esc(s) {
   return decodeEntities(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+// Texte placé dans une chaîne JS '…' À L'INTÉRIEUR d'un attribut on*="…" : le
+// navigateur décode les entités de l'attribut AVANT d'exécuter le JS, donc esc()
+// seul rend « ' » et « < » actifs. On ré-échappe les & pour qu'il reste des entités.
+function escInJsAttr(s) {
+  return esc(String(s ?? '').replace(/\\/g, '')).replace(/&/g, '&amp;');
+}
+
+// URL d'image pour url('…'), aussi bien dans un attribut style="…" que dans
+// el.style.backgroundImage : on encode en %XX tout ce qui pourrait fermer la
+// chaîne CSS, la parenthèse ou l'attribut HTML. L'image pointée reste la même.
 function cssUrl(url) {
-  return String(url || '').replace(/["']/g, '\\$&');
+  return String(url || '').replace(/["'()\\\s<>]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
 }
 
 // ── Navigation par nom d'artiste ───────────────────────────────────
@@ -11182,7 +11192,7 @@ function albumCardHtml(artistName, al) {
     ? `openAlbum('${attrEnc(al.id)}')`
     : `searchAlbumTracks('${attrEnc(artistName)}', '${attrEnc(al.title)}')`;
   const kind = al.type === 'single' ? 'Single' : al.type === 'ep' ? 'EP' : 'Album';
-  const fallbackLabel = esc((al.title || '').substring(0, 16));
+  const fallbackLabel = escInJsAttr((al.title || '').substring(0, 16));
   return `
     <div class="album-card" onclick="${openAction}" title="${esc(al.title)}">
       <div class="album-cover">
@@ -11290,7 +11300,7 @@ function renderRelatedSection(related) {
   const cards = related.map(a => {
     const initial = (a.name || '?').trim().charAt(0).toUpperCase();
     const img = a.picture
-      ? `<img src="${esc(a.picture)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'artist-related-fallback',textContent:'${esc(initial)}'}))">`
+      ? `<img src="${esc(a.picture)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'artist-related-fallback',textContent:decodeURIComponent('${attrEnc(initial)}')}))">`
       : `<div class="artist-related-fallback">${esc(initial)}</div>`;
     return `<div class="artist-related-card" onclick="openArtistEncoded('${attrEnc(a.name)}')">
       ${img}<div class="artist-related-name">${esc(a.name)}</div></div>`;
@@ -13270,12 +13280,12 @@ function renderSimilarArtistsRow(similars) {
     // Last.fm renvoie une image "étoile" par défaut pour les artistes sans photo
     if (img.includes('2a96cbd8b46e442fc41c2b86b821562f')) img = '';
     // Une lettre, échappée : elle finit dans du HTML ET dans un onerror.
-    const initial = esc((s.name || '?').trim().charAt(0).toUpperCase()).replace(/'/g, '');
+    const initial = (s.name || '?').trim().charAt(0).toUpperCase();
     const cover = img
-      ? `<img src="${esc(img)}" alt="" onerror="this.parentElement.innerHTML='<span>${initial}</span>'">`
-      : `<span>${initial}</span>`;
+      ? `<img src="${esc(img)}" alt="" onerror="this.parentElement.innerHTML='<span>${escInJsAttr(initial)}</span>'">`
+      : `<span>${esc(initial)}</span>`;
     return `
-      <div class="np-sim-card" onclick="playSimilarArtist('${esc(s.name).replace(/'/g, "\\'")}')">
+      <div class="np-sim-card" onclick="playSimilarArtist(decodeURIComponent('${attrEnc(s.name)}'))">
         <div class="np-sim-avatar">${cover}</div>
         <div class="np-sim-name">${esc(s.name)}</div>
       </div>`;
@@ -16933,7 +16943,7 @@ async function loadFromCloud(uid) {
     // Appliquer la photo de profil custom si elle existe
     if (data.profile?.photoBase64) {
       const av = document.getElementById('userAvatar');
-      if (av) av.innerHTML = `<img src="${data.profile.photoBase64}" style="width:100%;height:100%;border-radius:50%;object-fit:cover">`;
+      if (av) av.innerHTML = `<img src="${esc(data.profile.photoBase64)}" style="width:100%;height:100%;border-radius:50%;object-fit:cover">`;
     }
     renderPlaylistGrid?.();
     renderSidebarPlaylists?.();
@@ -17035,7 +17045,7 @@ function closeProfileModal() {
 function refreshProfileAvatar() {
   const el = document.getElementById('profileAvatarPreview');
   if (_profilePhotoBase64) {
-    el.innerHTML = `<img src="${_profilePhotoBase64}" alt="">`;
+    el.innerHTML = `<img src="${esc(_profilePhotoBase64)}" alt="">`;
   } else if (_currentUser?.photoURL) {
     el.innerHTML = `<img src="${esc(_currentUser.photoURL)}" alt="">`;
   } else {
@@ -17312,7 +17322,7 @@ async function saveProfile() {
     // Mettre à jour l'UI du bouton
     updateUserUI(_currentUser);
     if (_profilePhotoBase64) {
-      document.getElementById('userAvatar').innerHTML = `<img src="${_profilePhotoBase64}" style="width:100%;height:100%;border-radius:50%;object-fit:cover">`;
+      document.getElementById('userAvatar').innerHTML = `<img src="${esc(_profilePhotoBase64)}" style="width:100%;height:100%;border-radius:50%;object-fit:cover">`;
     }
 
     _profileBio = bio;

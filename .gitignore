@@ -36,3 +36,7 @@ ios/App/App/GoogleService-Info.plist
 
 # Réglages Xcode propres à chaque poste
 xcuserdata/
+
+# Journaux de la CLI Firebase (contiennent le compte connecté)
+firebase-debug.log
+*-debug.log

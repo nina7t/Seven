@@ -5097,6 +5097,36 @@ body:has(#cplAdd.open) .toast { z-index: var(--z-layer-6); }   /* « Ajouté à 
 @keyframes rpEq { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
 @media (prefers-reduced-motion: reduce) { .rp-eq i { animation: none; } }
 
+/* Égaliseur animé devant le titre en cours, dans TOUTES les listes (playlist, titres
+   likés, album, recherche). Trois barres dessinées par un seul pseudo-élément : aucun
+   HTML à ajouter dans les rendus. En pause (body sans .audio-playing) elles se figent. */
+.pl-track-row.playing .pl-track-name::before,
+.track.playing .t-name::before,
+.album-track.playing .album-track-title::before,
+.result-item.playing .result-title::before {
+  content: ''; display: inline-block; width: 13px; height: 12px; margin-right: 8px; vertical-align: -1px;
+  background: linear-gradient(var(--accent-primary), var(--accent-primary)) 0 100% / 3px 40% no-repeat,
+              linear-gradient(var(--accent-primary), var(--accent-primary)) 50% 100% / 3px 100% no-repeat,
+              linear-gradient(var(--accent-primary), var(--accent-primary)) 100% 100% / 3px 65% no-repeat;
+  animation: szEq 1s ease-in-out infinite alternate;
+}
+body:not(.audio-playing) .pl-track-row.playing .pl-track-name::before,
+body:not(.audio-playing) .track.playing .t-name::before,
+body:not(.audio-playing) .album-track.playing .album-track-title::before,
+body:not(.audio-playing) .result-item.playing .result-title::before { animation-play-state: paused; }
+@keyframes szEq {
+  0%   { background-size: 3px 30%, 3px 100%, 3px 55%; }
+  50%  { background-size: 3px 90%, 3px 35%, 3px 100%; }
+  100% { background-size: 3px 55%, 3px 75%, 3px 25%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-track-row.playing .pl-track-name::before, .track.playing .t-name::before,
+  .album-track.playing .album-track-title::before, .result-item.playing .result-title::before { animation: none; }
+}
+.result-item.playing .result-title { color: var(--accent-primary); }
+/* L'égaliseur remplace la pastille verte fixe posée sur la vignette. */
+.pl-track-row.playing .pl-track-thumb::after { display: none; }
+
 /* Feuille « Réglages de la radio ». */
 .rp-sheet-overlay {
   position: fixed; inset: 0; z-index: var(--z-layer-3); display: flex; align-items: flex-end;
@@ -5863,7 +5893,8 @@ body:has(#cplAdd.open) .toast { z-index: var(--z-layer-6); }   /* « Ajouté à 
   .lyric-line { color: rgba(255,255,255,.55); white-space: normal; transition: color .2s, transform .2s; }
   .lyric-line[data-time] { cursor: pointer; }
   @media (hover: hover) { .lyric-line[data-time]:hover { color: rgba(255,255,255,.9); } }
-  .lyric-line.active { color: #fff; transform: scale(1.02); transform-origin: left center; text-shadow: 0 0 14px rgba(255,255,255,.25); }
+  /* Ligne en cours : plein contraste, sans halo (Spotify n'en met pas). */
+  .lyric-line.active { color: var(--text-primary); transform: scale(1.02); transform-origin: left center; }
   .lyrics-status { color: rgba(255,255,255,.75); font-size: var(--fs-body); font-weight: var(--fw-medium); }
   .add-to-playlist.active { z-index: var(--z-layer-3); left: 18px; right: 18px; bottom: calc(18px + var(--safe-bottom)); max-width: none; }
 
@@ -6997,6 +7028,7 @@ async function doSearch(query) {
       </div>
     `;
     bindMetadataResultClicks();
+    syncPlayingMarkers();
     prewarmTracks(S.queue);
 
     // Dictée « mets-moi X » : lance directement la piste si le match est net.
@@ -7412,6 +7444,7 @@ function playTrack(index, opts) {
   S.currentIndex = index;
   notePlayed(track);
   syncPlayerVisibility();
+  syncPlayingMarkers();
 
   document.getElementById('playerTitle').textContent = decodeEntities(track.title);
   setArtistField('playerArtist', track.channel, '-', track.title);
@@ -7597,11 +7630,34 @@ async function preloadUpcoming(count) {
   }
 }
 
+// Marque le titre en cours dans toutes les listes visibles. Avant, chaque liste ne
+// savait qu'au moment de son rendu quel titre jouait (et la recherche, jamais) :
+// changer de titre laissait l'ancien surligné. Les lignes de playlist et de likés
+// portent l'id du titre ; l'album et la recherche (titres Deezer pas encore résolus,
+// donc sans id) se reconnaissent par titre + artiste.
+function syncPlayingMarkers() {
+  const t = S.currentTrack;
+  const id = t?.id || null;
+  const norm = s => String(s || '').trim().toLowerCase();
+  const title = norm(decodeEntities(t?.title || ''));
+  const artist = norm(String(t?.channel || '').split(/[,&]/)[0]);
+  document.querySelectorAll('.pl-track-row, .track').forEach(row => {
+    const tid = row.querySelector('[data-thumb-id]')?.dataset.thumbId;
+    if (tid) row.classList.toggle('playing', !!id && tid === id);
+  });
+  document.querySelectorAll('.album-track, .result-item').forEach(row => {
+    const name = norm(row.querySelector('.album-track-title, .result-title')?.textContent);
+    const by = norm(row.querySelector('.album-track-sub, .result-artist')?.textContent);
+    row.classList.toggle('playing', !!title && name === title && (!artist || by.includes(artist)));
+  });
+}
+
 function updatePlayButton() {
   // Les deux boutons lecture/pause doivent suivre le même état : celui de la
   // barre mini et celui de l'overlay Now Playing. Passer par cette fonction
   // partout évite qu'un des deux reste figé sur la mauvaise icône.
   const state = S.isPlaying ? 'pause' : 'play';
+  document.body.classList.toggle('audio-playing', !!S.isPlaying);   // anime / fige les barres des listes
   ['playBtn', 'np-play-btn'].forEach(id => {
     const btn = document.getElementById(id);
     if (!btn || btn.dataset.playState === state) return; // pas de réécriture inutile

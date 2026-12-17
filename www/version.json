@@ -1,5 +1,5 @@
 {
-  "version": "57d12219a203",
+  "version": "628178283a9f",
   "files": [
     {
       "path": "config.js",
@@ -91,7 +91,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "03480e89f9d04b5a3d4537900681ce5524c3c91b33ac8ecabff0b2ca425c0893"
+      "sha256": "10c1023b0cdb261f1b91d364b381d0782743ce703e5e06166c489703a51a2f89"
     },
     {
       "path": "logo-sevenz-sfond.png",

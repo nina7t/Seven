@@ -156,6 +156,7 @@ public class AudioService extends Service {
         @Override
         public void run() {
             if (player != null && player.isPlaying()) {
+                capOverlongTrack();
                 updatePlaybackState();
                 progressHandler.postDelayed(this, 500);
             }
@@ -1094,6 +1095,32 @@ public class AudioService extends Service {
         progressHandler.removeCallbacks(updateProgressRunnable);
     }
     
+    /** Durées attendues (s) par videoId, envoyées par le JS (durée Deezer du titre). */
+    private static final java.util.concurrent.ConcurrentHashMap<String, Double> EXPECTED_DUR =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static void setExpectedDuration(String videoId, double seconds) {
+        if (videoId == null || videoId.isEmpty() || !(seconds > 0)) return;
+        if (EXPECTED_DUR.size() > 300) EXPECTED_DUR.clear();
+        EXPECTED_DUR.put(videoId, seconds);
+    }
+
+    private long cappedFor = -1;
+
+    /** Fichier YouTube bien plus long que le titre (version album, silence final) : on
+     *  saute à la fin réelle. Aller à la fin déclenche STATE_ENDED, donc l'avance normale. */
+    private void capOverlongTrack() {
+        if (player == null || currentVideoId.isEmpty()) return;
+        Double exp = EXPECTED_DUR.get(currentVideoId);
+        long dur = player.getDuration();
+        if (exp == null || exp < 30 || dur <= 0 || dur <= (exp + 25) * 1000) return;
+        if (player.getCurrentPosition() >= (exp + 1) * 1000 && cappedFor != dur + currentVideoId.hashCode()) {
+            cappedFor = dur + currentVideoId.hashCode();
+            android.util.Log.d("AudioService", "plafond de durée : " + currentVideoId + " " + exp + " s au lieu de " + dur / 1000 + " s");
+            player.seekTo(dur);
+        }
+    }
+
     private void updatePlaybackState() {
         if (mediaSession == null || player == null) return;
         
@@ -1104,6 +1131,8 @@ public class AudioService extends Service {
         lastPositionMs = position;
         long dur = player.getDuration();
         lastDurationMs = dur > 0 ? dur : 0;
+        Double expCap = currentVideoId.isEmpty() ? null : EXPECTED_DUR.get(currentVideoId);
+        if (expCap != null && expCap >= 30 && dur > (expCap + 25) * 1000) lastDurationMs = (long) (expCap * 1000);
         lastIsPlaying = isPlaying;
 
         PlaybackStateCompat playbackState = new PlaybackStateCompat.Builder()

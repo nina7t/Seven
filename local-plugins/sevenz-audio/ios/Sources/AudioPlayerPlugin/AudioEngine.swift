@@ -406,6 +406,20 @@ final class AudioEngine: NSObject {
         lastPosSec = pos
         lastDurSec = dur
 
+        // Plafond de durée : YouTube sert parfois la version « album » ou un fichier avec
+        // plusieurs minutes de silence derrière un titre de 4 min. Si la durée réelle du
+        // fichier dépasse largement celle du titre (connue par Deezer), on s'arrête à la
+        // vraie fin et on affiche la vraie durée.
+        if let exp = expectedDur[current.videoId], exp >= 30, dur > exp + 25 {
+            lastDurSec = exp
+            if pos >= exp + 1, capFiredFor != current.videoId {
+                capFiredFor = current.videoId
+                debug("[cap] \(current.videoId) : fin à \(Int(exp)) s au lieu de \(Int(dur)) s")
+                onTrackEnded()
+                return
+            }
+        }
+
         // Détection de fin via durée (didPlayToEndTime reste le signal principal)
         let remaining = dur - pos
         guard crossfadeMs > 0, !fadeOutStarted, p.timeControlStatus != .paused else { return }
@@ -694,6 +708,15 @@ final class AudioEngine: NSObject {
         timeObserverPlayer = nil
     }
 
+    /// Durées attendues (secondes) par videoId, envoyées par le JS : voir le plafond dans onPeriodicTick.
+    private var expectedDur: [String: Double] = [:]
+    private var capFiredFor: String?
+
+    func setExpectedDurations(_ d: [String: Double]) {
+        for (k, v) in d where v.isFinite && v > 0 { expectedDur[k] = v }
+        if expectedDur.count > 300 { expectedDur = d }
+    }
+
     private func startProgressObserver() {
         removeProgressObserver()
         timeObserver = player?.addPeriodicTimeObserver(
@@ -933,17 +956,12 @@ final class AudioEngine: NSObject {
             s.seekTo(seconds: e.positionTime)
             return .success
         }
-        // ±10 s comme la notification Android
-        cc.skipBackwardCommand.preferredIntervals = [10]
-        cc.skipBackwardCommand.addTarget { [weak self] _ in
-            guard let s = self else { return .commandFailed }
-            s.seekTo(seconds: max(0, s.lastPosSec - 10)); return .success
-        }
-        cc.skipForwardCommand.preferredIntervals = [10]
-        cc.skipForwardCommand.addTarget { [weak self] _ in
-            guard let s = self else { return .commandFailed }
-            s.seekTo(seconds: s.lastPosSec + 10); return .success
-        }
+        // Écran de verrouillage : précédent / suivant, PAS ±10 s. Quand skipForward et
+        // skipBackward sont actifs, iOS les affiche à la place des flèches de titre.
+        cc.skipBackwardCommand.isEnabled = false
+        cc.skipForwardCommand.isEnabled = false
+        cc.nextTrackCommand.isEnabled = true
+        cc.previousTrackCommand.isEnabled = true
     }
 
     private func setupAudioObservers() {

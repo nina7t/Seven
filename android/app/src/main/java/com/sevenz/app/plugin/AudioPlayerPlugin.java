@@ -67,6 +67,21 @@ public class AudioPlayerPlugin extends Plugin {
 
     private static final java.util.ArrayDeque<Upcoming> upcoming = new java.util.ArrayDeque<>();
 
+    /** Durées attendues des titres (plafond contre les fichiers trop longs). */
+    @PluginMethod
+    public void setExpectedDurations(PluginCall call) {
+        com.getcapacitor.JSArray arr = call.getArray("items");
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                try {
+                    org.json.JSONObject o = arr.getJSONObject(i);
+                    AudioService.setExpectedDuration(o.optString("videoId", ""), o.optDouble("seconds", 0));
+                } catch (Exception ignored) {}
+            }
+        }
+        call.resolve();
+    }
+
     /** Remplace la file native. Appelé par le JS tant qu'il est vivant. */
     @PluginMethod
     public void setUpcoming(PluginCall call) {

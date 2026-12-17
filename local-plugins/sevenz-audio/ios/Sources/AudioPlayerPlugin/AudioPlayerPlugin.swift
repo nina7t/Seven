@@ -26,6 +26,7 @@ public class AudioPlayerPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "getPreloadedUrl", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearPreloadCache", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setUpcoming", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setExpectedDurations", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setCrossfade", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "cancelCrossfade", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "loadNextTrack", returnType: CAPPluginReturnPromise),
@@ -148,6 +149,17 @@ public class AudioPlayerPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func clearPreloadCache(_ call: CAPPluginCall) {
         DispatchQueue.main.async { self.engine.clearPreloadCache(); call.resolve() }
+    }
+
+    @objc func setExpectedDurations(_ call: CAPPluginCall) {
+        var out: [String: Double] = [:]
+        for case let d as [String: Any] in call.getArray("items") ?? [] {
+            if let vid = d["videoId"] as? String, let sec = (d["seconds"] as? NSNumber)?.doubleValue { out[vid] = sec }
+        }
+        DispatchQueue.main.async {
+            self.engine.setExpectedDurations(out)
+            call.resolve()
+        }
     }
 
     @objc func setUpcoming(_ call: CAPPluginCall) {

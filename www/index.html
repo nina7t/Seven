@@ -8343,6 +8343,15 @@ async function pushUpcomingToNative() {
 }
 
 function sendUpcoming(plugin, tracks) {
+  // Durées attendues (Deezer) : le moteur natif s'en sert pour couper un fichier
+  // YouTube trop long (silence ou version « album » derrière un titre de 4 min).
+  try {
+    const cur = S.queue?.[S.currentIndex];
+    const items = [cur, ...tracks].filter(t => t && t.id)
+      .map(t => ({ videoId: t.id, seconds: Math.round(Number(t.meta?.durationSec || t.duration) || 0) }))
+      .filter(x => x.seconds > 0);
+    if (items.length) plugin.setExpectedDurations?.({ items }).catch(() => {});
+  } catch (e) {}
   plugin.setUpcoming({
     tracks: tracks.map(t => ({
       videoId: t.id,

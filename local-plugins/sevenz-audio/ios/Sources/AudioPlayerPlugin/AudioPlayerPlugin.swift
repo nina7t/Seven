@@ -233,6 +233,14 @@ public class AudioPlayerPlugin: CAPPlugin, CAPBridgedPlugin {
         YTMusicSearch.find(artist: artist, title: title, durationSec: durationSec) { [weak self] match in
             guard let self = self else { return }
             guard let m = match else { self.resolveTrackViaServer(call, artist: artist, title: title, q: q); return }
+            // Durée attendue retenue côté natif (Deezer si fournie, sinon YouTube Music) :
+            // AVPlayer surestime parfois la durée des flux m4a YouTube (8:41 pour un titre
+            // de 4:35) ; le plafond du moteur coupe alors à la vraie fin, quel que soit le
+            // code web chargé.
+            let expected = Double((durationSec ?? 0) > 0 ? durationSec! : (m.durationSec ?? 0))
+            if expected > 0 {
+                DispatchQueue.main.async { self.engine.setExpectedDurations([m.videoId: expected]) }
+            }
             if call.getBool("fetchAudio") == true {
                 DispatchQueue.main.async { self.engine.preload(videoId: m.videoId) { _ in } }
             }

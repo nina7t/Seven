@@ -18312,6 +18312,7 @@ setInterval(async () => {
           // La version.json n'est pas copiée dans le snapshot : sans cette mémoire, l'app
           // ne sait plus quelle version elle exécute et se réactive en boucle.
           localStorage.setItem('sevenz_live_version', localStorage.getItem('sevenz_pending_update'));
+          localStorage.setItem('sevenz_live_built', localStorage.getItem('sevenz_pending_built') || '0');
           localStorage.removeItem('sevenz_pending_update');
           localStorage.removeItem('sevenz_pending_tries');
           showToast('SEVENZ mis à jour');
@@ -18327,15 +18328,23 @@ setInterval(async () => {
     if (Date.now() - last < 10 * 60 * 1000) return;
     last = Date.now();
     try {
-      var cur = '';
-      try { cur = (await (await fetch('version.json', { cache: 'no-store' })).json()).version || ''; } catch (e) {}
+      var cur = '', curBuilt = 0;
+      try { var lv = await (await fetch('version.json', { cache: 'no-store' })).json(); cur = lv.version || ''; curBuilt = lv.built || 0; } catch (e) {}
       if (!cur) cur = localStorage.getItem('sevenz_live_version') || '';
+      if (!curBuilt) curBuilt = Number(localStorage.getItem('sevenz_live_built')) || 0;
+      // Jamais de retour en arrière : une version publiée plus ancienne que le code en
+      // cours (ou sans date de build) est ignorée. Avant, toute version DIFFÉRENTE était
+      // installée, y compris l'ancienne publication après une installation par câble.
+      var remoteBuilt = 0;
+      try { remoteBuilt = (await (await fetch(BASE + '/version.json', { cache: 'no-store' })).json()).built || 0; } catch (e) { return; }
+      if (!(remoteBuilt > curBuilt)) return;
       var r = await LU.stage({ baseUrl: BASE, current: cur });
       if (r.status !== 'staged') return;
       if (r.version === localStorage.getItem('sevenz_live_version')) return; // déjà en cours d'exécution
       if (localStorage.getItem('sevenz_bad_update') === r.version) return;
       if (typeof S === 'object' && S.isPlaying) { last = 0; return; } // on ne coupe pas la musique
       localStorage.setItem('sevenz_pending_update', r.version);
+      localStorage.setItem('sevenz_pending_built', String(remoteBuilt));
       localStorage.setItem('sevenz_pending_tries', '0');
       await LU.activate({ version: r.version });
     } catch (e) {

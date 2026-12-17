@@ -28,6 +28,28 @@ public class LiveUpdatePlugin: CAPPlugin, CAPBridgedPlugin {
         let files: [Item]
     }
 
+    /// Nouvelle installation (câble/Xcode) : le code web embarqué est forcément le plus
+    /// récent connu de ce binaire. Sans cette remise à zéro, Capacitor rechargeait le
+    /// dernier instantané téléchargé, plus ancien, et l'app tournait sur du vieux code.
+    public override func load() {
+        let exe = Bundle.main.executableURL
+        let stamp = (try? exe?.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+            .flatMap { $0 }.map { String($0.timeIntervalSince1970) } ?? ""
+        let key = "sevenz_binary_stamp"
+        guard !stamp.isEmpty, UserDefaults.standard.string(forKey: key) != stamp else { return }
+        UserDefaults.standard.set(stamp, forKey: key)
+        let persisted = KeyValueStore.standard["serverBasePath", as: String.self] ?? ""
+        KeyValueStore.standard["serverBasePath"] = nil as String?
+        try? FileManager.default.removeItem(at: Self.snapshotsDir)
+        guard !persisted.isEmpty else { return }
+        DispatchQueue.main.async {
+            if let vc = self.bridge?.viewController as? CAPBridgeViewController,
+               let embedded = Bundle.main.url(forResource: "public", withExtension: nil) {
+                vc.setServerBasePath(path: embedded.path)
+            }
+        }
+    }
+
     private static var snapshotsDir: URL {
         let lib = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         return lib.appendingPathComponent("NoCloud", isDirectory: true)

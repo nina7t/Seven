@@ -38,7 +38,7 @@ const files = walk(destDir).sort().map((rel) => ({
 }));
 const version = crypto.createHash('sha256')
   .update(files.map((f) => `${f.path}:${f.sha256}`).join('\n')).digest('hex').slice(0, 12);
-const manifest = JSON.stringify({ version, files }, null, 2);
+const manifest = JSON.stringify({ version, built: Date.now(), files }, null, 2);
 fs.writeFileSync(path.join(destDir, 'version.json'), manifest);
 fs.writeFileSync(path.join(__dirname, 'version.json'), manifest); // servi par Firebase Hosting
 console.log(`version.json: ${version} (${files.length} fichiers)`);

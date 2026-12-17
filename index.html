@@ -1181,6 +1181,10 @@ body.player-hidden .player {
   pointer-events: none;
 }
 body.player-hidden .app { height: 100vh; }
+/* Clavier ouvert sur téléphone : comme Spotify, ni barre d'onglets ni mini-lecteur
+   au-dessus du clavier (ils mangeaient la moitié de l'écran restant). */
+body.kb-open #mobileBottomNav.mobile-bottom-nav,
+body.kb-open .player { display: none !important; }
 
 .player-left {
   display: flex;
@@ -1809,6 +1813,9 @@ body.player-hidden .app { height: 100vh; }
 .empty-state i { font-size: 56px; opacity: 0.35; margin-bottom: 16px; display: block; }
 .empty-state h3 { font-size: var(--fs-title-m); color: var(--white); margin-bottom: 6px; }
 .empty-state p { font-size: var(--fs-body); }
+.empty-state.load-error { padding: 60px 24px; }
+.empty-state.load-error .search-retry-btn { margin-top: 20px; }
+.wake-hint { margin: 14px 24px 0; color: var(--gray); font-size: var(--fs-body); text-align: center; }
 
 /* MusicBrainz Artist Card */
 .mb-artist-card {
@@ -6202,6 +6209,35 @@ function proxySignal() {
   return typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(PROXY_TIMEOUT_MS) : undefined;
 }
 
+// Le serveur Render gratuit s'endort : la première requête peut attendre 30 à 50 s.
+// Passé 5 s, on dit pourquoi au lieu de laisser « Chargement… » tourner sans un mot.
+function armWakeHint(placeholder, where = 'beforeend') {
+  if (!placeholder) return;
+  setTimeout(() => {
+    if (!placeholder.isConnected || placeholder.querySelector('.wake-hint')) return;
+    placeholder.insertAdjacentHTML(where,
+      '<p class="wake-hint" role="status">Le serveur se réveille, ça peut prendre jusqu’à une minute.</p>');
+  }, 5000);
+}
+function showLoadingIn(view) {
+  view.innerHTML = `<div class="artist-loading"><i class="ti ti-loader-2"></i> Chargement…</div>`;
+  armWakeHint(view.firstElementChild);
+}
+
+// Erreur de chargement : un message compréhensible et un moyen d'en sortir,
+// jamais le texte brut du navigateur (souvent en anglais) ni un code HTTP.
+function loadErrorText(e) {
+  if (navigator.onLine === false) return 'Pas de connexion internet.';
+  if (e?.name === 'TimeoutError' || e?.name === 'AbortError') return 'Le serveur met trop de temps à répondre.';
+  return 'Le serveur ne répond pas pour l’instant.';
+}
+function loadErrorHTML(title, icon, e, retryJs) {
+  return `<div class="empty-state load-error" role="alert">
+    <i class="ti ${icon}"></i><h3>${esc(title)}</h3>
+    <p>${esc(loadErrorText(e))}</p>
+    <button class="search-retry-btn" onclick="${retryJs}">Réessayer</button></div>`;
+}
+
 // Fetch avec retry - timeout long pour cold-start Render
 async function fetchWithRetry(url, options = {}, retries = 2) {
   const controller = new AbortController();
@@ -6924,6 +6960,7 @@ async function doSearch(query) {
   resultsEl.dataset.filter = '';
   // Skeleton loading pour éviter le saut de contenu
   resultsEl.innerHTML = searchResultsHead(query) + renderSearchSkeleton();
+  armWakeHint(resultsEl.querySelector('.skeleton-search-list'), 'afterbegin');
 
   try {
     // Métadonnées officielles Deezer (artiste/titre/album/pochette/durée)
@@ -7431,11 +7468,13 @@ function playTrack(index, opts) {
       preloadNext();
       preloadUpcoming(3);
       showToast(`${track.title.substring(0, 30)}${track.title.length > 30 ? '...' : ''}`);
-    }).catch(err => {
+    }).catch(async err => {
       if (reqId !== _playRequestId) return;
       // Le natif a abandonné cette extraction au profit d'une plus récente.
       if (err?.message === 'Superseded') return;
       console.error("PLUGIN ERROR: " + err);
+      // Le téléphone a échoué (3 tentatives) : le serveur a encore une chance.
+      if (await playViaServer(track, reqId, opts)) return;
       showLoadingState(false);
       // Avant : toast puis silence définitif. C'était la seule impasse où la
       // musique mourait vraiment. On marque la piste et on passe à la suivante.
@@ -7458,6 +7497,35 @@ function playTrack(index, opts) {
   maybeExtendRadio();
   // Préchargement des pistes suivantes : lancé une fois le titre parti (voir
   // le .then de playVideo), pour ne pas concurrencer son extraction.
+}
+
+// Repli serveur (Android seulement : l'iPhone le fait déjà lui-même dans AudioEngine).
+// Le serveur extrait le son (yt-dlp) et le relaie : le lien googlevideo qu'il obtient
+// est lié à son adresse IP, le téléphone ne peut donc pas le lire en direct.
+// Renvoie true si la situation est réglée (lecture lancée, ou demande dépassée).
+async function playViaServer(track, reqId, opts) {
+  if (window.Capacitor?.getPlatform?.() !== 'android' || !navigator.onLine || !track?.id) return false;
+  try {
+    const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined;
+    const r = await fetch(`${PROXY_URL}/stream/${encodeURIComponent(track.id)}?format=m4a`, { signal });
+    if (reqId !== _playRequestId) return true;
+    if (!r.ok) return false;
+    const d = await r.json();
+    if (!d.proxyUrl) return false;
+    const url = /^https?:/.test(d.proxyUrl) ? d.proxyUrl : PROXY_URL.replace(/\/api\/?$/, '') + d.proxyUrl;
+    await window.Capacitor.Plugins.AudioPlayerPlugin.play({ url, videoId: track.id, ...nativeMetaOf(track) });
+    if (reqId !== _playRequestId) return true;
+    console.log('[Repli serveur] lecture via le serveur :', track.id);
+    showLoadingState(false);
+    S.isPlaying = true;
+    updatePlayButton();
+    if (opts?.startAt > 3) seekPlayer(opts.startAt);
+    pushUpcomingToNative();
+    return true;
+  } catch (e) {
+    console.warn('[Repli serveur] échec :', e?.name || e);
+    return reqId !== _playRequestId;
+  }
 }
 
 // Afficher/masquer l'état de chargement
@@ -8995,6 +9063,10 @@ document.getElementById('playerLike').addEventListener('click', toggleLike);
 // ── SPA HISTORY + VIEW MANAGEMENT ────────────────────────────────
 const spaStack = [];
 let spaIdx = -1;
+// Onglets du bas et leurs historiques mis de côté (voir goToTab).
+const TAB_PAGES = ['home', 'search', 'library'];
+let _currentTab = 'home';
+const _tabStacks = {};
 let spaNavigating = false; // évite les boucles lors de back/forward
 
 const ALL_VIEWS = ['playlistsView','playlistDetail','radioView','likedView','artistsView','albumsView','searchResults','searchExplore','artistView','albumView','libraryView','statsView','profileView','profilePlView'];
@@ -9024,7 +9096,15 @@ function applyView(view, params={}) {
   if (params.homeFilter && view !== 'home') mainEl?.setAttribute('data-home-filter', '');
   else mainEl?.removeAttribute('data-home-filter');
   document.querySelectorAll('.mobile-home-filter').forEach(b => b.classList.toggle('active', b.dataset.view === view));
-  document.querySelectorAll('#mobileBottomNav .mbn-item').forEach(item=>item.classList.toggle('active',item.dataset.page===view));
+  // L'onglet reste allumé sur les pages ouvertes depuis lui (artiste, album…), comme
+  // Spotify ; avant, plus aucun onglet n'était actif dès qu'on quittait sa racine.
+  if (TAB_PAGES.includes(view)) _currentTab = view;
+  else if (params.homeFilter) _currentTab = 'home';
+  document.querySelectorAll('#mobileBottomNav .mbn-item[data-page]').forEach(item => {
+    const on = item.dataset.page === _currentTab;
+    item.classList.toggle('active', on);
+    if (on) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current');
+  });
   searchInput.value = '';
   document.querySelectorAll('.topbar-chip').forEach(c=>c.classList.remove('active'));
 
@@ -9247,6 +9327,30 @@ function navigateTo(view, params={}) {
   applyView(view, params);
   restoreScroll(0);
   animatePageIn(kind, ghost);
+}
+
+// ── UN HISTORIQUE PAR ONGLET (comme Spotify) ─────────────────────────
+// Quitter un onglet met sa pile de côté ; y revenir la remet telle quelle, à la
+// même position de défilement. Avant, un seul historique pour toute l'app :
+// Recherche → Bibliothèque → Recherche ramenait à la racine de Recherche.
+function goToTab(page) {
+  const from = _currentTab;
+  rememberScroll();
+  if (from !== page) _tabStacks[from] = { stack: spaStack.slice(), idx: spaIdx };
+  const saved = from !== page ? _tabStacks[page] : null;
+  spaStack.length = 0;
+  spaIdx = -1;
+  // Premier passage sur l'onglet, ou onglet retouché depuis une sous-page : sa racine.
+  if (!saved) { _navKind = 'tab'; _currentTab = page; navigateTo(page); return; }
+  for (let i = 0; i < 12 && closeTopLayer(); i++) {}
+  spaStack.push(...saved.stack);
+  spaIdx = saved.idx;
+  _currentTab = page;
+  const { view, params, scroll } = spaStack[spaIdx];
+  spaNavigating = true;
+  try { applyView(view, params); } finally { spaNavigating = false; }
+  restoreScroll(scroll);
+  animatePageIn('tab');
 }
 
 function spaBack() {
@@ -10749,6 +10853,7 @@ async function fetchArtistData(name) {
 
   try {
     const r = await fetch(`${PROXY_URL}/artist?q=${encodeURIComponent(name)}`, { signal: proxySignal() });
+    if (!r.ok) out.error = { status: r.status };
     if (r.ok) {
       const d = await r.json();
       out.deezer  = d.artist || null;
@@ -10759,7 +10864,7 @@ async function fetchArtistData(name) {
         (al.type === 'single' ? out.singles : out.albums).push(al);
       });
     }
-  } catch (e) { /* repli ci-dessous */ }
+  } catch (e) { out.error = e; /* repli ci-dessous */ }
 
   // Endpoint optionnel : un ancien serveur peut ne pas encore le proposer.
   if (out.deezer) {
@@ -10877,8 +10982,17 @@ async function _openArtistDirect(params) {
     }
   }
   if (!data || !(data.tracks && data.tracks.length)) {
-    view.innerHTML = `<div class="artist-loading"><i class="ti ti-loader-2"></i> Chargement…</div>`;
+    showLoadingIn(view);
     data = await fetchArtistData(name);
+    // Rien à montrer : avant, la page s'affichait à moitié vide sans un mot.
+    if (!data.tracks?.length && !data.deezer) {
+      view.innerHTML = (!data.error || data.error.status === 404)
+        ? `<div class="empty-state load-error"><i class="ti ti-microphone-2"></i><h3>Artiste introuvable</h3>
+           <p>Aucun titre trouvé pour ${esc(name)}.</p></div>`
+        : loadErrorHTML('Artiste indisponible', 'ti-microphone-2', data.error,
+            `_openArtistDirect({name: decodeURIComponent('${attrEnc(name)}')})`);
+      return;
+    }
     _artistCache[name] = data;
     const _arKs = Object.keys(_artistCache); if (_arKs.length > 200) delete _artistCache[_arKs[0]];
     artistStorePut(name, data);
@@ -11134,17 +11248,19 @@ async function _openAlbumDirect(params) {
 
   let data = _albumCache[id];
   if (!data) {
-    view.innerHTML = `<div class="artist-loading"><i class="ti ti-loader-2"></i> Chargement…</div>`;
+    showLoadingIn(view);
     try {
       const r = await fetch(`${PROXY_URL}/album/${encodeURIComponent(id)}`, { signal: proxySignal() });
-      if (!r.ok) throw new Error(`Album indisponible (${r.status})`);
+      if (!r.ok) throw Object.assign(new Error('album'), { status: r.status });
       data = await r.json();
       _albumCache[id] = data;
       const _alKs = Object.keys(_albumCache); if (_alKs.length > 200) delete _albumCache[_alKs[0]];
     } catch (e) {
-      view.innerHTML = `<div class="empty-state" style="padding:60px 24px">
-        <i class="ti ti-vinyl"></i><h3>Album indisponible</h3>
-        <p>${esc(e.message || 'Réessaie dans un instant.')}</p></div>`;
+      view.innerHTML = e.status === 404
+        ? `<div class="empty-state load-error"><i class="ti ti-vinyl"></i><h3>Album introuvable</h3>
+           <p>Cet album n’est plus disponible.</p></div>`
+        : loadErrorHTML('Album indisponible', 'ti-vinyl', e,
+            `_openAlbumDirect({id: decodeURIComponent('${attrEnc(id)}')})`);
       return;
     }
   }
@@ -13746,6 +13862,37 @@ function playFromList(which, i) {
 // loadTrending() désactivé au chargement pour économiser le quota API YouTube
 // Les tendances seront chargées uniquement sur demande utilisateur
 
+// ── CLAVIER OUVERT ───────────────────────────────────────────────────
+// Aucun plugin clavier : on se fie au focus d'un champ, sur écran tactile seulement
+// (sur ordinateur, cacher la barre au focus de la recherche n'aurait aucun sens).
+// Android : le bouton retour ferme le clavier SANS retirer le focus ; on le détecte
+// au retour de la hauteur d'écran, sinon la barre d'onglets resterait cachée.
+(function () {
+  const coarse = window.matchMedia ? window.matchMedia('(pointer: coarse)') : null;
+  const isField = el => !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' ||
+    (el.tagName === 'INPUT' && !/^(checkbox|radio|range|button|submit|reset|file|color|hidden)$/i.test(el.type)));
+  const viewH = () => (window.visualViewport ? window.visualViewport.height : window.innerHeight);
+  let fullH = viewH(), shrunk = false;
+  const close = () => { document.body.classList.remove('kb-open'); shrunk = false; };
+  document.addEventListener('focusin', e => {
+    if (!(coarse && coarse.matches && isField(e.target))) return;
+    document.body.classList.add('kb-open');
+    // Focus sans clavier (iOS refuse d'ouvrir le clavier hors geste) : on rend la barre.
+    setTimeout(() => { if (!shrunk && viewH() >= fullH - 120) close(); }, 1000);
+  });
+  document.addEventListener('focusout', () => {
+    setTimeout(() => { if (!isField(document.activeElement)) close(); }, 60);
+  });
+  const onResize = () => {
+    const h = viewH();
+    if (!document.body.classList.contains('kb-open')) { fullH = Math.max(fullH, h); return; }
+    if (h < fullH - 120) shrunk = true;                 // le clavier est bien monté
+    else if (shrunk) { close(); document.activeElement?.blur?.(); }   // il est redescendu
+  };
+  (window.visualViewport || window).addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', () => { setTimeout(() => { fullH = viewH(); }, 300); });
+})();
+
 // ── MOBILE BOTTOM NAV ────────────────────────────────────────────────
 // Event delegation : ce script est parsé AVANT le <nav id="mobileBottomNav">
 // dans le HTML. querySelectorAll ici retournait une liste vide et aucun
@@ -13759,29 +13906,19 @@ function playFromList(which, i) {
     // Onglet déjà ouvert : on remonte en haut, comme toute app native.
     // Recherche fait plus : retour à l'écran de recherche, champ prêt à taper
     // (sur les résultats, le champ n'existe plus à l'écran).
-    if (item.classList.contains('active') && document.querySelector('.main')?.dataset.view === page) {
+    if (page === _currentTab && document.querySelector('.main')?.dataset.view === page) {
       if (page === 'search') { openSearchHome(); return; }
       document.getElementById('mainContent')?.scrollTo({ top: 0, behavior: _motionOff?.matches ? 'auto' : 'smooth' });
       return;
     }
-    _navKind = 'tab';
-    // Sync active state on mobile bottom nav
-    document.querySelectorAll('#mobileBottomNav .mbn-item').forEach(n => n.classList.remove('active'));
-    item.classList.add('active');
     // Sync active state on sidebar nav items
     document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
     const sidebarItem = document.querySelector('.nav-item[data-page="' + page + '"]');
     if (sidebarItem) sidebarItem.classList.add('active');
-    // Trigger the same action as the sidebar nav item
-    if (page === 'home') {
-      navigateTo('home');
-    } else if (page === 'search') {
-      // Comme Spotify : l'onglet ouvre « Parcourir » sans focus ni clavier ;
-      // le champ ne s'active qu'au toucher (ou au second appui sur l'onglet).
-      navigateTo('search');
-    } else if (page === 'library') {
-      navigateTo('library');
-    }
+    // Autre onglet : on retrouve sa page et son défilement. Même onglet depuis
+    // une sous-page (artiste, album…) : retour à sa racine, comme Spotify.
+    // Recherche s'ouvre sans focus ni clavier, le champ ne s'active qu'au toucher.
+    goToTab(page);
   });
 
   // Keep bottom nav in sync when sidebar nav is clicked
@@ -17686,6 +17823,8 @@ setInterval(async () => {
       // un calque resté affiché, ou ne faisait rien : aucune sortie au doigt.
       if (typeof closeTopLayer === 'function' && closeTopLayer()) return;
       if (typeof spaBack === 'function' && spaIdx > 0) spaBack();
+      // Racine d'un autre onglet : retour à l'Accueil, comme Spotify sur Android.
+      else if (typeof goToTab === 'function' && _currentTab !== 'home') goToTab('home');
       // Premier écran : on ne fait rien, et surtout pas exitApp(). L'appui est
       // déjà consommé côté natif du seul fait que ce listener existe.
     } catch (e) {}

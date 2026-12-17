@@ -432,8 +432,9 @@ public class AudioPlayerPlugin extends Plugin {
             return;
         }
         
-        startAudioService(url, title, artist, thumb);
-        
+        // videoId facultatif (repli serveur) : sert à purger le bon cache en cas d'erreur.
+        startAudioService(url, title, artist, thumb, call.getString("videoId", null));
+
         JSObject result = new JSObject();
         result.put("success", true);
         call.resolve(result);

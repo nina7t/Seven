@@ -7364,7 +7364,7 @@ function toggleFavoriteFromSearch(trackId, title, channel, thumb, btn) {
       btn.title = 'Retirer des favoris';
     }
   }
-  localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites));
+  saveFavorites();
   updateLikedCount();
   if (S.currentTrack?.id === trackId) updateLikeButton();
 }
@@ -8482,6 +8482,25 @@ function toggleRepeat() {
   }
 }
 
+// Les likes partagent les 5 Mo du stockage local avec les pochettes de playlists et
+// les caches. Avant, une écriture refusée (stockage plein) passait inaperçue : le
+// cœur s'allumait, puis le like disparaissait au redémarrage. On sacrifie d'abord
+// les caches, qui se reconstruisent seuls, puis on réessaie.
+const DISPOSABLE_STORES = ['sevenz_yt_cache_v1', 'sevenz_artist_cache_v1', 'sevenz_durations', 'sevenz_resolve_v1'];
+let _favsFullWarned = false;
+function saveFavorites() {
+  const json = JSON.stringify(S.favorites);
+  try { localStorage.setItem('sevenz_favs', json); return true; } catch (e) {}
+  for (const k of DISPOSABLE_STORES) {
+    try { localStorage.removeItem(k); localStorage.setItem('sevenz_favs', json); console.warn('[Likes] stockage plein, cache vidé :', k); return true; } catch (e) {}
+  }
+  if (!_favsFullWarned) {
+    _favsFullWarned = true;
+    showToast('Mémoire de l’app pleine : tes derniers likes ne sont pas enregistrés sur cet appareil', 'error');
+  }
+  return false;
+}
+
 function toggleLike() {
   tapFeedback('MEDIUM');
   if (!S.currentTrack) return;
@@ -8489,7 +8508,7 @@ function toggleLike() {
   const idx = S.favorites.findIndex(f => radioTrackKey(f) === key);
   if (idx >= 0) S.favorites.splice(idx, 1);
   else S.favorites.push({ ...S.currentTrack, likedAt: Date.now() });
-  localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites));
+  saveFavorites();
   syncToCloud();
   updateLikeButton();
   updateLikedCount();
@@ -9727,6 +9746,20 @@ function voiceMatchScore(spoken, track){
 }
 
 let _voiceActive = false;
+
+// Bouton micro masqué là où il ne peut pas marcher : dans l'app (WebView Android
+// sans API vocale, WKWebView iOS où elle n'est pas fiable) et dans
+// les navigateurs sans reconnaissance vocale. Avant, il s'affichait et ne
+// répondait qu'un « pas disponible ». À réactiver avec un plugin vocal natif.
+(function hideMicWhereUnsupported() {
+  const native = !!window.Capacitor?.isNativePlatform?.();
+  const supported = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  if (!native && supported) return;
+  ['searchMicBtn', 'exploreMicBtn'].forEach(id => {
+    const b = document.getElementById(id);
+    if (b) { b.hidden = true; b.style.display = 'none'; }
+  });
+})();
 
 function startVoiceSearch(btn){
   if (_voiceActive) return;
@@ -11675,7 +11708,7 @@ function renderLikedView() {
       </div>`).join('');
 
   hydrateDurations(favs, () => {
-    localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites));
+    saveFavorites();
     const sum = favs.reduce((acc, t) => acc + (t.duration || 0), 0);
     const el = document.getElementById('likedInfo');
     if (el && sum > 0) el.textContent = `${favs.length} titre${favs.length!==1?'s':''} · ${formatTime(sum)}`;
@@ -11691,7 +11724,7 @@ function likedMoveTrack(from, to) {
   const [moved] = list.splice(from, 1);
   list.splice(to, 0, moved);
   S.favorites = list.reverse();
-  localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites));
+  saveFavorites();
   syncToCloud();
   renderLikedView();
   haptic('light');
@@ -11753,7 +11786,7 @@ function removeFav(id) {
   const idx = S.favorites.findIndex(f => f.id === id || radioTrackKey(f) === id);
   const removed = idx >= 0 ? S.favorites[idx] : null;
   S.favorites = S.favorites.filter(f => f.id !== id && radioTrackKey(f) !== id);
-  localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites));
+  saveFavorites();
   syncToCloud();
   updateLikedCount();
   renderLikedView();
@@ -11762,7 +11795,7 @@ function removeFav(id) {
     haptic('medium');
     showToast('Retiré des titres likés', 'info', { action: { label: 'Annuler', run: () => {
       if (!S.favorites.some(f => _sameTrack(f, removed))) S.favorites.splice(Math.min(idx, S.favorites.length), 0, removed);
-      localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites));
+      saveFavorites();
       syncToCloud();
       updateLikedCount();
       updateLikeButton?.();
@@ -15213,7 +15246,7 @@ function toggleTrackLike(track) {
   const was = isTrackLiked(track);
   if (was) S.favorites = S.favorites.filter(f => !_sameTrack(f, track));
   else S.favorites.push({ ...track, likedAt: Date.now() });
-  try { localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites)); } catch (e) {}
+  try { saveFavorites(); } catch (e) {}
   syncToCloud();
   updateLikeButton();
   updateLikedCount();
@@ -16670,7 +16703,7 @@ async function handleNewLogin(user) {
   }
 
   savePlaylists();
-  localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites));
+  saveFavorites();
   renderPlaylistGrid?.();
   renderSidebarPlaylists?.();
   updateLikedCount?.();
@@ -16690,7 +16723,7 @@ async function loadFromCloud(uid) {
     S.playlists = cloudPlaylists.map(p => ({ ...p, coverImage: savedCovers[p.id] || null }));
     S.favorites = data.favorites || [];
     savePlaylists();
-    localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites));
+    saveFavorites();
     _profilePhotoBase64 = _profilePhotoSaved = data.profile?.photoBase64 || null;
     _profileBio = data.profile?.bio || '';
     if (data.profile?.playlists) setProfilePl(data.profile.playlists);
@@ -16755,7 +16788,7 @@ function startCloudWatch(uid) {
       S.playlists = cloudPl.map(p => ({ ...p, coverImage: savedCovers[p.id] || null }));
       S.favorites = cloudFavs;
       savePlaylists();
-      localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites));
+      saveFavorites();
       renderPlaylistGrid?.();
       renderSidebarPlaylists?.();
       updateLikedCount?.();

@@ -1,7 +1,7 @@
 # SEVENZ — Comment l'app a été construite
 
 Document de contexte pour un assistant IA (ChatGPT) qui doit reprendre ou comprendre le projet.
-État au 14/12/2026. Dépôt : `nina7t/Seven`, dossier local `/Applications/MAMP/htdocs/spoti/`.
+État au 17/12/2026. Dépôt : `nina7t/Seven`, dossier local `/Applications/MAMP/htdocs/spoti/`.
 
 ## 1. Ce qu'est l'app
 
@@ -52,9 +52,24 @@ YouTube IFrame Player API.
 - L'extraction se fait **sur l'iPhone** avec **YouTubeKit** (`methods: [.local]` uniquement), flux m4a itag 140. Le serveur Render est bloqué par YouTube (« Sign in to confirm you're not a bot ») car son IP est celle d'un hébergeur.
 - L'extraction prend 5–6 s par titre, d'où le préchargement (`plugin.preload`).
 - Un repli serveur existe (`/api/stream/:videoId`, Invidious puis yt-dlp).
+- **Résolution titre → vidéo sur l'iPhone** (17/12) : `YTMusicSearch.swift` interroge le catalogue YouTube Music (API InnerTube, client `WEB_REMIX`, filtre « titres »), comme NewPipe sur Android. Un résultat n'est gardé que si l'artiste correspond, le titre correspond, la durée est à ±20 s de Deezer et ce n'est pas une autre version (live, remix, cover, karaoké, slowed…). Sinon, repli sur l'ancien chemin (1er résultat YouTube via Render). Avant, l'iPhone passait toujours par Render : jusqu'à 45 s d'attente quand le serveur dormait.
+- **Enchaînement écran verrouillé** (17/12) : la WebView iOS dort tout le temps du verrouillage. Le moteur natif prépare lui-même l'adresse du titre suivant (`preloadFirstUpcoming`) et garde une tâche d'arrière-plan pendant l'extraction (sinon iOS suspendait l'appli dans le silence entre deux titres). Le JS lui envoie 15 titres d'avance sur iOS (`NATIVE_UPCOMING_COUNT`, 5 sur Android).
+- **Changement de titre** : l'ancien titre continue de jouer (`outgoing`) jusqu'à ce que le nouveau démarre, au lieu de 5–6 s de silence.
+- **Écran de verrouillage** : titre, artiste nettoyé et pochette 600 px envoyés par `nativeMetaOf()` (repli sur la miniature YouTube si pas de pochette Deezer) ; la pochette est mise en cache côté Swift pour ne plus clignoter.
 
 ### Robustesse
 Un audit a trouvé 10 impasses silencieuses. Corrigé : `markTrackDead` (pistes injouables contournées), `handlePlaybackFailure` (enchaîne, plafonné à 3 sauts), `onPlayerError` sur le lecteur principal, péremption du cache d'URL (paramètre `expire=`, TTL max 90 min), `extendQueueAhead()` pour que la file ne s'arrête pas quand la WebView est gelée en arrière-plan.
+
+**Repli serveur Android** (17/12) : si les 3 tentatives d'extraction du téléphone échouent, `playViaServer()` appelle `/api/stream/:id?format=m4a` puis lit le `proxyUrl` relayé par le serveur (`plugin.play({url})`). Le lien googlevideo obtenu par le serveur est lié à son IP : le téléphone ne peut pas le lire en direct. Android seulement (iOS le fait dans `AudioEngine`). Pas encore validé sur un vrai échec.
+
+### Comportements de l'app (17/12)
+- **Reprise de la dernière écoute** : au lancement, l'app rouvre le dernier titre, sa file et sa position, **en pause** (comme Spotify). Sur téléphone, `restorePlayerState()` tourne au `DOMContentLoaded` natif (le lecteur YouTube web n'y est jamais chargé) ; le titre n'est relancé qu'à l'appui sur lecture (`S._resumePending`, puis `playTrack(i, {startAt})`). Si le service natif a survécu, il est simplement ré-synchronisé. Sur le web, relecture automatique seulement si la page est rechargée en lecture depuis moins de 10 min. La position est sauvegardée toutes les 15 s pendant la lecture (elle valait toujours 0 sur téléphone : `getCurrentTime()` n'existe pas sans lecteur web).
+- **Un historique par onglet** : Accueil, Recherche et Bibliothèque gardent chacun leur pile et leur défilement (`goToTab`, `_tabStacks`). Retoucher l'onglet actif depuis une sous-page revient à sa racine. L'onglet reste allumé sur les pages ouvertes depuis lui. Retour Android à la racine d'un autre onglet : Accueil.
+- **Clavier ouvert** : classe `body.kb-open` (focus d'un champ, écran tactile seulement) qui masque barre d'onglets et mini-lecteur ; fermeture détectée par le retour de la hauteur de `visualViewport` (le bouton retour Android garde le focus).
+- **Erreurs de chargement** : artiste et album affichent un message en français avec « Réessayer » (`loadErrorHTML`), jamais le texte brut du navigateur. 404 = « introuvable », sans bouton. Après 5 s de chargement, « Le serveur se réveille… » (Render gratuit : 30 à 50 s à froid), `armWakeHint`.
+- **Ligne en chargement** : le titre touché affiche un trait animé à sa base jusqu'au début du son (`markLoadingRow`), car sur iPhone l'extraction dure 5–6 s.
+- **Likes et stockage plein** : toutes les écritures de `sevenz_favs` passent par `saveFavorites()`. Si le stockage local est plein, les caches jetables sont vidés puis l'écriture est retentée ; sinon un toast prévient. Avant, le like disparaissait au redémarrage sans un mot.
+- **Bouton micro masqué** dans l'app et les navigateurs sans reconnaissance vocale (elle ne marche pas dans les WebViews). À réactiver avec un plugin vocal natif.
 
 ## 5. Radios et découverte (`server/discovery/`)
 
@@ -125,9 +140,9 @@ Pas de badge Hi-Res, de débit ou de codec (le flux YouTube les rendrait mensong
 
 ## 7. Fonctions utilisateur
 
-Favoris, playlists, historique (30 derniers), onboarding par artistes aimés, mode offline (IndexedDB, simple affichage, la lecture streame quand même), recherche vocale (marche dans le navigateur, KO dans l'APK sans plugin natif), boutons Bluetooth casque et voiture, playlists collaboratives (plan Firestore dans `PLAN-collab-playlist.md`).
+Favoris (titres likés : le plus récent en haut, réordonnables par la poignée ≡ — voir pièges), playlists, historique (30 derniers), onboarding par artistes aimés, mode offline (IndexedDB, simple affichage, la lecture streame quand même), recherche vocale (marche dans le navigateur, KO dans l'APK sans plugin natif), boutons Bluetooth casque et voiture, playlists collaboratives (plan Firestore dans `PLAN-collab-playlist.md`).
 
-Clés `localStorage` : `sevenz_favs`, `sevenz_playlists`, `sevenz_history`, `sevenz_liked_artists`, `sevenz_player_state` (TTL 10 min).
+Clés `localStorage` : `sevenz_favs`, `sevenz_playlists`, `sevenz_history`, `sevenz_liked_artists`, `sevenz_player_state` (dernière écoute, sans expiration depuis le 17/12 ; seule la relecture automatique sur le web est limitée à 10 min).
 
 ## 8. Build et déploiement
 
@@ -146,6 +161,10 @@ Clés `localStorage` : `sevenz_favs`, `sevenz_playlists`, `sevenz_history`, `sev
 - `_XFADE_DEBUG` (toasts de diagnostic du fondu) doit être repassé à `false` avant livraison.
 - Ne jamais installer depuis `Sevenz-debug.apk` à la racine (fichier partagé, réécrit par d'autres sessions).
 - Ne pas proposer de revenir à la recherche YouTube pour les métadonnées, ni la mise à jour de NewPipe comme correctif.
+- **Titres likés** : `S.favorites` / `sevenz_favs` / Firestore restent stockés du plus ancien au plus récent (un like = `push`, comme dans les versions déjà installées). Seul l'affichage est inversé (`likedDisplayList()`). Tout index venant de la vue likés est un index d'**affichage** : ne jamais faire `S.favorites[i]` avec.
+- **Reprise en attente** : `S._resumePending` signifie « titre affiché mais rien de chargé dans le lecteur natif ». `togglePlay` et `seekPlayer` doivent le tester avant tout `resume()`/`seekTo`, et `playTrack` le remet à zéro.
+- **Historique** : ne plus toucher `spaStack` sans passer par `goToTab` / `navigateTo` ; la pile d'un onglet quitté est copiée dans `_tabStacks`.
+- Un appui long sur une ligne de titre ouvre son menu, un balayage à droite l'ajoute à la file, à gauche le supprime : ne pas réutiliser ces gestes pour autre chose.
 
 ## 10. Chronologie
 
@@ -156,4 +175,6 @@ Premier commit le 03/06/2026, environ 95 commits depuis. Étapes marquantes :
 4. design Qobuz (19/09), puis look Spotify identique (19/10) ;
 5. lecture iOS avec YouTubeKit (20/10) et installation sur les iPhone ;
 6. radios par genre, époque et décennie (novembre) ;
-7. mise à jour auto du code web iOS (13/12).
+7. mise à jour auto du code web iOS (13/12) ;
+8. retours de la copine de Nina sur iPhone (17/12) : enchaînement des titres likés, latence, croix de recherche, ordre et réorganisation des likés ;
+9. reprise de la dernière écoute, historique par onglet, clavier, erreurs avec « Réessayer », repli serveur Android (17/12) — voir `docs/RAPPORT-17-12.md`.

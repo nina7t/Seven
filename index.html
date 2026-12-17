@@ -6491,6 +6491,7 @@ if (!window.Capacitor || !window.Capacitor.isNativePlatform()) {
       onStateChange(e) {
         if (e.data === YT.PlayerState.PLAYING) {
           _skipStreak = 0;
+          mSound();
           S.isPlaying = true;
           updatePlayButton();
           startProgress();
@@ -6907,6 +6908,7 @@ let _playRequestId = 0;
 async function resolveAndPlay(index) {
   const track = S.queue[index];
   if (!track) return;
+  mPlayAsk(track);
   if (track.id) { playTrack(index); return; }
 
   const reqId = ++_playRequestId; // abandonne si un autre clic lance une lecture
@@ -6925,6 +6927,7 @@ async function resolveAndPlay(index) {
   const originalTrack = track;
   try {
     const vid = await ensureVideoId(index);
+    if (_m.play?.track === originalTrack) _m.play.resolveMs = Date.now() - _m.play.at;
     if (reqId !== _playRequestId) {
       showLoadingState(false);
       console.warn('[Resolve] lecture annulée, un autre choix est passé entre-temps');
@@ -7018,9 +7021,12 @@ async function doSearch(query) {
 
   try {
     // Métadonnées officielles Deezer (artiste/titre/album/pochette/durée)
+    const _mRe = !!_metaCache[query.toLowerCase().trim()]; // ré-affichage (retour, filtre)
     const results = await searchMetadata(query);
 
     if (token !== _searchToken) return;
+    _m.search = { at: Date.now() };
+    mTrack('search', { n: results.length, len: query.length, re: _mRe ? 1 : 0, q: results.length ? undefined : query.slice(0, 60) });
 
     if (!results.length) {
       // Pas de repli sur l'ancien flux YouTube : on préfère zéro résultat à des
@@ -7085,6 +7091,7 @@ async function doSearch(query) {
 
   } catch (e) {
     if (token !== _searchToken) return;
+    mTrack('search_fail', { reason: String(e?.name || e?.message || '').slice(0, 60) });
     const isNet = e.name === 'TimeoutError' || e.name === 'AbortError' || /fetch/i.test(e.message || '');
     const msg = isNet
       ? 'Connexion trop lente ou indisponible.'
@@ -7336,6 +7343,8 @@ function bindMetadataResultClicks() {
       if (e.target.closest('.action-btn, .track-more, .sr-like')) return;
       const qi = parseInt(this.dataset.index), m = S.queue[qi]?.meta;
       if (m) saveRecentEntry(recentFromMeta({ ...m, type: 'track' }));
+      _m.tap = { at: Date.now(), rank: qi };
+      mTrack('result_tap', { rank: qi, sinceSearch: _m.search ? Date.now() - _m.search.at : null });
       resolveAndPlay(qi);
     });
   });
@@ -7463,6 +7472,7 @@ function playTrack(index, opts) {
     haltPlayback('Piste non jouable (identifiant manquant)');
     return;
   }
+  mPlayAsk(track);
   S.currentTrack = track;
   S.currentIndex = index;
   notePlayed(track);
@@ -7572,6 +7582,7 @@ async function playViaServer(track, reqId, opts) {
     await window.Capacitor.Plugins.AudioPlayerPlugin.play({ url, videoId: track.id, ...nativeMetaOf(track) });
     if (reqId !== _playRequestId) return true;
     console.log('[Repli serveur] lecture via le serveur :', track.id);
+    if (_m.play?.track === track) _m.play.via = 'serveur';
     showLoadingState(false);
     S.isPlaying = true;
     updatePlayButton();
@@ -7771,7 +7782,10 @@ function forward10() {
 
 // Bouton Suivant, casque, notification : l'utilisateur veut changer de titre,
 // même en « répéter ce titre ». playNext() seul sert à la fin naturelle du titre.
-function skipNext() { playNext(true); }
+function skipNext() {
+  if (S.currentTrack && S.isPlaying) mTrack('skip', { at: Math.round(Number(getPlayerTime()) || 0) });
+  playNext(true);
+}
 
 function playNext(userInitiated = false) {
   if (userInitiated) tapFeedback();
@@ -8075,6 +8089,7 @@ function handlePlaybackFailure(index, reason) {
   _advancingAfterFailure = true;
   try {
     const track = S.queue[index];
+    mFail(track, reason);
     markTrackDead(track, reason);
     S._autoNextIndex = null;
     S._crossfadePendingIndex = null;
@@ -8114,6 +8129,82 @@ function handlePlaybackFailure(index, reason) {
   } finally {
     _advancingAfterFailure = false;
   }
+}
+
+// ── MESURE ANONYME : trouve-t-on vite ? est-ce que ça se lit ? ───────────
+// Quelques événements, sans compte ni e-mail : un identifiant tiré au hasard à
+// l'installation. Envoyés par paquets dans Firestore (collection « events »,
+// écriture seule : l'app ne peut pas les relire). Les chiffres se lisent sur le
+// Mac : node scripts/mesures.js. Couper sur un appareil : localStorage
+// sevenz_mesure_off = '1'.
+var _m = {
+  off: localStorage.getItem('sevenz_mesure_off') === '1',
+  install: null, session: Math.random().toString(36).slice(2, 10),
+  t0: Date.now(), buf: [], timer: null, firstSound: false,
+  search: null,   // { at } dernière recherche affichée
+  tap: null,      // { at, rank } dernier résultat de recherche touché
+  play: null,     // lecture demandée, pas encore entendue
+};
+function mInstallId() {
+  if (_m.install) return _m.install;
+  let id = localStorage.getItem('sevenz_anon_id');
+  if (!id) {
+    id = (window.crypto?.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36));
+    try { localStorage.setItem('sevenz_anon_id', id); } catch (e) {}
+  }
+  return (_m.install = id);
+}
+function mTrack(name, props) {
+  if (!_m || _m.off) return; // appel avant l'initialisation du module : ignoré
+  _m.buf.push({ e: name, t: Date.now() - _m.t0, ...props });
+  if (_m.buf.length > 200) _m.buf.splice(0, _m.buf.length - 200); // Firebase absent : on borne
+  if (_m.buf.length >= 40) mFlush();
+  else if (!_m.timer) _m.timer = setTimeout(mFlush, 30000);
+}
+function mFlush() {
+  clearTimeout(_m.timer); _m.timer = null;
+  if (_m.off || !_m.buf.length || typeof _db === 'undefined' || !_db) return;
+  const events = _m.buf.splice(0, 50);
+  _db.collection('events').add({
+    v: 1, install: mInstallId(), session: _m.session,
+    platform: window.Capacitor?.getPlatform?.() || 'web',
+    app: localStorage.getItem('sevenz_live_version') || 'embarque',
+    at: firebase.firestore.FieldValue.serverTimestamp(),
+    events,
+  }).catch(e => console.warn('[Mesure] envoi impossible :', e?.code || e));
+  if (_m.buf.length) _m.timer = setTimeout(mFlush, 5000);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) mFlush(); });
+mTrack('open', {});
+
+// Une lecture demandée : chronométrée jusqu'au premier son réellement entendu.
+function mPlayAsk(track) {
+  if (!_m || !track || _m.play?.track === track) return; // résolution puis playTrack : même demande
+  const tapped = typeof _lastTap !== 'undefined' && Date.now() - _lastTap.at < 1500;
+  if (_m.play && _m.play.how === 'tap' && tapped) mTrack('play_abandon', { ms: Date.now() - _m.play.at });
+  const fromSearch = _m.tap && Date.now() - _m.tap.at < 1500 ? _m.tap : null;
+  _m.play = { track, at: Date.now(), how: tapped ? 'tap' : 'auto', via: 'direct',
+    rank: fromSearch?.rank, sinceSearch: fromSearch && _m.search ? fromSearch.at - _m.search.at : undefined };
+  _m.tap = null;
+}
+function mSound() {
+  const p = _m?.play; if (!p) return;
+  _m.play = null;
+  const ev = { ms: Date.now() - p.at, how: p.how, via: p.via };
+  if (p.resolveMs != null) ev.resolveMs = p.resolveMs;
+  if (p.rank != null) { ev.rank = p.rank; ev.sinceSearch = p.sinceSearch; }
+  if (!_m.firstSound) { _m.firstSound = true; ev.sinceOpen = Date.now() - _m.t0; }
+  mTrack('play_ok', ev);
+}
+function mFail(track, reason) {
+  const p = _m.play; _m.play = null;
+  mTrack('play_fail', {
+    reason: String(reason || '').slice(0, 80),
+    title: String(track?.title || '').slice(0, 80),
+    artist: String(track?.channel || track?.meta?.artist || '').slice(0, 60),
+    id: track?.id || null,
+    ms: p ? Date.now() - p.at : null,
+  });
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -9421,6 +9512,7 @@ function setHomeFilter(view) {
 function navigateTo(view, params={}) {
   if (spaNavigating) return;
   const kind = _navKind; _navKind = 'push';
+  mTrack('screen', { v: String(view).slice(0, 30), kind });
   // Fermer les overlays qui bloqueraient les interactions derrière eux.
   // Boucle BORNÉE : closeTopLayer() renvoie true même quand la fermeture est
   // refusée — c'est le cas de la porte de connexion obligatoire du premier
@@ -9445,6 +9537,7 @@ function navigateTo(view, params={}) {
 // Recherche → Bibliothèque → Recherche ramenait à la racine de Recherche.
 function goToTab(page) {
   const from = _currentTab;
+  mTrack('tab', { v: String(page).slice(0, 30), from: String(from || '').slice(0, 30) });
   rememberScroll();
   if (from !== page) _tabStacks[from] = { stack: spaStack.slice(), idx: spaIdx };
   const saved = from !== page ? _tabStacks[page] : null;
@@ -14774,7 +14867,7 @@ document.addEventListener('DOMContentLoaded', () => {
       // Du son sort vraiment : la série de sauts est rompue. C'est le SEUL endroit
       // qui remet ce compteur à zéro — une promesse résolue par le plugin ne
       // prouve pas qu'on entend quelque chose.
-      if (state.isPlaying) _skipStreak = 0;
+      if (state.isPlaying) { _skipStreak = 0; mSound(); }
       S.isPlaying = state.isPlaying;
       updatePlayButton();
       // Démarre/arrête la boucle de progression (la barre était figée à 0 en natif)

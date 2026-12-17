@@ -1181,6 +1181,10 @@ body.player-hidden .player {
   pointer-events: none;
 }
 body.player-hidden .app { height: 100vh; }
+/* Clavier ouvert sur téléphone : comme Spotify, ni barre d'onglets ni mini-lecteur
+   au-dessus du clavier (ils mangeaient la moitié de l'écran restant). */
+body.kb-open #mobileBottomNav.mobile-bottom-nav,
+body.kb-open .player { display: none !important; }
 
 .player-left {
   display: flex;
@@ -1809,6 +1813,9 @@ body.player-hidden .app { height: 100vh; }
 .empty-state i { font-size: 56px; opacity: 0.35; margin-bottom: 16px; display: block; }
 .empty-state h3 { font-size: var(--fs-title-m); color: var(--white); margin-bottom: 6px; }
 .empty-state p { font-size: var(--fs-body); }
+.empty-state.load-error { padding: 60px 24px; }
+.empty-state.load-error .search-retry-btn { margin-top: 20px; }
+.wake-hint { margin: 14px 24px 0; color: var(--gray); font-size: var(--fs-body); text-align: center; }
 
 /* MusicBrainz Artist Card */
 .mb-artist-card {
@@ -2218,6 +2225,10 @@ body.player-hidden .app { height: 100vh; }
 }
 /* Titre en cours de résolution : la ligne répond tout de suite au doigt. */
 .result-item.resolving { opacity: 0.6; animation: resolvingPulse 1s ease-in-out infinite; }
+/* Titre touché en cours de chargement (voir markLoadingRow). */
+.is-loading-row::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(var(--accent-primary), var(--accent-primary)) 0 0 / 40% 100% no-repeat; animation: rowLoading 1.1s linear infinite; pointer-events: none; }
+@keyframes rowLoading { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+@media (prefers-reduced-motion: reduce) { .is-loading-row::after { animation: none; background: var(--accent-primary); opacity: .6; } }
 @keyframes resolvingPulse { 50% { opacity: 0.85; } }
 @media (prefers-reduced-motion: reduce) { .result-item.resolving { animation: none; } }
 
@@ -3243,19 +3254,10 @@ body.player-hidden .app { height: 100vh; }
   }
   
   /* ══ SKELETON LOADING ══ */
-  @keyframes shimmer {
-    0% { background-position: -200% 0; }
-    100% { background-position: 200% 0; }
-  }
+  /* Un seul style de chargement : gris fixe (voir .skeleton plus bas, var(--skeleton)).
+     L'ancien reflet qui balayait (shimmer) était déjà neutralisé : code retiré. */
   .skeleton {
-    background: linear-gradient(
-      90deg,
-      rgba(255,255,255,0.05) 25%,
-      rgba(255,255,255,0.1) 50%,
-      rgba(255,255,255,0.05) 75%
-    );
-    background-size: 200% 100%;
-    animation: shimmer 1.5s infinite;
+    background: var(--skeleton);
     border-radius: var(--r-control);
   }
   .skeleton-card {
@@ -4067,6 +4069,7 @@ body.player-hidden .app { height: 100vh; }
 
     <div class="mobile-home-filters" aria-label="Filtres de l’accueil">
       <button class="mobile-home-avatar" onclick="toggleMobileMenu()" aria-label="Profil"><img src="sevenz-icone-192.png" alt=""></button>
+      <button class="mobile-home-filter mobile-home-clear" onclick="setHomeFilter('home')" aria-label="Effacer la sélection du filtre"><i class="ti ti-x"></i></button>
       <button class="mobile-home-filter active" data-view="home" onclick="setHomeFilter('home')">Tout</button>
       <button class="mobile-home-filter" data-view="liked" onclick="setHomeFilter('liked')">Musique</button>
       <button class="mobile-home-filter" data-view="playlists" onclick="setHomeFilter('playlists')">Playlists</button>
@@ -4670,6 +4673,11 @@ body:has(#cplAdd.open) .toast { z-index: var(--z-layer-6); }   /* « Ajouté à 
     font: 400 13px/32px var(--font);
   }
   .mobile-home-filters .mobile-home-filter:not(.active) { background: #333; color: #fff; }
+  /* Filtre choisi (comme la Bibliothèque et Spotify) : une croix pour revenir à « Tout »,
+     seule la puce choisie reste ; flipChips() anime le passage. */
+  .mobile-home-filters .mobile-home-clear { display: none; width: 32px; flex: 0 0 32px; padding: 0; place-items: center; font-size: var(--fs-title-s); }
+  .main[data-home-filter] .mobile-home-filters .mobile-home-clear { display: grid; }
+  .main[data-home-filter] .mobile-home-filters .mobile-home-filter[data-view]:not(.active) { display: none; }
 
   /* Grille de raccourcis : 8 cases de 48 de haut, image de 48 collée à gauche. */
   .main[data-view="home"] .mobile-quick-grid { padding: 0 16px; gap: 8px; }
@@ -5086,6 +5094,36 @@ body:has(#cplAdd.open) .toast { z-index: var(--z-layer-6); }   /* « Ajouté à 
 @keyframes rpEq { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
 @media (prefers-reduced-motion: reduce) { .rp-eq i { animation: none; } }
 
+/* Égaliseur animé devant le titre en cours, dans TOUTES les listes (playlist, titres
+   likés, album, recherche). Trois barres dessinées par un seul pseudo-élément : aucun
+   HTML à ajouter dans les rendus. En pause (body sans .audio-playing) elles se figent. */
+.pl-track-row.playing .pl-track-name::before,
+.track.playing .t-name::before,
+.album-track.playing .album-track-title::before,
+.result-item.playing .result-title::before {
+  content: ''; display: inline-block; width: 13px; height: 12px; margin-right: 8px; vertical-align: -1px;
+  background: linear-gradient(var(--accent-primary), var(--accent-primary)) 0 100% / 3px 40% no-repeat,
+              linear-gradient(var(--accent-primary), var(--accent-primary)) 50% 100% / 3px 100% no-repeat,
+              linear-gradient(var(--accent-primary), var(--accent-primary)) 100% 100% / 3px 65% no-repeat;
+  animation: szEq 1s ease-in-out infinite alternate;
+}
+body:not(.audio-playing) .pl-track-row.playing .pl-track-name::before,
+body:not(.audio-playing) .track.playing .t-name::before,
+body:not(.audio-playing) .album-track.playing .album-track-title::before,
+body:not(.audio-playing) .result-item.playing .result-title::before { animation-play-state: paused; }
+@keyframes szEq {
+  0%   { background-size: 3px 30%, 3px 100%, 3px 55%; }
+  50%  { background-size: 3px 90%, 3px 35%, 3px 100%; }
+  100% { background-size: 3px 55%, 3px 75%, 3px 25%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-track-row.playing .pl-track-name::before, .track.playing .t-name::before,
+  .album-track.playing .album-track-title::before, .result-item.playing .result-title::before { animation: none; }
+}
+.result-item.playing .result-title { color: var(--accent-primary); }
+/* L'égaliseur remplace la pastille verte fixe posée sur la vignette. */
+.pl-track-row.playing .pl-track-thumb::after { display: none; }
+
 /* Feuille « Réglages de la radio ». */
 .rp-sheet-overlay {
   position: fixed; inset: 0; z-index: var(--z-layer-3); display: flex; align-items: flex-end;
@@ -5333,6 +5371,24 @@ body:has(#cplAdd.open) .toast { z-index: var(--z-layer-6); }   /* « Ajouté à 
   overflow: hidden;
   text-overflow: ellipsis;
   margin: 0 0 6px;
+}
+/* Titre trop long : il défile une fois la pause du début passée, puis revient (aller-retour
+   doux). Posé par fitNowPlayingTitle() seulement si le texte dépasse. */
+/* Carte Paroles : quand des paroles synchronisées existent, elle montre la ligne en cours et les
+   deux suivantes, qui défilent avec le titre. Sans paroles synchronisées, elle reste comme avant. */
+.np-lyrics-card .np-lyrics-head { display: flex; justify-content: space-between; align-items: center; width: 100%; }
+.np-lyrics-card.has-preview { height: auto; min-height: 76px; flex-direction: column; justify-content: flex-start; gap: 14px; text-align: left; }
+.np-lyrics-preview { display: flex; flex-direction: column; gap: 8px; font: 700 18px/1.25 var(--font); text-align: left; }
+.np-lyrics-preview .np-lp-line { color: rgba(255,255,255,.72); }
+.np-lyrics-preview .np-lp-line.is-now { color: var(--text-primary); }
+/* Tuile d'accueil : son bouton « ⋯ » n'est pas affiché, il sert seulement à l'appui long
+   (le gestionnaire de gestes des lignes de titres retrouve la ligne grâce à lui). */
+.home-track-card .track-more { display: none; }
+.np-title.is-marquee { text-overflow: clip; }
+.np-title .mq { display: inline-block; animation: szMarquee var(--mq-dur, 8s) ease-in-out infinite alternate; }
+@keyframes szMarquee {
+  0%, 18%   { transform: translateX(0); }
+  82%, 100% { transform: translateX(var(--mq-dist, 0px)); }
 }
 .np-artist {
   font-size: var(--fs-title-s);
@@ -5852,7 +5908,14 @@ body:has(#cplAdd.open) .toast { z-index: var(--z-layer-6); }   /* « Ajouté à 
   .lyric-line { color: rgba(255,255,255,.55); white-space: normal; transition: color .2s, transform .2s; }
   .lyric-line[data-time] { cursor: pointer; }
   @media (hover: hover) { .lyric-line[data-time]:hover { color: rgba(255,255,255,.9); } }
-  .lyric-line.active { color: #fff; transform: scale(1.02); transform-origin: left center; text-shadow: 0 0 14px rgba(255,255,255,.25); }
+  /* Ligne en cours : plein contraste, sans halo (Spotify n'en met pas). */
+  .lyric-line.active { color: var(--text-primary); transform: scale(1.02); transform-origin: left center; }
+  /* Paroles en plein écran, comme Spotify : la carte du lecteur grandit jusqu'à couvrir
+     l'écran (lyricsGrow), au lieu d'une feuille qui monte. Pas de voile ni de glissé CSS :
+     l'animation est entièrement faite en JS. */
+  #lyricsOverlay { align-items: stretch; background: none; transition: none; }
+  #lyricsOverlay .lyrics-sheet { height: 100%; max-height: none; border-radius: 0; padding-top: calc(12px + var(--safe-top)); transform: none; transition: none; }
+  #lyricsOverlay .np-sheet-handle { display: none; }
   .lyrics-status { color: rgba(255,255,255,.75); font-size: var(--fs-body); font-weight: var(--fw-medium); }
   .add-to-playlist.active { z-index: var(--z-layer-3); left: 18px; right: 18px; bottom: calc(18px + var(--safe-bottom)); max-width: none; }
 
@@ -6154,7 +6217,7 @@ button, input, textarea, select { font: inherit; color: inherit; letter-spacing:
       <button class="np-bottom-btn" onclick="openQueueManager()" title="File d’attente" aria-label="File d’attente"><i class="ti ti-list"></i></button>
     </div>
 
-    <button class="np-lyrics-card" onclick="openLyricsPanel()" aria-label="Afficher les paroles">Paroles <i class="ti ti-arrows-maximize"></i></button>
+    <button class="np-lyrics-card" onclick="openLyricsPanel()" aria-label="Afficher les paroles"><span class="np-lyrics-head">Paroles <i class="ti ti-arrows-maximize"></i></span><span class="np-lyrics-preview" id="npLyricsPreview" aria-hidden="true"></span></button>
   </div>
 </div>
 
@@ -6196,6 +6259,35 @@ const PROXY_URL = window.APP_CONFIG?.proxyUrl || 'http://172.17.2.188:3001/api';
 const PROXY_TIMEOUT_MS = 45000;
 function proxySignal() {
   return typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(PROXY_TIMEOUT_MS) : undefined;
+}
+
+// Le serveur Render gratuit s'endort : la première requête peut attendre 30 à 50 s.
+// Passé 5 s, on dit pourquoi au lieu de laisser « Chargement… » tourner sans un mot.
+function armWakeHint(placeholder, where = 'beforeend') {
+  if (!placeholder) return;
+  setTimeout(() => {
+    if (!placeholder.isConnected || placeholder.querySelector('.wake-hint')) return;
+    placeholder.insertAdjacentHTML(where,
+      '<p class="wake-hint" role="status">Le serveur se réveille, ça peut prendre jusqu’à une minute.</p>');
+  }, 5000);
+}
+function showLoadingIn(view) {
+  view.innerHTML = `<div class="artist-loading"><i class="ti ti-loader-2"></i> Chargement…</div>`;
+  armWakeHint(view.firstElementChild);
+}
+
+// Erreur de chargement : un message compréhensible et un moyen d'en sortir,
+// jamais le texte brut du navigateur (souvent en anglais) ni un code HTTP.
+function loadErrorText(e) {
+  if (navigator.onLine === false) return 'Pas de connexion internet.';
+  if (e?.name === 'TimeoutError' || e?.name === 'AbortError') return 'Le serveur met trop de temps à répondre.';
+  return 'Le serveur ne répond pas pour l’instant.';
+}
+function loadErrorHTML(title, icon, e, retryJs) {
+  return `<div class="empty-state load-error" role="alert">
+    <i class="ti ${icon}"></i><h3>${esc(title)}</h3>
+    <p>${esc(loadErrorText(e))}</p>
+    <button class="search-retry-btn" onclick="${retryJs}">Réessayer</button></div>`;
 }
 
 // Fetch avec retry - timeout long pour cold-start Render
@@ -6399,6 +6491,7 @@ if (!window.Capacitor || !window.Capacitor.isNativePlatform()) {
       onStateChange(e) {
         if (e.data === YT.PlayerState.PLAYING) {
           _skipStreak = 0;
+          mSound();
           S.isPlaying = true;
           updatePlayButton();
           startProgress();
@@ -6430,11 +6523,17 @@ function savePlayerState() {
     track: S.currentTrack,
     queue: S.queue,
     index: S.currentIndex,
-    position: S.player?.getCurrentTime?.() || 0,
+    // Pas S.player.getCurrentTime() : sur téléphone, le lecteur YouTube web
+    // n'existe pas et la position enregistrée était toujours 0.
+    position: getPlayerTime() || 0,
+    duration: getPlayerDuration() || 0,
     playing: S.isPlaying,
     ts: Date.now()
   })); } catch (e) { console.warn('[Player] état non sauvegardé :', e?.name || e); }
 }
+// L'app peut être tuée en arrière-plan sans repasser par visibilitychange
+// (enchaînements automatiques écran verrouillé) : on sauve aussi pendant la lecture.
+setInterval(() => { if (S.isPlaying) savePlayerState(); }, 15000);
 
 // La barre de lecture ne s'affiche qu'une fois une piste chargée : sans musique
 // elle mangerait de l'espace et alourdirait visuellement le reste de l'app.
@@ -6442,33 +6541,70 @@ function syncPlayerVisibility() {
   document.body.classList.toggle('player-hidden', !S.currentTrack);
 }
 
-// Restaure le player depuis la page précédente
-function restorePlayerState() {
+// Reprise de la dernière écoute, comme Spotify : l'app se rouvre sur le dernier
+// titre, sa file d'attente et sa position, EN PAUSE. Sur le web, si on recharge la
+// page moins de 10 min après, pendant une lecture, la musique repart d'elle-même.
+// Sur téléphone, le titre n'est relancé qu'à l'appui sur lecture (voir togglePlay).
+async function restorePlayerState() {
+  if (S.currentTrack) return;   // un titre a déjà été lancé entre-temps
   const raw = localStorage.getItem('sevenz_player_state');
   if (!raw) return;
   try {
     const st = JSON.parse(raw);
-    if (Date.now() - st.ts > 600000) return; // expire après 10 min
-    if (!st.track) return;
+    if (!st.track || !st.track.id) return;
+    const recent = Date.now() - st.ts < 600000;
     S.currentTrack = st.track;
     syncPlayerVisibility();
-    S.queue = st.queue || [];
-    S.currentIndex = st.index || 0;
+    S.queue = Array.isArray(st.queue) ? st.queue : [];
+    let idx = S.queue.findIndex(t => t && t.id === st.track.id);
+    if (idx < 0) { S.queue.unshift(st.track); idx = 0; }
+    S.currentIndex = (S.queue[st.index]?.id === st.track.id) ? st.index : idx;
     document.getElementById('playerTitle').textContent = decodeEntities(st.track.title);
     setArtistField('playerArtist', st.track.channel, '-', st.track.title);
     document.getElementById('playerCover').innerHTML = thumbOf(st.track)
       ? `<img src="${esc(thumbOf(st.track))}" alt="">` : '';
     updateNowPlayingPanel();
     updateLikeButton();
-    if (S.player?.loadVideoById) {
-      const startSec = Math.floor(st.position || 0);
-      S.player.loadVideoById({ videoId: st.track.id, startSeconds: startSec });
-      // Si la musique était en pause avant la navigation, on met en pause
-      if (!st.playing) {
-        setTimeout(() => S.player.pauseVideo(), 300);
+    const startSec = Math.floor(st.position || 0);
+    if (isNativeAudio()) {
+      // Le service natif peut avoir survécu à la WebView (Android) : il a alors
+      // encore le titre en main, et lecture/pause marchent sans rien relancer.
+      let alive = null;
+      try { alive = await window.Capacitor.Plugins.AudioPlayerPlugin.getPosition(); } catch (e) {}
+      if (S.currentTrack !== st.track) return;   // l'utilisatrice a lancé autre chose
+      if (alive && alive.duration > 0) {
+        S._nativePos = alive.position || 0;
+        S._nativeDur = alive.duration;
+        S.isPlaying = !!alive.isPlaying;
+        if (S.isPlaying) startProgress();
+      } else {
+        S._resumePending = { position: startSec };
+        S._nativePos = startSec;
+        S._nativeDur = st.duration || 0;
+        S.isPlaying = false;
       }
+      updatePlayButton();
+      paintRestoredProgress(S._nativePos, S._nativeDur);
+    } else if (S.player?.loadVideoById) {
+      if (recent && st.playing) S.player.loadVideoById({ videoId: st.track.id, startSeconds: startSec });
+      else S.player.cueVideoById({ videoId: st.track.id, startSeconds: startSec });
+      paintRestoredProgress(startSec, st.duration || 0);
     }
   } catch(e) {}
+}
+// Barre du mini-lecteur à la position restaurée. Pas updateProgress() : elle
+// compterait du temps d'écoute alors que rien ne joue.
+function paintRestoredProgress(t, dur) {
+  if (!dur) return;
+  const pct = Math.min(100, (t / dur) * 100);
+  const fill = document.getElementById('progressFill');
+  const thumb = document.getElementById('progressThumb');
+  const cur = document.getElementById('curTime');
+  const tot = document.getElementById('totalTime');
+  if (fill) fill.style.width = pct + '%';
+  if (thumb) thumb.style.left = pct + '%';
+  if (cur) cur.textContent = formatTime(t);
+  if (tot) tot.textContent = formatTime(dur);
 }
 
 const tag = document.createElement('script');
@@ -6490,6 +6626,8 @@ function getPlayerDuration() {
 function seekPlayer(seconds) {
   if (isNativeAudio()) {
     S._nativePos = seconds;
+    // Reprise en attente : rien n'est chargé, on retient la position pour l'appui sur lecture.
+    if (S._resumePending) { S._resumePending.position = seconds; paintRestoredProgress(seconds, S._nativeDur); return; }
     // Le natif met un instant à se positionner : on repousse la prochaine
     // synchro, sinon elle renverrait l'ancienne position et la barre reculerait.
     _nativePosAt = Date.now();
@@ -6663,7 +6801,7 @@ async function searchMetadata(query) {
 // Critère principal : proximité de durée (la durée Deezer est celle du master
 // officiel) — c'est ce qui écarte les edits, sped up, mixes et reuploads.
 // Critère secondaire : score "officiel" de la chaîne (VEVO, - Topic).
-async function resolveVideoId(meta) {
+async function resolveVideoId(meta, opts = {}) {
   const cacheKey = meta.sourceId || `${meta.artist}|${meta.title}`;
   if (_resolveCache[cacheKey]) return _resolveCache[cacheKey];
   if (_resolveInflight[cacheKey]) return _resolveInflight[cacheKey];
@@ -6672,7 +6810,7 @@ async function resolveVideoId(meta) {
     // Sur téléphone, le résolveur natif (catalogue YouTube Music, sans serveur
     // ni quota) trouve la vidéo ET met son adresse audio en cache : le
     // playVideo qui suit démarre sans attendre. Le serveur reste le repli.
-    const vid = await resolveVideoIdNative(meta) || await resolveVideoIdViaProxy(meta);
+    const vid = await resolveVideoIdNative(meta, opts) || await resolveVideoIdViaProxy(meta);
     if (vid) rememberResolved(cacheKey, vid);
     return vid;
   })();
@@ -6680,11 +6818,13 @@ async function resolveVideoId(meta) {
   try { return await p; } finally { delete _resolveInflight[cacheKey]; }
 }
 
-async function resolveVideoIdNative(meta) {
+// fetchAudio:false = trouver la vidéo sans extraire son adresse audio (titres
+// lointains de la file : les extraire tous d'un coup saturait le téléphone).
+async function resolveVideoIdNative(meta, { fetchAudio = true } = {}) {
   const plugin = isNativeAudio() && window.Capacitor.Plugins.AudioPlayerPlugin;
   if (!plugin?.resolveTrack || !meta.artist || !meta.title) return null;
   try {
-    const opts = { artist: meta.artist, title: meta.title, fetchAudio: true };
+    const opts = { artist: meta.artist, title: meta.title, fetchAudio };
     if (meta.durationSec) opts.durationSec = Math.round(meta.durationSec);
     const r = await plugin.resolveTrack(opts);
     return r?.videoId || null;
@@ -6747,12 +6887,12 @@ async function resolveVideoIdViaProxy(meta) {
 }
 
 // Complète S.queue[index].id (videoId) pour une piste issue de Deezer.
-async function ensureVideoId(index) {
+async function ensureVideoId(index, opts) {
   const track = S.queue[index];
   if (!track) return null;
   if (track.id) return track.id;
   if (!track.meta) return null;
-  const vid = await resolveVideoId(track.meta);
+  const vid = await resolveVideoId(track.meta, opts);
   if (vid) track.id = vid;
   return vid;
 }
@@ -6768,6 +6908,7 @@ let _playRequestId = 0;
 async function resolveAndPlay(index) {
   const track = S.queue[index];
   if (!track) return;
+  mPlayAsk(track);
   if (track.id) { playTrack(index); return; }
 
   const reqId = ++_playRequestId; // abandonne si un autre clic lance une lecture
@@ -6786,6 +6927,7 @@ async function resolveAndPlay(index) {
   const originalTrack = track;
   try {
     const vid = await ensureVideoId(index);
+    if (_m.play?.track === originalTrack) _m.play.resolveMs = Date.now() - _m.play.at;
     if (reqId !== _playRequestId) {
       showLoadingState(false);
       console.warn('[Resolve] lecture annulée, un autre choix est passé entre-temps');
@@ -6834,9 +6976,11 @@ function searchResultsHead(query) {
 function setSearchFilter(f) {
   const el = document.getElementById('searchResults');
   el.dataset.filter = el.dataset.filter === f ? '' : f;
-  el.querySelectorAll('.sr-chips .search-chip').forEach(c => c.classList.toggle('active', c.dataset.f === el.dataset.filter));
-  // Filtre actif : comme Spotify, seules la croix et la puce choisie restent.
-  el.querySelector('.sr-chips')?.classList.toggle('filtered', !!el.dataset.filter);
+  flipChips(el.querySelector('.sr-chips'), () => {
+    el.querySelectorAll('.sr-chips .search-chip').forEach(c => c.classList.toggle('active', c.dataset.f === el.dataset.filter));
+    // Filtre actif : comme Spotify, seules la croix et la puce choisie restent.
+    el.querySelector('.sr-chips')?.classList.toggle('filtered', !!el.dataset.filter);
+  });
   document.getElementById('mainContent')?.scrollTo({ top: 0 });
 }
 // Croix du champ : vide la requête et rouvre le champ, clavier sorti. Rien n'est
@@ -6873,12 +7017,16 @@ async function doSearch(query) {
   resultsEl.dataset.filter = '';
   // Skeleton loading pour éviter le saut de contenu
   resultsEl.innerHTML = searchResultsHead(query) + renderSearchSkeleton();
+  armWakeHint(resultsEl.querySelector('.skeleton-search-list'), 'afterbegin');
 
   try {
     // Métadonnées officielles Deezer (artiste/titre/album/pochette/durée)
+    const _mRe = !!_metaCache[query.toLowerCase().trim()]; // ré-affichage (retour, filtre)
     const results = await searchMetadata(query);
 
     if (token !== _searchToken) return;
+    _m.search = { at: Date.now() };
+    mTrack('search', { n: results.length, len: query.length, re: _mRe ? 1 : 0, q: results.length ? undefined : query.slice(0, 60) });
 
     if (!results.length) {
       // Pas de repli sur l'ancien flux YouTube : on préfère zéro résultat à des
@@ -6909,6 +7057,7 @@ async function doSearch(query) {
       </div>
     `;
     bindMetadataResultClicks();
+    syncPlayingMarkers();
     prewarmTracks(S.queue);
 
     // Dictée « mets-moi X » : lance directement la piste si le match est net.
@@ -6942,6 +7091,7 @@ async function doSearch(query) {
 
   } catch (e) {
     if (token !== _searchToken) return;
+    mTrack('search_fail', { reason: String(e?.name || e?.message || '').slice(0, 60) });
     const isNet = e.name === 'TimeoutError' || e.name === 'AbortError' || /fetch/i.test(e.message || '');
     const msg = isNet
       ? 'Connexion trop lente ou indisponible.'
@@ -7193,6 +7343,8 @@ function bindMetadataResultClicks() {
       if (e.target.closest('.action-btn, .track-more, .sr-like')) return;
       const qi = parseInt(this.dataset.index), m = S.queue[qi]?.meta;
       if (m) saveRecentEntry(recentFromMeta({ ...m, type: 'track' }));
+      _m.tap = { at: Date.now(), rank: qi };
+      mTrack('result_tap', { rank: qi, sinceSearch: _m.search ? Date.now() - _m.search.at : null });
       resolveAndPlay(qi);
     });
   });
@@ -7276,7 +7428,7 @@ function toggleFavoriteFromSearch(trackId, title, channel, thumb, btn) {
       btn.title = 'Retirer des favoris';
     }
   }
-  localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites));
+  saveFavorites();
   updateLikedCount();
   if (S.currentTrack?.id === trackId) updateLikeButton();
 }
@@ -7302,8 +7454,9 @@ document.querySelectorAll('.cat-card').forEach(card => {
 // Topbar chip "Likés" — géré via onclick="navigateTo('liked')" dans le HTML
 
 // Playback
-function playTrack(index) {
+function playTrack(index, opts) {
   const reqId = ++_playRequestId;
+  S._resumePending = null;   // tout lancement remplace la reprise en attente
   if (navigator.vibrate) navigator.vibrate(10);
   const track = S.queue[index];
   if (!track) { haltPlayback('Plus aucun titre à lire'); return; }
@@ -7319,10 +7472,12 @@ function playTrack(index) {
     haltPlayback('Piste non jouable (identifiant manquant)');
     return;
   }
+  mPlayAsk(track);
   S.currentTrack = track;
   S.currentIndex = index;
   notePlayed(track);
   syncPlayerVisibility();
+  syncPlayingMarkers();
 
   document.getElementById('playerTitle').textContent = decodeEntities(track.title);
   setArtistField('playerArtist', track.channel, '-', track.title);
@@ -7361,14 +7516,15 @@ function playTrack(index) {
     showLoadingState(true);
     window.Capacitor.Plugins.AudioPlayerPlugin.playVideo({
       videoId: track.id,
-      title: track.title,
-      artist: track.channel,
-      thumb: track.thumb || ''
+      ...nativeMetaOf(track)
     }).then(() => {
       if (reqId !== _playRequestId) return;
       showLoadingState(false);
       S.isPlaying = true;
       updatePlayButton();
+      // Reprise de la dernière écoute : le plugin ne sait pas démarrer à une
+      // position donnée, on s'y place dès que le son est parti.
+      if (opts?.startAt > 3) seekPlayer(opts.startAt);
       // Tant que le JS tourne, on réapprovisionne le natif : c'est ce qui lui
       // permettra d'enchaîner seul si l'écran se verrouille ensuite.
       pushUpcomingToNative();
@@ -7378,11 +7534,13 @@ function playTrack(index) {
       preloadNext();
       preloadUpcoming(3);
       showToast(`${track.title.substring(0, 30)}${track.title.length > 30 ? '...' : ''}`);
-    }).catch(err => {
+    }).catch(async err => {
       if (reqId !== _playRequestId) return;
       // Le natif a abandonné cette extraction au profit d'une plus récente.
       if (err?.message === 'Superseded') return;
       console.error("PLUGIN ERROR: " + err);
+      // Le téléphone a échoué (3 tentatives) : le serveur a encore une chance.
+      if (await playViaServer(track, reqId, opts)) return;
       showLoadingState(false);
       // Avant : toast puis silence définitif. C'était la seule impasse où la
       // musique mourait vraiment. On marque la piste et on passe à la suivante.
@@ -7407,8 +7565,39 @@ function playTrack(index) {
   // le .then de playVideo), pour ne pas concurrencer son extraction.
 }
 
+// Repli serveur (Android seulement : l'iPhone le fait déjà lui-même dans AudioEngine).
+// Le serveur extrait le son (yt-dlp) et le relaie : le lien googlevideo qu'il obtient
+// est lié à son adresse IP, le téléphone ne peut donc pas le lire en direct.
+// Renvoie true si la situation est réglée (lecture lancée, ou demande dépassée).
+async function playViaServer(track, reqId, opts) {
+  if (window.Capacitor?.getPlatform?.() !== 'android' || !navigator.onLine || !track?.id) return false;
+  try {
+    const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined;
+    const r = await fetch(`${PROXY_URL}/stream/${encodeURIComponent(track.id)}?format=m4a`, { signal });
+    if (reqId !== _playRequestId) return true;
+    if (!r.ok) return false;
+    const d = await r.json();
+    if (!d.proxyUrl) return false;
+    const url = /^https?:/.test(d.proxyUrl) ? d.proxyUrl : PROXY_URL.replace(/\/api\/?$/, '') + d.proxyUrl;
+    await window.Capacitor.Plugins.AudioPlayerPlugin.play({ url, videoId: track.id, ...nativeMetaOf(track) });
+    if (reqId !== _playRequestId) return true;
+    console.log('[Repli serveur] lecture via le serveur :', track.id);
+    if (_m.play?.track === track) _m.play.via = 'serveur';
+    showLoadingState(false);
+    S.isPlaying = true;
+    updatePlayButton();
+    if (opts?.startAt > 3) seekPlayer(opts.startAt);
+    pushUpcomingToNative();
+    return true;
+  } catch (e) {
+    console.warn('[Repli serveur] échec :', e?.name || e);
+    return reqId !== _playRequestId;
+  }
+}
+
 // Afficher/masquer l'état de chargement
 function showLoadingState(show) {
+  markLoadingRow(show);
   const playBtn = document.getElementById('playBtn');
   if (!playBtn) return;
   if (show) {
@@ -7418,6 +7607,30 @@ function showLoadingState(show) {
   } else {
     playBtn.disabled = false;
     updatePlayButton();
+  }
+}
+
+// Ligne en cours de chargement : le titre touché affiche un trait animé à sa base
+// jusqu'au début du son. Avant, seul le bouton du mini-lecteur tournait, et sur
+// iPhone (5-6 s d'extraction) on ne savait pas si l'appui avait été pris en compte.
+// Un seul mécanisme pour toutes les listes : on retient l'élément touché, et si un
+// chargement démarre dans la foulée, on remonte jusqu'à l'élément qui lance la lecture.
+let _lastTap = { el: null, at: 0 };
+document.addEventListener('click', e => { _lastTap = { el: e.target, at: Date.now() }; }, true);
+function markLoadingRow(show) {
+  document.querySelectorAll('.is-loading-row').forEach(el => {
+    el.classList.remove('is-loading-row');
+    if (el.dataset.loadingPos) { el.style.position = ''; delete el.dataset.loadingPos; }
+  });
+  if (!show || !_lastTap.el || Date.now() - _lastTap.at > 1500) return;
+  let el = _lastTap.el;
+  for (let i = 0; el && el !== document.body && i < 8; i++, el = el.parentElement) {
+    if (el.matches?.('button')) return;   // bouton lecture, menu… : pas une ligne
+    if (/\b(play|resolveAndPlay)\w*\(/.test(el.getAttribute?.('onclick') || '')) {
+      if (getComputedStyle(el).position === 'static') { el.style.position = 'relative'; el.dataset.loadingPos = '1'; }
+      el.classList.add('is-loading-row');
+      return;
+    }
   }
 }
 
@@ -7451,11 +7664,34 @@ async function preloadUpcoming(count) {
   }
 }
 
+// Marque le titre en cours dans toutes les listes visibles. Avant, chaque liste ne
+// savait qu'au moment de son rendu quel titre jouait (et la recherche, jamais) :
+// changer de titre laissait l'ancien surligné. Les lignes de playlist et de likés
+// portent l'id du titre ; l'album et la recherche (titres Deezer pas encore résolus,
+// donc sans id) se reconnaissent par titre + artiste.
+function syncPlayingMarkers() {
+  const t = S.currentTrack;
+  const id = t?.id || null;
+  const norm = s => String(s || '').trim().toLowerCase();
+  const title = norm(decodeEntities(t?.title || ''));
+  const artist = norm(String(t?.channel || '').split(/[,&]/)[0]);
+  document.querySelectorAll('.pl-track-row, .track').forEach(row => {
+    const tid = row.querySelector('[data-thumb-id]')?.dataset.thumbId;
+    if (tid) row.classList.toggle('playing', !!id && tid === id);
+  });
+  document.querySelectorAll('.album-track, .result-item').forEach(row => {
+    const name = norm(row.querySelector('.album-track-title, .result-title')?.textContent);
+    const by = norm(row.querySelector('.album-track-sub, .result-artist')?.textContent);
+    row.classList.toggle('playing', !!title && name === title && (!artist || by.includes(artist)));
+  });
+}
+
 function updatePlayButton() {
   // Les deux boutons lecture/pause doivent suivre le même état : celui de la
   // barre mini et celui de l'overlay Now Playing. Passer par cette fonction
   // partout évite qu'un des deux reste figé sur la mauvaise icône.
   const state = S.isPlaying ? 'pause' : 'play';
+  document.body.classList.toggle('audio-playing', !!S.isPlaying);   // anime / fige les barres des listes
   ['playBtn', 'np-play-btn'].forEach(id => {
     const btn = document.getElementById(id);
     if (!btn || btn.dataset.playState === state) return; // pas de réécriture inutile
@@ -7497,6 +7733,16 @@ function haptic(kind) {
 async function togglePlay() {
   if (!S.currentTrack) return;
 
+  // Dernière écoute restaurée au lancement (téléphone) : rien n'est chargé dans
+  // le lecteur natif, resume() n'aurait aucun effet. On relance le titre là où
+  // il s'était arrêté.
+  if (S._resumePending) {
+    const { position } = S._resumePending;
+    tapFeedback();
+    playTrack(S.currentIndex, { startAt: position });
+    return;
+  }
+
   const wasPlaying = S.isPlaying;
   tapFeedback();
 
@@ -7536,7 +7782,10 @@ function forward10() {
 
 // Bouton Suivant, casque, notification : l'utilisateur veut changer de titre,
 // même en « répéter ce titre ». playNext() seul sert à la fin naturelle du titre.
-function skipNext() { playNext(true); }
+function skipNext() {
+  if (S.currentTrack && S.isPlaying) mTrack('skip', { at: Math.round(Number(getPlayerTime()) || 0) });
+  playNext(true);
+}
 
 function playNext(userInitiated = false) {
   if (userInitiated) tapFeedback();
@@ -7840,6 +8089,7 @@ function handlePlaybackFailure(index, reason) {
   _advancingAfterFailure = true;
   try {
     const track = S.queue[index];
+    mFail(track, reason);
     markTrackDead(track, reason);
     S._autoNextIndex = null;
     S._crossfadePendingIndex = null;
@@ -7881,6 +8131,82 @@ function handlePlaybackFailure(index, reason) {
   }
 }
 
+// ── MESURE ANONYME : trouve-t-on vite ? est-ce que ça se lit ? ───────────
+// Quelques événements, sans compte ni e-mail : un identifiant tiré au hasard à
+// l'installation. Envoyés par paquets dans Firestore (collection « events »,
+// écriture seule : l'app ne peut pas les relire). Les chiffres se lisent sur le
+// Mac : node scripts/mesures.js. Couper sur un appareil : localStorage
+// sevenz_mesure_off = '1'.
+var _m = {
+  off: localStorage.getItem('sevenz_mesure_off') === '1',
+  install: null, session: Math.random().toString(36).slice(2, 10),
+  t0: Date.now(), buf: [], timer: null, firstSound: false,
+  search: null,   // { at } dernière recherche affichée
+  tap: null,      // { at, rank } dernier résultat de recherche touché
+  play: null,     // lecture demandée, pas encore entendue
+};
+function mInstallId() {
+  if (_m.install) return _m.install;
+  let id = localStorage.getItem('sevenz_anon_id');
+  if (!id) {
+    id = (window.crypto?.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36));
+    try { localStorage.setItem('sevenz_anon_id', id); } catch (e) {}
+  }
+  return (_m.install = id);
+}
+function mTrack(name, props) {
+  if (!_m || _m.off) return; // appel avant l'initialisation du module : ignoré
+  _m.buf.push({ e: name, t: Date.now() - _m.t0, ...props });
+  if (_m.buf.length > 200) _m.buf.splice(0, _m.buf.length - 200); // Firebase absent : on borne
+  if (_m.buf.length >= 40) mFlush();
+  else if (!_m.timer) _m.timer = setTimeout(mFlush, 30000);
+}
+function mFlush() {
+  clearTimeout(_m.timer); _m.timer = null;
+  if (_m.off || !_m.buf.length || typeof _db === 'undefined' || !_db) return;
+  const events = _m.buf.splice(0, 50);
+  _db.collection('events').add({
+    v: 1, install: mInstallId(), session: _m.session,
+    platform: window.Capacitor?.getPlatform?.() || 'web',
+    app: localStorage.getItem('sevenz_live_version') || 'embarque',
+    at: firebase.firestore.FieldValue.serverTimestamp(),
+    events,
+  }).catch(e => console.warn('[Mesure] envoi impossible :', e?.code || e));
+  if (_m.buf.length) _m.timer = setTimeout(mFlush, 5000);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) mFlush(); });
+mTrack('open', {});
+
+// Une lecture demandée : chronométrée jusqu'au premier son réellement entendu.
+function mPlayAsk(track) {
+  if (!_m || !track || _m.play?.track === track) return; // résolution puis playTrack : même demande
+  const tapped = typeof _lastTap !== 'undefined' && Date.now() - _lastTap.at < 1500;
+  if (_m.play && _m.play.how === 'tap' && tapped) mTrack('play_abandon', { ms: Date.now() - _m.play.at });
+  const fromSearch = _m.tap && Date.now() - _m.tap.at < 1500 ? _m.tap : null;
+  _m.play = { track, at: Date.now(), how: tapped ? 'tap' : 'auto', via: 'direct',
+    rank: fromSearch?.rank, sinceSearch: fromSearch && _m.search ? fromSearch.at - _m.search.at : undefined };
+  _m.tap = null;
+}
+function mSound() {
+  const p = _m?.play; if (!p) return;
+  _m.play = null;
+  const ev = { ms: Date.now() - p.at, how: p.how, via: p.via };
+  if (p.resolveMs != null) ev.resolveMs = p.resolveMs;
+  if (p.rank != null) { ev.rank = p.rank; ev.sinceSearch = p.sinceSearch; }
+  if (!_m.firstSound) { _m.firstSound = true; ev.sinceOpen = Date.now() - _m.t0; }
+  mTrack('play_ok', ev);
+}
+function mFail(track, reason) {
+  const p = _m.play; _m.play = null;
+  mTrack('play_fail', {
+    reason: String(reason || '').slice(0, 80),
+    title: String(track?.title || '').slice(0, 80),
+    artist: String(track?.channel || track?.meta?.artist || '').slice(0, 60),
+    id: track?.id || null,
+    ms: p ? Date.now() - p.at : null,
+  });
+}
+
 // ══════════════════════════════════════════════════════════════
 // FILE D'AVANCE NATIVE
 // ══════════════════════════════════════════════════════════════
@@ -7891,7 +8217,10 @@ function handlePlaybackFailure(index, reason) {
 //
 // On ne pousse QUE des pistes déjà résolues (videoId connu) : le natif sait
 // extraire un flux depuis un videoId, pas faire une recherche YouTube.
-const NATIVE_UPCOMING_COUNT = 5;
+// iPhone : la WebView reste endormie tout le temps de l'écran verrouillé, le natif
+// ne peut compter que sur ce qu'on lui a donné. À 5, la musique s'arrêtait au bout
+// d'environ 20 minutes. Android garde 5 (réglage validé sur Samsung le 06/12/2026).
+const NATIVE_UPCOMING_COUNT = window.Capacitor?.getPlatform?.() === 'ios' ? 15 : 5;
 
 // Une piste de radio arrive SANS videoId : il est résolu par un appel réseau
 // au moment de la lecture. Écran verrouillé, cet appel ne partirait pas — et
@@ -7909,7 +8238,9 @@ async function preresolveUpcoming(indices) {
     const t = S.queue[i];
     if (!t || t.id || t.dead || !t.meta) continue;
     try {
-      await ensureVideoId(i);       // écrit track.id si la résolution aboutit
+      // Pas d'extraction audio ici : le natif prépare lui-même le titre suivant.
+      // (iPhone seulement ; Android garde son comportement validé.)
+      await ensureVideoId(i, { fetchAudio: faits === 0 || window.Capacitor?.getPlatform?.() !== 'ios' });   // écrit track.id si la résolution aboutit
       faits++;
     } catch (e) {
       console.warn('[Native] pré-résolution échouée pour', t.title, e?.message || e);
@@ -8015,9 +8346,7 @@ function sendUpcoming(plugin, tracks) {
   plugin.setUpcoming({
     tracks: tracks.map(t => ({
       videoId: t.id,
-      title: t.title || '',
-      artist: t.channel || '',
-      thumb: t.thumb || ''
+      ...nativeMetaOf(t)
     }))
   }).catch(e => console.warn('[Native] file d\'avance refusée :', e?.message || e));
 }
@@ -8127,9 +8456,7 @@ async function preloadNextForCrossfade(depth = 0) {
   try {
     await window.Capacitor.Plugins.AudioPlayerPlugin.loadNextTrack({
       videoId: nextTrack.id,
-      title: nextTrack.title,
-      artist: nextTrack.channel,
-      thumb: nextTrack.thumb || ''
+      ...nativeMetaOf(nextTrack)
     });
     console.log('[Crossfade] Next track loaded:', nextTrack.title);
     if (_XFADE_DEBUG) showToast('Suivante extraite: ' + (nextTrack.title || '').slice(0, 24), 'success');
@@ -8277,9 +8604,7 @@ async function loadRecommendedTracksForCrossfade(videoId) {
     const nextTrack = tracks[0];
     await window.Capacitor.Plugins.AudioPlayerPlugin.loadNextTrack({
       videoId: nextTrack.id,
-      title: nextTrack.title,
-      artist: nextTrack.channel,
-      thumb: nextTrack.thumb || ''
+      ...nativeMetaOf(nextTrack)
     });
 
     // L'avance d'index est différée à trackChanged (cohérent avec preloadNextForCrossfade).
@@ -8327,6 +8652,25 @@ function toggleRepeat() {
   }
 }
 
+// Les likes partagent les 5 Mo du stockage local avec les pochettes de playlists et
+// les caches. Avant, une écriture refusée (stockage plein) passait inaperçue : le
+// cœur s'allumait, puis le like disparaissait au redémarrage. On sacrifie d'abord
+// les caches, qui se reconstruisent seuls, puis on réessaie.
+const DISPOSABLE_STORES = ['sevenz_yt_cache_v1', 'sevenz_artist_cache_v1', 'sevenz_durations', 'sevenz_resolve_v1'];
+let _favsFullWarned = false;
+function saveFavorites() {
+  const json = JSON.stringify(S.favorites);
+  try { localStorage.setItem('sevenz_favs', json); return true; } catch (e) {}
+  for (const k of DISPOSABLE_STORES) {
+    try { localStorage.removeItem(k); localStorage.setItem('sevenz_favs', json); console.warn('[Likes] stockage plein, cache vidé :', k); return true; } catch (e) {}
+  }
+  if (!_favsFullWarned) {
+    _favsFullWarned = true;
+    showToast('Mémoire de l’app pleine : tes derniers likes ne sont pas enregistrés sur cet appareil', 'error');
+  }
+  return false;
+}
+
 function toggleLike() {
   tapFeedback('MEDIUM');
   if (!S.currentTrack) return;
@@ -8334,7 +8678,7 @@ function toggleLike() {
   const idx = S.favorites.findIndex(f => radioTrackKey(f) === key);
   if (idx >= 0) S.favorites.splice(idx, 1);
   else S.favorites.push({ ...S.currentTrack, likedAt: Date.now() });
-  localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites));
+  saveFavorites();
   syncToCloud();
   updateLikeButton();
   updateLikedCount();
@@ -8741,8 +9085,18 @@ function esc(s) {
   return decodeEntities(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+// Texte placé dans une chaîne JS '…' À L'INTÉRIEUR d'un attribut on*="…" : le
+// navigateur décode les entités de l'attribut AVANT d'exécuter le JS, donc esc()
+// seul rend « ' » et « < » actifs. On ré-échappe les & pour qu'il reste des entités.
+function escInJsAttr(s) {
+  return esc(String(s ?? '').replace(/\\/g, '')).replace(/&/g, '&amp;');
+}
+
+// URL d'image pour url('…'), aussi bien dans un attribut style="…" que dans
+// el.style.backgroundImage : on encode en %XX tout ce qui pourrait fermer la
+// chaîne CSS, la parenthèse ou l'attribut HTML. L'image pointée reste la même.
 function cssUrl(url) {
-  return String(url || '').replace(/["']/g, '\\$&');
+  return String(url || '').replace(/["'()\\\s<>]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
 }
 
 // ── Navigation par nom d'artiste ───────────────────────────────────
@@ -8908,6 +9262,10 @@ document.getElementById('playerLike').addEventListener('click', toggleLike);
 // ── SPA HISTORY + VIEW MANAGEMENT ────────────────────────────────
 const spaStack = [];
 let spaIdx = -1;
+// Onglets du bas et leurs historiques mis de côté (voir goToTab).
+const TAB_PAGES = ['home', 'search', 'library'];
+let _currentTab = 'home';
+const _tabStacks = {};
 let spaNavigating = false; // évite les boucles lors de back/forward
 
 const ALL_VIEWS = ['playlistsView','playlistDetail','radioView','likedView','artistsView','albumsView','searchResults','searchExplore','artistView','albumView','libraryView','statsView','profileView','profilePlView'];
@@ -8937,7 +9295,15 @@ function applyView(view, params={}) {
   if (params.homeFilter && view !== 'home') mainEl?.setAttribute('data-home-filter', '');
   else mainEl?.removeAttribute('data-home-filter');
   document.querySelectorAll('.mobile-home-filter').forEach(b => b.classList.toggle('active', b.dataset.view === view));
-  document.querySelectorAll('#mobileBottomNav .mbn-item').forEach(item=>item.classList.toggle('active',item.dataset.page===view));
+  // L'onglet reste allumé sur les pages ouvertes depuis lui (artiste, album…), comme
+  // Spotify ; avant, plus aucun onglet n'était actif dès qu'on quittait sa racine.
+  if (TAB_PAGES.includes(view)) _currentTab = view;
+  else if (params.homeFilter) _currentTab = 'home';
+  document.querySelectorAll('#mobileBottomNav .mbn-item[data-page]').forEach(item => {
+    const on = item.dataset.page === _currentTab;
+    item.classList.toggle('active', on);
+    if (on) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current');
+  });
   searchInput.value = '';
   document.querySelectorAll('.topbar-chip').forEach(c=>c.classList.remove('active'));
 
@@ -9130,20 +9496,23 @@ function setHomeFilter(view) {
   if (view === current && view !== 'home') view = 'home';
   else if (view === current) return;
   tapFeedback();
-  if (HOME_FILTER_VIEWS.includes(current) && spaStack[spaIdx]) {
-    spaStack[spaIdx] = { view, params: { homeFilter: true } };   // remplace, n'empile pas
-    applyView(view, { homeFilter: true });
-    restoreScroll(0);
-    animateSwap(document.getElementById('mainContent'));
-  } else {
-    _navKind = 'tab';
-    navigateTo(view, { homeFilter: true });
-  }
+  flipChips(document.querySelector('.mobile-home-filters'), () => {
+    if (HOME_FILTER_VIEWS.includes(current) && spaStack[spaIdx]) {
+      spaStack[spaIdx] = { view, params: { homeFilter: true } };   // remplace, n'empile pas
+      applyView(view, { homeFilter: true });
+      restoreScroll(0);
+      animateSwap(document.getElementById('mainContent'));
+    } else {
+      _navKind = 'tab';
+      navigateTo(view, { homeFilter: true });
+    }
+  });
 }
 
 function navigateTo(view, params={}) {
   if (spaNavigating) return;
   const kind = _navKind; _navKind = 'push';
+  mTrack('screen', { v: String(view).slice(0, 30), kind });
   // Fermer les overlays qui bloqueraient les interactions derrière eux.
   // Boucle BORNÉE : closeTopLayer() renvoie true même quand la fermeture est
   // refusée — c'est le cas de la porte de connexion obligatoire du premier
@@ -9160,6 +9529,31 @@ function navigateTo(view, params={}) {
   applyView(view, params);
   restoreScroll(0);
   animatePageIn(kind, ghost);
+}
+
+// ── UN HISTORIQUE PAR ONGLET (comme Spotify) ─────────────────────────
+// Quitter un onglet met sa pile de côté ; y revenir la remet telle quelle, à la
+// même position de défilement. Avant, un seul historique pour toute l'app :
+// Recherche → Bibliothèque → Recherche ramenait à la racine de Recherche.
+function goToTab(page) {
+  const from = _currentTab;
+  mTrack('tab', { v: String(page).slice(0, 30), from: String(from || '').slice(0, 30) });
+  rememberScroll();
+  if (from !== page) _tabStacks[from] = { stack: spaStack.slice(), idx: spaIdx };
+  const saved = from !== page ? _tabStacks[page] : null;
+  spaStack.length = 0;
+  spaIdx = -1;
+  // Premier passage sur l'onglet, ou onglet retouché depuis une sous-page : sa racine.
+  if (!saved) { _navKind = 'tab'; _currentTab = page; navigateTo(page); return; }
+  for (let i = 0; i < 12 && closeTopLayer(); i++) {}
+  spaStack.push(...saved.stack);
+  spaIdx = saved.idx;
+  _currentTab = page;
+  const { view, params, scroll } = spaStack[spaIdx];
+  spaNavigating = true;
+  try { applyView(view, params); } finally { spaNavigating = false; }
+  restoreScroll(scroll);
+  animatePageIn('tab');
 }
 
 function spaBack() {
@@ -9253,13 +9647,37 @@ function updateRecentSearchesVisibility(){
   // le champ passe en sombre avec « Annuler ». Pendant la frappe, seules des
   // suggestions sont cherchées (cf. exploreInputChanged) — la page de résultats
   // complète attend toujours la validation.
-  document.getElementById('searchExplore')?.classList.toggle('is-focused',interacting);
+  const ex=document.getElementById('searchExplore'), box=ex?.querySelector('.explore-search');
+  const before=box&&ex.classList.contains('is-focused')!==interacting?box.getBoundingClientRect():null;
+  ex?.classList.toggle('is-focused',interacting);
+  if(before) animateSearchFocus(ex,box,before,interacting);
   const hint=document.getElementById('searchFocusHint');
   if(hint){
     // Texte tapé → la liste de suggestions prend le relais, le hint reste vide.
     hint.innerHTML=!interacting||typed?'':hasRecent
       ?''
       :'<strong>Écoute ce que tu aimes</strong><p>Cherche des artistes, des titres, des albums.</p>';
+  }
+}
+// Passage champ normal ⇄ champ actif (technique FLIP) : on mesure le champ avant et
+// après le changement de classe, puis on anime l'écart. La rangée entière (avec son
+// bandeau) glisse en hauteur, le champ glisse de côté pour laisser la place à la flèche
+// « Annuler », qui arrive en fondu. Au retour, l'en-tête et les genres réapparaissent
+// en fondu. Rien ne change dans la logique : la recherche attend toujours la validation.
+function animateSearchFocus(ex,box,before,entering){
+  if(_motionOff?.matches||!box.animate||!ex.offsetParent) return;
+  const after=box.getBoundingClientRect(), row=box.parentElement;
+  const dx=before.left-after.left, dy=before.top-after.top;
+  if(Math.abs(dx)<1&&Math.abs(dy)<1) return;
+  const o={duration:280,easing:EASE_OUT};
+  row.animate([{transform:`translateY(${dy}px)`},{transform:'none'}],o);
+  if(Math.abs(dx)>=1) box.animate([{transform:`translateX(${dx}px)`},{transform:'none'}],o);
+  if(entering){
+    ex.querySelector('.explore-search-cancel')?.animate([{opacity:0,transform:'translateX(-12px)'},{opacity:1,transform:'none'}],{duration:200,delay:80,easing:EASE_OUT,fill:'backwards'});
+  }else{
+    ex.querySelectorAll('.mobile-page-head,.explore-browse-title,.explore-genre-grid').forEach(el=>{
+      if(el.offsetParent) el.animate([{opacity:0},{opacity:1}],{duration:220,delay:80,easing:EASE_OUT,fill:'backwards'});
+    });
   }
 }
 function cancelExploreSearch(){
@@ -9537,6 +9955,20 @@ function voiceMatchScore(spoken, track){
 
 let _voiceActive = false;
 
+// Bouton micro masqué là où il ne peut pas marcher : dans l'app (WebView Android
+// sans API vocale, WKWebView iOS où elle n'est pas fiable) et dans
+// les navigateurs sans reconnaissance vocale. Avant, il s'affichait et ne
+// répondait qu'un « pas disponible ». À réactiver avec un plugin vocal natif.
+(function hideMicWhereUnsupported() {
+  const native = !!window.Capacitor?.isNativePlatform?.();
+  const supported = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  if (!native && supported) return;
+  ['searchMicBtn', 'exploreMicBtn'].forEach(id => {
+    const b = document.getElementById(id);
+    if (b) { b.hidden = true; b.style.display = 'none'; }
+  });
+})();
+
 function startVoiceSearch(btn){
   if (_voiceActive) return;
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -9622,7 +10054,24 @@ let librarySort=(()=>{try{return localStorage.getItem('sevenz_library_sort')||'r
 let libraryLayout=(()=>{try{return localStorage.getItem('sevenz_library_layout')||'list'}catch(e){return 'list'}})();
 const LIBRARY_SORTS={recent:'Récents',added:'Ajoutés récemment',name:'Alphabétique',creator:'Créateur'};
 let _libItems=[], _libPressTimer=null, _libPressFired=false;
-function setLibraryFilter(filter){ if(filter===libraryFilter)filter='all'; tapFeedback(); libraryFilter=filter; renderLibraryView(filter); animateSwap(document.getElementById('libraryBody')); }
+// Puces de filtre : FLIP (First, Last, Invert, Play). On mesure chaque puce avant et après le
+// changement, puis on anime seulement l'écart : la puce choisie glisse à sa nouvelle place,
+// la croix apparaît en s'agrandissant. Sans ça, les puces sautaient d'un coup.
+function flipChips(bar, mutate) {
+  const kids = bar ? [...bar.children] : [];
+  const before = new Map(kids.map(k => [k, k.getBoundingClientRect()]));
+  mutate();
+  if (!bar || _motionOff?.matches || !bar.animate) return;
+  kids.forEach(k => {
+    const r = k.getBoundingClientRect();
+    if (!r.width) return;                                    // puce masquée
+    const b = before.get(k);
+    if (!b || !b.width) { k.animate([{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: EASE_OUT }); return; }
+    const dx = b.left - r.left;
+    if (Math.abs(dx) > 1) k.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: 240, easing: EASE_OUT });
+  });
+}
+function setLibraryFilter(filter){ if(filter===libraryFilter)filter='all'; tapFeedback(); libraryFilter=filter; flipChips(document.getElementById('libraryFilterBar'),()=>renderLibraryView(filter)); animateSwap(document.getElementById('libraryBody')); }
 
 function setLibrarySort(s){ librarySort=s; try{localStorage.setItem('sevenz_library_sort',s)}catch(e){} renderLibraryView(); }
 function openLibrarySortSheet(){ _openSheet({cls:'lib-sheet lib-sort-sheet',label:'Trier par',icon:'ti-arrows-down-up',title:'Trier par',items:Object.entries(LIBRARY_SORTS).map(([k,l])=>({icon:k===librarySort?'ti-check':'',label:l,on:k===librarySort,run:()=>setLibrarySort(k)}))}); }
@@ -10662,6 +11111,7 @@ async function fetchArtistData(name) {
 
   try {
     const r = await fetch(`${PROXY_URL}/artist?q=${encodeURIComponent(name)}`, { signal: proxySignal() });
+    if (!r.ok) out.error = { status: r.status };
     if (r.ok) {
       const d = await r.json();
       out.deezer  = d.artist || null;
@@ -10672,7 +11122,7 @@ async function fetchArtistData(name) {
         (al.type === 'single' ? out.singles : out.albums).push(al);
       });
     }
-  } catch (e) { /* repli ci-dessous */ }
+  } catch (e) { out.error = e; /* repli ci-dessous */ }
 
   // Endpoint optionnel : un ancien serveur peut ne pas encore le proposer.
   if (out.deezer) {
@@ -10790,8 +11240,17 @@ async function _openArtistDirect(params) {
     }
   }
   if (!data || !(data.tracks && data.tracks.length)) {
-    view.innerHTML = `<div class="artist-loading"><i class="ti ti-loader-2"></i> Chargement…</div>`;
+    showLoadingIn(view);
     data = await fetchArtistData(name);
+    // Rien à montrer : avant, la page s'affichait à moitié vide sans un mot.
+    if (!data.tracks?.length && !data.deezer) {
+      view.innerHTML = (!data.error || data.error.status === 404)
+        ? `<div class="empty-state load-error"><i class="ti ti-microphone-2"></i><h3>Artiste introuvable</h3>
+           <p>Aucun titre trouvé pour ${esc(name)}.</p></div>`
+        : loadErrorHTML('Artiste indisponible', 'ti-microphone-2', data.error,
+            `_openArtistDirect({name: decodeURIComponent('${attrEnc(name)}')})`);
+      return;
+    }
     _artistCache[name] = data;
     const _arKs = Object.keys(_artistCache); if (_arKs.length > 200) delete _artistCache[_arKs[0]];
     artistStorePut(name, data);
@@ -10826,7 +11285,7 @@ function albumCardHtml(artistName, al) {
     ? `openAlbum('${attrEnc(al.id)}')`
     : `searchAlbumTracks('${attrEnc(artistName)}', '${attrEnc(al.title)}')`;
   const kind = al.type === 'single' ? 'Single' : al.type === 'ep' ? 'EP' : 'Album';
-  const fallbackLabel = esc((al.title || '').substring(0, 16));
+  const fallbackLabel = escInJsAttr((al.title || '').substring(0, 16));
   return `
     <div class="album-card" onclick="${openAction}" title="${esc(al.title)}">
       <div class="album-cover">
@@ -10934,7 +11393,7 @@ function renderRelatedSection(related) {
   const cards = related.map(a => {
     const initial = (a.name || '?').trim().charAt(0).toUpperCase();
     const img = a.picture
-      ? `<img src="${esc(a.picture)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'artist-related-fallback',textContent:'${esc(initial)}'}))">`
+      ? `<img src="${esc(a.picture)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'artist-related-fallback',textContent:decodeURIComponent('${attrEnc(initial)}')}))">`
       : `<div class="artist-related-fallback">${esc(initial)}</div>`;
     return `<div class="artist-related-card" onclick="openArtistEncoded('${attrEnc(a.name)}')">
       ${img}<div class="artist-related-name">${esc(a.name)}</div></div>`;
@@ -11047,17 +11506,19 @@ async function _openAlbumDirect(params) {
 
   let data = _albumCache[id];
   if (!data) {
-    view.innerHTML = `<div class="artist-loading"><i class="ti ti-loader-2"></i> Chargement…</div>`;
+    showLoadingIn(view);
     try {
       const r = await fetch(`${PROXY_URL}/album/${encodeURIComponent(id)}`, { signal: proxySignal() });
-      if (!r.ok) throw new Error(`Album indisponible (${r.status})`);
+      if (!r.ok) throw Object.assign(new Error('album'), { status: r.status });
       data = await r.json();
       _albumCache[id] = data;
       const _alKs = Object.keys(_albumCache); if (_alKs.length > 200) delete _albumCache[_alKs[0]];
     } catch (e) {
-      view.innerHTML = `<div class="empty-state" style="padding:60px 24px">
-        <i class="ti ti-vinyl"></i><h3>Album indisponible</h3>
-        <p>${esc(e.message || 'Réessaie dans un instant.')}</p></div>`;
+      view.innerHTML = e.status === 404
+        ? `<div class="empty-state load-error"><i class="ti ti-vinyl"></i><h3>Album introuvable</h3>
+           <p>Cet album n’est plus disponible.</p></div>`
+        : loadErrorHTML('Album indisponible', 'ti-vinyl', e,
+            `_openAlbumDirect({id: decodeURIComponent('${attrEnc(id)}')})`);
       return;
     }
   }
@@ -11148,6 +11609,7 @@ function renderAlbumPage(view, data) {
 }
 
 let _playlistDownloadInProgress = false;
+let _dlProgress = null; // { id, done, total } : playlist en cours de téléchargement
 
 function _openPlaylistDirect(id) {
   const pl = S.playlists.find(p => p.id === id);
@@ -11239,8 +11701,11 @@ function _openPlaylistDirect(id) {
   const dlBtn = document.getElementById('detailDownloadBtn');
   if (dlBtn) {
     dlBtn.disabled = _playlistDownloadInProgress;
-    dlBtn.innerHTML = _playlistDownloadInProgress
-      ? '<i class="ti ti-loader-2" style="animation:spin 1s linear infinite"></i> Téléchargement...'
+    dlBtn.dataset.pl = id;
+    dlBtn.removeAttribute('aria-label');
+    if (_dlProgress && _dlProgress.id === id) setDownloadProgress(dlBtn, _dlProgress.done, _dlProgress.total);
+    else dlBtn.innerHTML = _playlistDownloadInProgress
+      ? `${dlRingHTML(0, 0)} Téléchargement…`
       : '<i class="ti ti-download"></i> Télécharger tout';
     dlBtn.onclick = () => downloadPlaylistOffline(id);
   }
@@ -11251,6 +11716,25 @@ function _openPlaylistDirect(id) {
   }
   renderSidebarPlaylists();
   hydrateDurations(pl.tracks, savePlaylists);
+}
+
+// Anneau de progression du téléchargement : un cercle qui se remplit (done / total),
+// à la place d'un spinner sans fin. Le trait vert est le même que celui des barres d'égaliseur.
+function dlRingHTML(done, total) {
+  const r = 8, c = 2 * Math.PI * r, pct = total ? Math.min(1, done / total) : 0;
+  return `<svg class="dl-ring" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+    <circle cx="10" cy="10" r="${r}" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="2.5"/>
+    <circle cx="10" cy="10" r="${r}" fill="none" stroke="var(--accent-primary)" stroke-width="2.5" stroke-linecap="butt"
+      stroke-dasharray="${(c * pct).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 10 10)"/>
+  </svg>`;
+}
+function setDownloadProgress(btn, done, total) {
+  if (!btn) return;
+  // Le bouton est le même élément d'une playlist à l'autre : n'afficher la
+  // progression que sur la page de la playlist qui se télécharge.
+  if (_dlProgress && btn.dataset.pl && btn.dataset.pl !== _dlProgress.id) return;
+  btn.innerHTML = `${dlRingHTML(done, total)} ${done}/${total}`;
+  btn.setAttribute('aria-label', `Téléchargement : ${done} sur ${total}`);
 }
 
 async function downloadPlaylistOffline(playlistId) {
@@ -11266,20 +11750,25 @@ async function downloadPlaylistOffline(playlistId) {
 
   _playlistDownloadInProgress = true;
   const dlBtn = document.getElementById('detailDownloadBtn');
-  if (dlBtn) {
-    dlBtn.disabled = true;
-    dlBtn.innerHTML = '<i class="ti ti-loader-2" style="animation:spin 1s linear infinite"></i> Téléchargement...';
+  const total = pl.tracks.length;
+  _dlProgress = { id: playlistId, done: 0, total };
+  if (dlBtn) dlBtn.disabled = true;
+  setDownloadProgress(dlBtn, 0, total);
+  // Lancé depuis un autre écran que la page de la playlist : l'anneau n'est pas
+  // visible, un seul message au départ (le bilan arrive à la fin).
+  if (!dlBtn || !dlBtn.offsetParent || dlBtn.dataset.pl !== playlistId) {
+    showToast(`Téléchargement de ${total} titre${total > 1 ? 's' : ''}…`, 'info');
   }
 
   let saved = 0;
   let skipped = 0;
   let failed = 0;
-  const total = pl.tracks.length;
 
   try {
     for (let i = 0; i < total; i++) {
       const track = pl.tracks[i];
-      showToast(`Téléchargement ${i + 1}/${total}`, 'info');
+      _dlProgress.done = i;
+      setDownloadProgress(document.getElementById('detailDownloadBtn'), i, total);
       try {
         let vid = track.id;
         if (!vid && track.meta) {
@@ -11308,9 +11797,12 @@ async function downloadPlaylistOffline(playlistId) {
     }
   } finally {
     _playlistDownloadInProgress = false;
-    if (dlBtn) {
-      dlBtn.disabled = false;
-      dlBtn.innerHTML = '<i class="ti ti-download"></i> Télécharger tout';
+    _dlProgress = null;
+    const b = document.getElementById('detailDownloadBtn');
+    if (b) {
+      b.disabled = false;
+      b.removeAttribute('aria-label');
+      b.innerHTML = '<i class="ti ti-download"></i> Télécharger tout';
     }
   }
 
@@ -11472,7 +11964,7 @@ function renderLikedView() {
       </div>`).join('');
 
   hydrateDurations(favs, () => {
-    localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites));
+    saveFavorites();
     const sum = favs.reduce((acc, t) => acc + (t.duration || 0), 0);
     const el = document.getElementById('likedInfo');
     if (el && sum > 0) el.textContent = `${favs.length} titre${favs.length!==1?'s':''} · ${formatTime(sum)}`;
@@ -11488,7 +11980,7 @@ function likedMoveTrack(from, to) {
   const [moved] = list.splice(from, 1);
   list.splice(to, 0, moved);
   S.favorites = list.reverse();
-  localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites));
+  saveFavorites();
   syncToCloud();
   renderLikedView();
   haptic('light');
@@ -11550,7 +12042,7 @@ function removeFav(id) {
   const idx = S.favorites.findIndex(f => f.id === id || radioTrackKey(f) === id);
   const removed = idx >= 0 ? S.favorites[idx] : null;
   S.favorites = S.favorites.filter(f => f.id !== id && radioTrackKey(f) !== id);
-  localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites));
+  saveFavorites();
   syncToCloud();
   updateLikedCount();
   renderLikedView();
@@ -11559,7 +12051,7 @@ function removeFav(id) {
     haptic('medium');
     showToast('Retiré des titres likés', 'info', { action: { label: 'Annuler', run: () => {
       if (!S.favorites.some(f => _sameTrack(f, removed))) S.favorites.splice(Math.min(idx, S.favorites.length), 0, removed);
-      localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites));
+      saveFavorites();
       syncToCloud();
       updateLikedCount();
       updateLikeButton?.();
@@ -12881,12 +13373,12 @@ function renderSimilarArtistsRow(similars) {
     // Last.fm renvoie une image "étoile" par défaut pour les artistes sans photo
     if (img.includes('2a96cbd8b46e442fc41c2b86b821562f')) img = '';
     // Une lettre, échappée : elle finit dans du HTML ET dans un onerror.
-    const initial = esc((s.name || '?').trim().charAt(0).toUpperCase()).replace(/'/g, '');
+    const initial = (s.name || '?').trim().charAt(0).toUpperCase();
     const cover = img
-      ? `<img src="${esc(img)}" alt="" onerror="this.parentElement.innerHTML='<span>${initial}</span>'">`
-      : `<span>${initial}</span>`;
+      ? `<img src="${esc(img)}" alt="" onerror="this.parentElement.innerHTML='<span>${escInJsAttr(initial)}</span>'">`
+      : `<span>${esc(initial)}</span>`;
     return `
-      <div class="np-sim-card" onclick="playSimilarArtist('${esc(s.name).replace(/'/g, "\\'")}')">
+      <div class="np-sim-card" onclick="playSimilarArtist(decodeURIComponent('${attrEnc(s.name)}'))">
         <div class="np-sim-avatar">${cover}</div>
         <div class="np-sim-name">${esc(s.name)}</div>
       </div>`;
@@ -13524,6 +14016,7 @@ function homeTrackCard(t, i, which) {
       </div>
       <div class="htc-title">${esc(t.title)}</div>
       <div class="htc-artist">${artistLinkInline(t.channel || '', t.title)}</div>
+      ${trackMenuBtn(t, { context: 'home' })}
     </div>`;
 }
 
@@ -13659,6 +14152,37 @@ function playFromList(which, i) {
 // loadTrending() désactivé au chargement pour économiser le quota API YouTube
 // Les tendances seront chargées uniquement sur demande utilisateur
 
+// ── CLAVIER OUVERT ───────────────────────────────────────────────────
+// Aucun plugin clavier : on se fie au focus d'un champ, sur écran tactile seulement
+// (sur ordinateur, cacher la barre au focus de la recherche n'aurait aucun sens).
+// Android : le bouton retour ferme le clavier SANS retirer le focus ; on le détecte
+// au retour de la hauteur d'écran, sinon la barre d'onglets resterait cachée.
+(function () {
+  const coarse = window.matchMedia ? window.matchMedia('(pointer: coarse)') : null;
+  const isField = el => !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' ||
+    (el.tagName === 'INPUT' && !/^(checkbox|radio|range|button|submit|reset|file|color|hidden)$/i.test(el.type)));
+  const viewH = () => (window.visualViewport ? window.visualViewport.height : window.innerHeight);
+  let fullH = viewH(), shrunk = false;
+  const close = () => { document.body.classList.remove('kb-open'); shrunk = false; };
+  document.addEventListener('focusin', e => {
+    if (!(coarse && coarse.matches && isField(e.target))) return;
+    document.body.classList.add('kb-open');
+    // Focus sans clavier (iOS refuse d'ouvrir le clavier hors geste) : on rend la barre.
+    setTimeout(() => { if (!shrunk && viewH() >= fullH - 120) close(); }, 1000);
+  });
+  document.addEventListener('focusout', () => {
+    setTimeout(() => { if (!isField(document.activeElement)) close(); }, 60);
+  });
+  const onResize = () => {
+    const h = viewH();
+    if (!document.body.classList.contains('kb-open')) { fullH = Math.max(fullH, h); return; }
+    if (h < fullH - 120) shrunk = true;                 // le clavier est bien monté
+    else if (shrunk) { close(); document.activeElement?.blur?.(); }   // il est redescendu
+  };
+  (window.visualViewport || window).addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', () => { setTimeout(() => { fullH = viewH(); }, 300); });
+})();
+
 // ── MOBILE BOTTOM NAV ────────────────────────────────────────────────
 // Event delegation : ce script est parsé AVANT le <nav id="mobileBottomNav">
 // dans le HTML. querySelectorAll ici retournait une liste vide et aucun
@@ -13672,29 +14196,19 @@ function playFromList(which, i) {
     // Onglet déjà ouvert : on remonte en haut, comme toute app native.
     // Recherche fait plus : retour à l'écran de recherche, champ prêt à taper
     // (sur les résultats, le champ n'existe plus à l'écran).
-    if (item.classList.contains('active') && document.querySelector('.main')?.dataset.view === page) {
+    if (page === _currentTab && document.querySelector('.main')?.dataset.view === page) {
       if (page === 'search') { openSearchHome(); return; }
       document.getElementById('mainContent')?.scrollTo({ top: 0, behavior: _motionOff?.matches ? 'auto' : 'smooth' });
       return;
     }
-    _navKind = 'tab';
-    // Sync active state on mobile bottom nav
-    document.querySelectorAll('#mobileBottomNav .mbn-item').forEach(n => n.classList.remove('active'));
-    item.classList.add('active');
     // Sync active state on sidebar nav items
     document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
     const sidebarItem = document.querySelector('.nav-item[data-page="' + page + '"]');
     if (sidebarItem) sidebarItem.classList.add('active');
-    // Trigger the same action as the sidebar nav item
-    if (page === 'home') {
-      navigateTo('home');
-    } else if (page === 'search') {
-      // Comme Spotify : l'onglet ouvre « Parcourir » sans focus ni clavier ;
-      // le champ ne s'active qu'au toucher (ou au second appui sur l'onglet).
-      navigateTo('search');
-    } else if (page === 'library') {
-      navigateTo('library');
-    }
+    // Autre onglet : on retrouve sa page et son défilement. Même onglet depuis
+    // une sous-page (artiste, album…) : retour à sa racine, comme Spotify.
+    // Recherche s'ouvre sans focus ni clavier, le champ ne s'active qu'au toucher.
+    goToTab(page);
   });
 
   // Keep bottom nav in sync when sidebar nav is clicked
@@ -14346,11 +14860,14 @@ document.addEventListener('DOMContentLoaded', () => {
 // Synchronize playback state with native player
 document.addEventListener('DOMContentLoaded', () => {
   if (window.Capacitor?.isNativePlatform() && window.Capacitor.Plugins.AudioPlayerPlugin) {
+    // Sur téléphone, le lecteur YouTube web n'est jamais chargé : c'est donc ici,
+    // et non dans son onReady, que l'app reprend la dernière écoute.
+    restorePlayerState();
     window.Capacitor.Plugins.AudioPlayerPlugin.addListener('playbackStateChanged', (state) => {
       // Du son sort vraiment : la série de sauts est rompue. C'est le SEUL endroit
       // qui remet ce compteur à zéro — une promesse résolue par le plugin ne
       // prouve pas qu'on entend quelque chose.
-      if (state.isPlaying) _skipStreak = 0;
+      if (state.isPlaying) { _skipStreak = 0; mSound(); }
       S.isPlaying = state.isPlaying;
       updatePlayButton();
       // Démarre/arrête la boucle de progression (la barre était figée à 0 en natif)
@@ -14986,7 +15503,7 @@ function toggleTrackLike(track) {
   const was = isTrackLiked(track);
   if (was) S.favorites = S.favorites.filter(f => !_sameTrack(f, track));
   else S.favorites.push({ ...track, likedAt: Date.now() });
-  try { localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites)); } catch (e) {}
+  try { saveFavorites(); } catch (e) {}
   syncToCloud();
   updateLikeButton();
   updateLikedCount();
@@ -15283,7 +15800,7 @@ async function openLyricsPanel() {
   const overlay = document.getElementById('lyricsOverlay');
   const content = document.getElementById('lyricsContent');
   document.getElementById('lyricsTrack').textContent = `${decodeEntities(track.title)} — ${decodeEntities(cleanArtistName(track.channel))}`;
-  overlay.classList.add('open');
+  if (!overlay.classList.contains('open')) { overlay.classList.add('open'); lyricsGrow(true); }
   const key = `${track.channel || ''}|${track.title || ''}`;
   if (lyricsCache.has(key)) {
     const cached = lyricsCache.get(key);
@@ -15331,9 +15848,46 @@ async function openLyricsPanel() {
 function closeLyricsPanel(event) {
   const overlay = document.getElementById('lyricsOverlay');
   if (!event || event.target === overlay) {
-    overlay.classList.remove('open');
     stopLyricsSync();
+    if (overlay._closing || !overlay.classList.contains('open')) return;
+    // Fermé en glissant le doigt : la feuille a déjà quitté l'écran, pas d'animation.
+    const dragged = !!overlay.querySelector('.lyrics-sheet')?.style.transform;
+    const anim = dragged ? null : lyricsGrow(false);
+    if (!anim) { overlay.classList.remove('open'); return; }
+    overlay._closing = true;
+    const done = () => {
+      overlay.classList.remove('open');
+      overlay._closing = false;
+      overlay.querySelectorAll('.lyrics-sheet, .lyrics-sheet > *').forEach(el => el.getAnimations().forEach(a => a.cancel()));
+    };
+    anim.finished.then(done, done);
   }
+}
+
+// La carte Paroles du lecteur s'agrandit en plein écran (même idée que la pochette
+// partagée) : la page des paroles, déjà à sa place, est découpée (clip-path) au
+// rectangle exact de la carte puis la découpe s'ouvre jusqu'aux bords ; la fermeture
+// fait l'inverse. Le texte arrive en fondu pour ne pas apparaître coupé. Téléphone
+// seulement ; sans carte visible, la page monte du bas ; mouvement réduit : rien.
+function lyricsGrow(opening) {
+  const sheet = document.querySelector('#lyricsOverlay .lyrics-sheet');
+  if (!sheet?.animate || _motionOff?.matches || !matchMedia('(max-width: 768px)').matches) return null;
+  const card = document.querySelector('#now-playing-overlay.open .np-lyrics-card');
+  const r = card?.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+  const kids = [...sheet.children];
+  if (!r || !r.width || r.bottom <= 0 || r.top >= H) {
+    if (!opening) return null;
+    return sheet.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: 320, easing: EASE_OUT });
+  }
+  const rad = getComputedStyle(card).borderTopLeftRadius || '0px';
+  const atCard = `inset(${r.top}px ${W - r.right}px ${H - r.bottom}px ${r.left}px round ${rad})`;
+  const full = 'inset(0px 0px 0px 0px round 0px)';
+  if (opening) {
+    kids.forEach(k => k.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 160, easing: EASE_OUT, fill: 'backwards' }));
+    return sheet.animate([{ clipPath: atCard }, { clipPath: full }], { duration: 360, easing: EASE_OUT });
+  }
+  kids.forEach(k => k.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: 'linear', fill: 'forwards' }));
+  return sheet.animate([{ clipPath: full }, { clipPath: atCard }], { duration: 300, easing: EASE_OUT, fill: 'forwards' });
 }
 
 function shareCurrentTrack() { shareTrack(S.currentTrack); }
@@ -15669,13 +16223,24 @@ function playFromQueue(index) {
 
 function removeFromQueue(index) {
   if (index === S.currentIndex) return;
-  S.queue.splice(index, 1);
+  const removed = S.queue.splice(index, 1)[0];
   if (index < S.currentIndex) S.currentIndex--;
   nativeQueueChanged();
   // Re-render
   closeQueueManager(true);
   openQueueManager();
-  showToast('Retiré de la file d\'attente', 'info');
+  haptic('medium');
+  showToast('Retiré de la file d\'attente', 'info', removed ? { action: { label: 'Annuler', run: () => {
+    // La file a pu bouger pendant les secondes d'attente : on remet le titre à sa place,
+    // et on recale le titre en cours si l'insertion le précède.
+    const at = Math.min(index, S.queue.length);
+    S.queue.splice(at, 0, removed);
+    if (at <= S.currentIndex) S.currentIndex++;
+    nativeQueueChanged();
+    // Ne rouvre pas le gestionnaire s'il a été fermé pendant que le message était affiché.
+    if (document.getElementById('queueManagerPanel')) { closeQueueManager(true); openQueueManager(); }
+    haptic('light');
+  } } } : undefined);
 }
 
 // ════════════════════════════════════════════════════════════
@@ -16443,7 +17008,7 @@ async function handleNewLogin(user) {
   }
 
   savePlaylists();
-  localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites));
+  saveFavorites();
   renderPlaylistGrid?.();
   renderSidebarPlaylists?.();
   updateLikedCount?.();
@@ -16463,7 +17028,7 @@ async function loadFromCloud(uid) {
     S.playlists = cloudPlaylists.map(p => ({ ...p, coverImage: savedCovers[p.id] || null }));
     S.favorites = data.favorites || [];
     savePlaylists();
-    localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites));
+    saveFavorites();
     _profilePhotoBase64 = _profilePhotoSaved = data.profile?.photoBase64 || null;
     _profileBio = data.profile?.bio || '';
     if (data.profile?.playlists) setProfilePl(data.profile.playlists);
@@ -16471,7 +17036,7 @@ async function loadFromCloud(uid) {
     // Appliquer la photo de profil custom si elle existe
     if (data.profile?.photoBase64) {
       const av = document.getElementById('userAvatar');
-      if (av) av.innerHTML = `<img src="${data.profile.photoBase64}" style="width:100%;height:100%;border-radius:50%;object-fit:cover">`;
+      if (av) av.innerHTML = `<img src="${esc(data.profile.photoBase64)}" style="width:100%;height:100%;border-radius:50%;object-fit:cover">`;
     }
     renderPlaylistGrid?.();
     renderSidebarPlaylists?.();
@@ -16528,7 +17093,7 @@ function startCloudWatch(uid) {
       S.playlists = cloudPl.map(p => ({ ...p, coverImage: savedCovers[p.id] || null }));
       S.favorites = cloudFavs;
       savePlaylists();
-      localStorage.setItem('sevenz_favs', JSON.stringify(S.favorites));
+      saveFavorites();
       renderPlaylistGrid?.();
       renderSidebarPlaylists?.();
       updateLikedCount?.();
@@ -16573,7 +17138,7 @@ function closeProfileModal() {
 function refreshProfileAvatar() {
   const el = document.getElementById('profileAvatarPreview');
   if (_profilePhotoBase64) {
-    el.innerHTML = `<img src="${_profilePhotoBase64}" alt="">`;
+    el.innerHTML = `<img src="${esc(_profilePhotoBase64)}" alt="">`;
   } else if (_currentUser?.photoURL) {
     el.innerHTML = `<img src="${esc(_currentUser.photoURL)}" alt="">`;
   } else {
@@ -16850,7 +17415,7 @@ async function saveProfile() {
     // Mettre à jour l'UI du bouton
     updateUserUI(_currentUser);
     if (_profilePhotoBase64) {
-      document.getElementById('userAvatar').innerHTML = `<img src="${_profilePhotoBase64}" style="width:100%;height:100%;border-radius:50%;object-fit:cover">`;
+      document.getElementById('userAvatar').innerHTML = `<img src="${esc(_profilePhotoBase64)}" style="width:100%;height:100%;border-radius:50%;object-fit:cover">`;
     }
 
     _profileBio = bio;
@@ -17075,6 +17640,8 @@ function openNowPlaying() {
   if (!overlay) return;
   syncNowPlaying();
   overlay.classList.add('open');
+  requestAnimationFrame(fitNowPlayingTitle);   // la largeur n'existe qu'une fois ouvert
+  refreshLyricsPreview();
 }
 
 function closeNowPlaying() {
@@ -17424,6 +17991,18 @@ function albumArtOf(track) {
 }
 function bestCoverSrc(track) { return albumArtOf(track) || hqThumb(track?.id) || track?.thumb || ''; }
 
+// Ce que l'écran de verrouillage (iOS) et la notification (Android) affichent.
+// Avant : track.thumb brut (vide pour les titres sans pochette Deezer : pas d'image
+// verrouillé) et track.channel brut (« … - Topic », nom de label, « …VEVO »).
+// Pochette en 600 px : nette en plein écran verrouillé, légère à télécharger.
+function nativeMetaOf(t) {
+  return {
+    title: t?.title || '',
+    artist: (t?.title ? artistFromTitle(t?.channel || '', t.title) : cleanArtistName(t?.channel || '')) || t?.channel || '',
+    thumb: t?.thumb ? dzImg(t.thumb, 600) : thumbOf(t)
+  };
+}
+
 // Les URLs Deezer portent leur taille (« 1000x1000-… ») : la petite pochette du mini-lecteur en demande 250,
 // ce qui garde l'animation de la pochette partagée légère à rastériser.
 function _dzSize(u, px) { return px ? u.replace(/\/(\d{3,4})x\1-/, `/${px}x${px}-`) : u; }
@@ -17456,11 +18035,112 @@ function nowPlayingContext() {
   return 'Lecture en cours';
 }
 
+// Fait défiler le titre du plein écran s'il ne tient pas dans sa ligne. À rappeler
+// quand le titre change ET quand le plein écran s'ouvre (fermé, il n'a aucune largeur).
+function fitNowPlayingTitle() {
+  const el = document.getElementById('np-title');
+  if (!el) return;
+  const text = el.dataset.fullText ?? el.textContent;
+  el.dataset.fullText = text;
+  el.textContent = text;                       // repart du texte brut, sans défilement
+  el.classList.remove('is-marquee');
+  if (_motionOff?.matches || !el.clientWidth) return;   // mouvement réduit : « … » comme avant
+  if (el.scrollWidth <= el.clientWidth + 1) return;     // ça tient : rien ne bouge
+  const span = document.createElement('span');
+  span.className = 'mq';
+  span.textContent = text;
+  el.textContent = '';
+  el.appendChild(span);
+  el.classList.add('is-marquee');
+  const dist = Math.max(0, span.offsetWidth - el.clientWidth);
+  el.style.setProperty('--mq-dist', `-${dist + 4}px`);
+  el.style.setProperty('--mq-dur', `${Math.max(6, 4 + dist / 28)}s`);   // ~28 px/s + pauses
+}
+
+// ── Aperçu des paroles dans la carte du plein écran ──
+const _lyricsMissing = new Set();
+let _lyricsPreviewTimer = null, _lyricsPreviewKey = '', _lyricsPreviewIdx = -2, _lyricsPreviewLines = null;
+const _lyricsKeyOf = t => `${t?.channel || ''}|${t?.title || ''}`;
+
+// Même requête et même cache que le panneau Paroles : ouvrir le panneau ensuite est instantané.
+async function fetchLyricsData(track) {
+  const key = _lyricsKeyOf(track);
+  if (lyricsCache.has(key)) return lyricsCache.get(key);
+  if (_lyricsMissing.has(key)) return null;
+  try {
+    const r = await fetch(`https://lrclib.net/api/get?artist_name=${encodeURIComponent(track.channel || '')}&track_name=${encodeURIComponent(track.title || '')}`);
+    if (!r.ok) throw new Error(r.status === 404 ? 'not-found' : 'http');
+    const d = await r.json();
+    const synced = parseSyncedLyrics(d.syncedLyrics);
+    const cached = synced.length ? { type: 'synced', lines: synced } : d.plainLyrics ? { type: 'plain', text: d.plainLyrics } : null;
+    if (!cached) throw new Error('not-found');
+    lyricsCache.set(key, cached);
+    if (lyricsCache.size > 100) lyricsCache.delete(lyricsCache.keys().next().value);
+    return cached;
+  } catch (e) {
+    // Seul « pas de paroles » est retenu : une coupure réseau laisse réessayer plus tard.
+    if (e.message === 'not-found') _lyricsMissing.add(key);
+    return null;
+  }
+}
+
+function stopLyricsPreview() { if (_lyricsPreviewTimer) { clearInterval(_lyricsPreviewTimer); _lyricsPreviewTimer = null; } }
+
+function tickLyricsPreview() {
+  const overlay = document.getElementById('now-playing-overlay');
+  if (!overlay?.classList.contains('open') || !_lyricsPreviewLines) { stopLyricsPreview(); return; }
+  const lines = _lyricsPreviewLines, t = getPlayerTime();
+  let idx = -1;
+  for (let i = 0; i < lines.length && lines[i].time <= t; i++) idx = i;
+  if (idx === _lyricsPreviewIdx) return;
+  _lyricsPreviewIdx = idx;
+  const box = document.getElementById('npLyricsPreview'), card = box?.closest('.np-lyrics-card');
+  if (!box) return;
+  const from = Math.max(idx, 0);
+  box.innerHTML = lines.slice(from, from + 3).map((l, i) => `<span class="np-lp-line${i === 0 && idx >= 0 ? ' is-now' : ''}">${esc(l.text)}</span>`).join('');
+  card?.classList.add('has-preview');
+  if (!_motionOff?.matches && box.animate) box.animate([{ opacity: .35 }, { opacity: 1 }], { duration: 220, easing: EASE_OUT });
+}
+
+// Le plein écran s'ouvre par plusieurs chemins (bouton, geste, animation de la pochette) :
+// on se branche sur sa classe « open » plutôt que sur chacun d'eux.
+document.addEventListener('DOMContentLoaded', () => {
+  const ov = document.getElementById('now-playing-overlay');
+  if (!ov) return;
+  let was = ov.classList.contains('open');
+  new MutationObserver(() => {
+    const now = ov.classList.contains('open');
+    if (now === was) return;
+    was = now;
+    if (now) requestAnimationFrame(() => { fitNowPlayingTitle(); refreshLyricsPreview(); });
+    else stopLyricsPreview();
+  }).observe(ov, { attributes: true, attributeFilter: ['class'] });
+});
+
+async function refreshLyricsPreview() {
+  const track = S.currentTrack, box = document.getElementById('npLyricsPreview');
+  if (!track || !box) return;
+  const key = _lyricsKeyOf(track);
+  if (_lyricsPreviewKey !== key) {                 // nouveau titre : on repart de zéro
+    _lyricsPreviewKey = key; _lyricsPreviewIdx = -2; _lyricsPreviewLines = null;
+    stopLyricsPreview(); box.innerHTML = ''; box.closest('.np-lyrics-card')?.classList.remove('has-preview');
+  }
+  const data = await fetchLyricsData(track);
+  if (_lyricsPreviewKey !== key || _lyricsKeyOf(S.currentTrack) !== key) return;   // le titre a changé pendant la requête
+  if (!data || data.type !== 'synced') return;     // pas de paroles synchronisées : la carte reste simple
+  _lyricsPreviewLines = data.lines;
+  if (!_lyricsPreviewTimer) _lyricsPreviewTimer = setInterval(tickLyricsPreview, 400);
+  tickLyricsPreview();
+}
+
 function syncNowPlaying() {
   const track = S.currentTrack;
   if (!track) return;
 
-  document.getElementById('np-title').textContent = decodeEntities(track.title) || '—';
+  const _npT = document.getElementById('np-title');
+  _npT.dataset.fullText = decodeEntities(track.title) || '—';
+  _npT.textContent = _npT.dataset.fullText;
+  if (document.getElementById('now-playing-overlay')?.classList.contains('open')) { fitNowPlayingTitle(); refreshLyricsPreview(); }
   setArtistField('np-artist', track.channel, '—', track.title);
   const ctxEl = document.getElementById('np-context');
   if (ctxEl) ctxEl.textContent = nowPlayingContext();
@@ -17584,6 +18264,8 @@ setInterval(async () => {
       // un calque resté affiché, ou ne faisait rien : aucune sortie au doigt.
       if (typeof closeTopLayer === 'function' && closeTopLayer()) return;
       if (typeof spaBack === 'function' && spaIdx > 0) spaBack();
+      // Racine d'un autre onglet : retour à l'Accueil, comme Spotify sur Android.
+      else if (typeof goToTab === 'function' && _currentTab !== 'home') goToTab('home');
       // Premier écran : on ne fait rien, et surtout pas exitApp(). L'appui est
       // déjà consommé côté natif du seul fait que ce listener existe.
     } catch (e) {}
@@ -17747,6 +18429,8 @@ body.sz-edge-page .edge-back-ind { display: none; }
   :where(.np-ctrl, .icon-btn, .ctrl-btn, .player-like, .np-feedback-btn, .np-bottom-btn, .lib-chip, .search-chip) { transition: filter var(--t-micro) var(--ease-standard); }
   :where(.np-ctrl, .icon-btn, .ctrl-btn, .player-like, .np-feedback-btn, .np-bottom-btn, .lib-chip, .search-chip):active { filter: var(--press-dim); transition-duration: var(--t-instant); }
   :where(.np-ctrl-lg, .play-big):active { transform: scale(var(--press-scale)); }
+  /* Tuile d'accueil sous le doigt (avant l'appui long) : la pochette s'assombrit, sans rétrécir. */
+  .home-track-card:active .htc-cover { filter: var(--press-dim); }
 }
 </style>
 <script id="sevenz-motion">
@@ -18064,9 +18748,44 @@ body.sz-edge-page .edge-back-ind { display: none; }
       if (bg) bg.style.transform = `translate3d(0,${s * .35}px,0) scale(${1 + clamp(-s / 300) * .15})`;
     }
   }
+  // Tirer la page artiste vers le bas agrandit la photo, qui revient en place au lâcher. Sur iPhone
+  // le rebond natif fait descendre scrollTop sous 0 et heroFrame() s'en charge ; la WebView Android
+  // ne descend jamais sous 0, on suit donc le doigt à la main (scrollTop strictement égal à 0).
+  function bindArtistPull(sc) {
+    let pull = null;
+    const bg = () => document.querySelector('#artistView .artist-hero-bg');
+    // `rest` : transform de repos (le scale(1.05) du CSS, ou celui posé par heroFrame) ; on le garde
+    // et on ajoute l'étirement par-dessus, pour revenir exactement au même état au lâcher.
+    let rest = '';
+    const grow = d => `${rest} scale(${1 + d / 520})`;
+    const set = d => { const b = bg(); if (b) b.style.transform = d ? grow(d) : rest; };
+    sc.addEventListener('touchstart', e => {
+      pull = (mobile() && window._currentView?.() === 'artist' && sc.scrollTop === 0 && e.touches.length === 1 && !mqReduce.matches)
+        ? { y0: e.touches[0].clientY, d: 0 } : null;
+      const b = pull && bg();
+      if (b) rest = b.style.transform || getComputedStyle(b).transform.replace('none', '');
+    }, { passive: true });
+    sc.addEventListener('touchmove', e => {
+      if (!pull) return;
+      const dy = e.touches[0].clientY - pull.y0;
+      if (sc.scrollTop !== 0 || dy <= 0) { if (pull.d) { pull.d = 0; set(0); } return; }
+      pull.d = Math.min(dy * .55, 160);      // résistance : le doigt va plus vite que la photo
+      set(pull.d);
+    }, { passive: true });
+    const end = () => {
+      if (!pull) return;
+      const b = bg(), d = pull.d; pull = null;
+      if (!b || !d) return;
+      const from = grow(d);
+      b.style.transform = rest;
+      b.animate([{ transform: from }, { transform: rest || 'none' }], { duration: 320, easing: 'cubic-bezier(.3,0,0,1)' });
+    };
+    sc.addEventListener('touchend', end); sc.addEventListener('touchcancel', end);
+  }
   function bindHeroes() {
     const sc = $('mainContent'); if (!sc || sc._szHero) return; sc._szHero = true;
     sc.addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(() => heroFrame(sc)); }, { passive: true });
+    bindArtistPull(sc);
   }
 
   /* ════ 4. MICRO-INTERACTIONS ════ */

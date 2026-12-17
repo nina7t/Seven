@@ -19,7 +19,8 @@
       "android/**",
       "ios/**",
       "www/**",
-      "*.md"
+      "*.md",
+      "firestore.rules"
     ],
     "rewrites": [
       {
@@ -68,5 +69,8 @@
         ]
       }
     ]
+  },
+  "firestore": {
+    "rules": "firestore.rules"
   }
 }

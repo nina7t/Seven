@@ -1,0 +1,19 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    // Mesure anonyme (voir mTrack dans index.html) : l'app peut seulement
+    // ajouter des paquets d'événements, jamais les relire ni les modifier.
+    // La lecture se fait sur le Mac avec les droits du compte Firebase
+    // (node scripts/mesures.js).
+    match /events/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['v', 'install', 'session', 'platform', 'app', 'at', 'events'])
+        && request.resource.data.at == request.time
+        && request.resource.data.install is string && request.resource.data.install.size() <= 64
+        && request.resource.data.events is list && request.resource.data.events.size() <= 50;
+      allow read, update, delete: if false;
+    }
+  }
+}

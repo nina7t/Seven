@@ -3652,24 +3652,32 @@ body.kb-open .player { display: none !important; }
   #searchExplore .explore-genre-card{aspect-ratio:auto;height:101px;padding:0}
   #searchExplore .explore-genre-card span{top:9px;left:9px;max-width:100px;line-height:22px;font-size:16.5px;-webkit-hyphens:auto;hyphens:auto}
   #searchExplore .egc-art{width:77px;height:77px;right:-12px;bottom:-5px;border-radius:var(--r-object)}
-  /* Champ actif : bandeau var(--c-surface) jusqu'en haut, flèche « Annuler » 48 px, champ pilule 32 px var(--c-chip-search) */
-  #searchExplore.is-focused .explore-search-row{position:relative;top:auto;height:calc(48px + var(--safe-top));box-sizing:border-box;margin:calc(0px - var(--safe-top)) -16px 16px;padding:var(--safe-top) 16px 0 0;background:var(--bg-secondary)}
-  #searchExplore.is-focused .explore-search{height:32px;padding:0 4px 0 13px;border-radius:16px;background:var(--c-chip-search)}
+  /* Champ actif — [observé] vidéo Spotify iPhone 17/12 (1 pt = 1 px) : fond de page sous la barre,
+     champ pilule 40 px #2F2F2F à 2 px sous la zone sûre, x 16 → 303 ; « Annuler » pilule séparée
+     40 × 71 px #2B2B2B à 7 px du champ, bord droit à 9 px de l'écran ; titre de liste 18 px plus bas. */
+  #searchExplore.is-focused .explore-search-row{position:relative;top:auto;height:calc(42px + var(--safe-top));box-sizing:border-box;gap:7px;margin:calc(0px - var(--safe-top)) -16px 13px;padding:calc(var(--safe-top) + 2px) 9px 0 16px;background:var(--bg-primary)}
+  #searchExplore.is-focused .explore-search{height:40px;padding:0 6px 0 16px;border-radius:20px;background:#2f2f2f}
   #searchExplore.is-focused .explore-search>i{display:none}
-  #searchExplore.is-focused .explore-search input{font-weight:var(--fw-medium)}
+  #searchExplore.is-focused .explore-search input{font-weight:var(--fw-regular)}
   #searchExplore.is-focused .explore-search input::placeholder{color:var(--c-text-subdued)}
-  #searchExplore .explore-search-cancel{order:-1;width:48px;height:48px;flex:0 0 48px;padding:0;place-items:center}
+  #searchExplore .explore-search-cancel{height:40px;padding:0 12px;border-radius:20px;background:var(--c-surface-2);color:var(--text-primary);font:500 14px/1 var(--font);place-items:center}
   #searchExplore.is-focused .explore-search-cancel{display:grid}
   #searchExplore.is-focused .explore-search-mic{width:28px;height:28px;flex:0 0 28px;font-size:var(--fs-title-m);color:var(--c-text-subdued)}
   #searchExplore.is-focused .explore-search-go{width:26px;height:26px;flex:0 0 26px;font-size:var(--fs-title-s)}
-  #searchExplore .search-recent h2{margin:0 0 8px;font-size:21px;line-height:24px;letter-spacing:-.02em}
+  /* [observé] « Recherches récentes » ≈ 20 px gras ; première pochette à 12 px sous la ligne de base */
+  #searchExplore .search-recent h2{margin:0 0 5px;font-size:20px;line-height:24px;letter-spacing:-.02em}
   #searchExplore .search-recent-item{height:64px;gap:0}
   #searchRecentChips .search-recent-item{animation:sz-recent-in .24s var(--ease-standard) both;animation-delay:calc(var(--i,0) * 24ms)}
   @keyframes sz-recent-in{from{opacity:0;transform:translateY(8px)}}
   @media (prefers-reduced-motion:reduce){#searchRecentChips .search-recent-item{animation:none}}
   #searchExplore .sri-main{padding:8px 0;gap:12px}
   #searchExplore .sri-text{font-weight:var(--fw-regular)}
-  #searchExplore .sri-remove{width:48px;height:48px;flex:0 0 48px;margin-right:-16px;font-size:var(--fs-h1);color:var(--c-text-subdued)}
+  /* [observé] ✕ : encre 11 px, centre à 24 px du bord droit ; ⊕ : cercle 16 px, 48 px plus à gauche ; sous-titre 13 px */
+  #searchExplore .sri-remove{width:48px;height:48px;flex:0 0 48px;margin-right:-16px;font-size:22px;color:var(--c-text-subdued)}
+  #searchExplore .sri-sub{font-size:13px}
+  #searchExplore .sri-like{width:48px;height:48px;flex:0 0 48px;display:grid;place-items:center;padding:0;border:0;background:none;color:var(--c-text-subdued);font-size:21px;-webkit-tap-highlight-color:transparent}
+  #searchExplore .sri-like.on{color:var(--c-accent)}
+  #searchExplore .sri-like:active{filter:var(--press-dim)}
   /* Résultats : bandeau var(--c-surface) 0→150 (champ 54→102, puces 32 px à y 110) */
   .sr-head{padding:var(--safe-top) 0 8px}
   .sr-head-row{position:relative;height:48px;gap:0;padding-right:16px}
@@ -4184,7 +4192,7 @@ body.kb-open .player { display: none !important; }
           <button class="ghost-btn" id="detailDownloadBtn" title="Télécharger tout pour le mode hors-ligne"><i class="ti ti-download"></i> Télécharger tout</button>
           <button class="ghost-btn desktop-only" onclick="openEditModal()"><i class="ti ti-pencil"></i> Modifier</button>
           <button class="ghost-btn desktop-only" style="color:#ff6b6b" onclick="confirmDeletePlaylist()"><i class="ti ti-trash"></i> Supprimer</button>
-          <button class="pl-icon-btn mobile-only" onclick="openEditModal()" aria-label="Modifier la playlist"><i class="ti ti-pencil"></i></button>
+          <button class="pl-icon-btn mobile-only" onclick="sharePlaylist()" aria-label="Partager"><i class="ti ti-share-2"></i></button>
           <button class="more-btn mobile-only" onclick="showPlaylistOptions()" aria-label="Plus d'options"><i class="ti ti-dots-vertical"></i></button>
         </div>
         <section class="tracklist" id="detailTracklist"></section>
@@ -4280,6 +4288,8 @@ body.kb-open .player { display: none !important; }
         <div class="library-filter-bar" id="libraryFilterBar">
           <button class="lib-chip lib-chip-clear" onclick="setLibraryFilter('all')" aria-label="Effacer la sélection du filtre"><i class="ti ti-x"></i></button>
           <button class="lib-chip" data-filter="playlists" onclick="setLibraryFilter('playlists')">Playlists</button>
+          <button class="lib-chip lib-sub" data-sub="mine" onclick="setLibrarySub('mine')" hidden>Par vous</button>
+          <button class="lib-chip lib-sub" data-sub="sevenz" onclick="setLibrarySub('sevenz')" hidden>Par SEVENZ</button>
           <button class="lib-chip" data-filter="albums" onclick="setLibraryFilter('albums')">Albums</button>
           <button class="lib-chip" data-filter="artists" onclick="setLibraryFilter('artists')">Artistes</button>
         </div>
@@ -4418,6 +4428,14 @@ body:has(#cplSheet.open) #mobileBottomNav { z-index: var(--z-layer-4); }
 .cpl-row-txt span { display: block; font-size: var(--fs-small); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cpl-add-btn { flex: 0 0 32px; width: 32px; height: 32px; border-radius: var(--r-round); border: 1px solid rgba(255,255,255,.6); background: transparent; color: var(--text-primary); display: grid; place-items: center; font-size: var(--fs-title-m); cursor: pointer; }
 .cpl-add-btn.done { border-color: var(--accent-primary); background: var(--accent-primary); color: var(--on-accent); }
+/* Animation ⊕ → ✓ (cplCheckAnim) : anneau et étincelles débordent du rond. */
+.cpl-add-btn.cpl-anim { position: relative; overflow: visible; }
+/* [observé] le ✓ de Spotify a un trait épais ; l'icône Tabler est fine. */
+.cpl-add-btn.done .ti-check { -webkit-text-stroke: 1px currentColor; }
+.cpl-fx-ring { border-width: 3px !important; }
+.cpl-fx-ring { position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(var(--accent-primary-rgb), .45); pointer-events: none; }
+.cpl-fx-dot { position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px; border-radius: 50%; background: var(--accent-primary); pointer-events: none; }
+.cpl-fx-dot.w { background: #fff; }
 
 /* Écran « Ajouter à cette playlist » */
 .cpl-add { position: fixed; inset: 0; z-index: var(--z-layer-5); display: flex; flex-direction: column; background: var(--bg-primary); transform: translateY(100%); visibility: hidden; transition: transform .3s var(--ease-out), visibility 0s .3s; }
@@ -4452,17 +4470,706 @@ body:has(#cplAdd.open) .toast { z-index: var(--z-layer-6); }   /* « Ajouté à 
     <button class="cpl-pill go" onclick="submitNamePlaylist()">Créer</button>
   </div>
 </div>
-<div class="cpl-add" id="cplAdd" role="dialog" aria-modal="true" aria-labelledby="cplAddTitle">
-  <div class="cpl-add-head">
-    <button onclick="closeAddToPlaylistScreen()" aria-label="Fermer"><i class="ti ti-arrow-left"></i></button>
-    <h2 id="cplAddTitle">Ajouter à cette playlist</h2>
+<div class="pla-back" id="cplAddBack" onclick="closeAddToPlaylistScreen()"></div>
+<div class="pla" id="cplAdd" role="dialog" aria-modal="true" aria-labelledby="cplAddTitle">
+  <div class="pls-grab"><div class="pls-handle"></div></div>
+  <h2 class="pla-title" id="cplAddTitle">Ajouter à la playlist</h2>
+  <div class="pla-tabs">
+    <button class="pla-tab on" data-tab="reco" onclick="plaTab('reco')">Titres</button>
+    <button class="pla-tab" data-tab="liked" onclick="plaTab('liked')">Dans vos Titres likés</button>
+    <button class="pla-tab" data-tab="recent" onclick="plaTab('recent')">Écoutés récemment</button>
   </div>
-  <form class="cpl-add-form" onsubmit="event.preventDefault();cplSearch(this.q.value)">
-    <i class="ti ti-search"></i>
-    <input name="q" type="search" enterkeyhint="search" placeholder="Rechercher" autocomplete="off">
-  </form>
   <div class="cpl-add-body" id="cplAddBody"></div>
+  <button class="pla-search" onclick="plaFindOpen()"><i class="ti ti-search"></i>Que souhaitez-vous ajouter&#8239;?</button>
+  <div class="pla-find">
+    <div class="pla-find-head"><button onclick="plaFindClose()" aria-label="Retour"><i class="ti ti-chevron-left"></i></button><h2>Rechercher</h2><span></span></div>
+    <div class="pla-find-body" id="plaFindBody"></div>
+    <form onsubmit="event.preventDefault();cplSearch(this.q.value)"><input id="plaFindInput" name="q" type="search" enterkeyhint="search" placeholder="Rechercher" autocomplete="off" aria-label="Rechercher un titre"></form>
+  </div>
 </div>
+
+<!-- ── PLAYLIST : écrans relevés sur l'enregistrement Spotify iPhone du 17/12 ──
+     Modifier la playlist, Nom et informations, pochette, Ajouter à la playlist,
+     Rechercher sur cette page, menu ⋯, puces de la page.
+     Étiquettes : [observé] vu dans la vidéo · [hypothèse] · [SEVENZ] choix propre.
+     Relevé : docs/OBSERVATIONS-SPOTIFY-IOS-17-12.md -->
+<style id="pl-spotify-screens">
+/* Puces sous les actions de la page [observé] : Ajouter, Modifier, Nom et informations, Trier, Sélectionner. */
+.pl-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 4px 16px 12px; }
+.pl-chips::-webkit-scrollbar { display: none; }
+.pl-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px 0 12px; border: 0; border-radius: var(--r-pill, 999px); background: #2a2a2a; color: var(--text-primary); font: 600 13px/1 var(--font); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.pl-chip i { font-size: 17px; }
+.pl-chip:active { filter: var(--press-dim, brightness(.7)); }
+@media (min-width: 769px) { .pl-chips, .pl-find { display: none !important; } }
+
+/* « Rechercher sur cette page » : apparaît en tirant la page vers le bas [observé]. */
+.pl-find { display: none; align-items: center; gap: 8px; height: 36px; margin: calc(56px + var(--safe-top)) 16px 0; padding: 0 10px; border-radius: 6px; background: rgba(255,255,255,.1); color: var(--text-secondary); }
+#playlistDetail.pl-find-open .pl-find { display: flex; }
+.main[data-view="playlist"] #playlistDetail.pl-find-open .detail-header { padding-top: 16px !important; }
+.pl-find i { font-size: 18px; }
+.pl-find input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--text-primary); font: 400 14px/1 var(--font); outline: none; }
+.pl-find input::placeholder { color: var(--text-secondary); }
+.pl-find-empty { padding: 24px 16px; text-align: center; color: var(--text-secondary); font-size: var(--fs-body); }
+#detailTracklist .track.pl-find-hide { display: none !important; }
+
+/* Écran « Modifier la playlist » [observé] : fond #1d1d1d, pastilles #363636. */
+.pe { position: fixed; inset: 0; z-index: var(--z-layer-5); display: flex; flex-direction: column; background: #1d1d1d; transform: translateY(100%); visibility: hidden; transition: transform .3s var(--ease-out), visibility 0s .3s; }
+.pe.open { transform: none; visibility: visible; transition: transform .3s var(--ease-out); }
+.pe-head { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; padding: calc(10px + var(--safe-top)) 14px 10px; }
+.pe-pill { height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: #363636; color: var(--text-primary); font: 700 13px/1 var(--font); cursor: pointer; }
+.pe-pill:active { filter: brightness(.8); }
+.pe-save { color: var(--accent-primary); }
+.pe-save:disabled { color: rgba(30,215,96,.4); cursor: default; }
+.pe-save:not(:disabled):active { background: var(--accent-primary); color: var(--on-accent); filter: none; }
+.pe-title { margin: 0; text-align: center; font: 700 17px/1.2 var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pe-hist { justify-self: center; display: none; gap: 2px; padding: 0 4px; height: 34px; border-radius: 999px; background: #414141; }
+.pe.has-hist .pe-title { display: none; }
+.pe.has-hist .pe-hist { display: flex; }
+.pe-hist button { width: 36px; height: 34px; border: 0; background: none; color: var(--text-primary); font-size: 19px; display: grid; place-items: center; cursor: pointer; }
+.pe-hist button:disabled { color: rgba(255,255,255,.35); cursor: default; }
+.pe-list { flex: 1; overflow-y: auto; overscroll-behavior: contain; position: relative; }
+.pe-row { position: relative; display: flex; align-items: center; gap: 12px; height: 64px; padding: 0 12px 0 10px; background: #1d1d1d; }
+.pe-row.drag { z-index: 2; background: #2e2e2e; }
+.pe-row.shift { transition: transform .15s ease; }
+.pe-del, .pe-check { flex: 0 0 28px; width: 28px; height: 44px; border: 0; background: none; color: #6d6d6d; font-size: 20px; display: grid; place-items: center; cursor: pointer; padding: 0; }
+.pe-check { color: var(--text-secondary); }
+.pe-check.on { color: var(--accent-primary); }
+.pe-thumb { position: relative; flex: 0 0 48px; width: 48px; height: 48px; border: 0; padding: 0; border-radius: var(--r-object); background: #333 center/cover no-repeat; color: #fff; display: grid; place-items: center; cursor: pointer; }
+.pe-thumb i { font-size: 18px; filter: drop-shadow(0 0 4px rgba(0,0,0,.6)); }
+.pe-txt { flex: 1; min-width: 0; }
+.pe-txt div { font-size: 16px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pe-txt span { display: block; margin-top: 3px; font-size: var(--fs-small); color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pe-handle { flex: 0 0 40px; width: 40px; height: 56px; border: 0; background: none; color: #6c6c6c; font-size: 22px; display: grid; place-items: center; touch-action: none; cursor: grab; }
+.pe-foot { display: flex; gap: 8px; padding: 10px 14px calc(10px + var(--safe-bottom)); }
+.pe-foot .pe-pill { flex: 1; height: 32px; }
+.pe-foot .pe-pill:disabled { color: rgba(255,255,255,.35); }
+.pe-empty { padding: 40px 16px; text-align: center; color: var(--text-secondary); }
+
+/* Feuilles du bas : Nom et informations, Ajouter à la playlist [observé]. */
+.pls-overlay { position: fixed; inset: 0; z-index: var(--z-layer-5); display: flex; align-items: flex-end; background: rgba(0,0,0,.6); opacity: 0; visibility: hidden; transition: opacity .3s var(--ease-out), visibility 0s .3s; }
+.pls-overlay.open { opacity: 1; visibility: visible; transition: opacity .3s var(--ease-out); }
+.pls { position: relative; width: 100%; max-width: 560px; margin: 0 auto; border-radius: 10px 10px 0 0; background: #1f1f1f; transform: translateY(100%); transition: transform .3s var(--ease-out); }
+.pls-overlay.open .pls { transform: none; }
+.pls-handle { width: 36px; height: 5px; margin: 8px auto 0; border-radius: 3px; background: #5a5a5a; touch-action: none; }
+.pls-grab { padding: 0 0 6px; touch-action: none; }
+
+.pli-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 10px 14px 14px; }
+.pli-head button { border: 0; background: none; padding: 8px 4px; font: 700 13px/1 var(--font); color: var(--text-primary); cursor: pointer; justify-self: start; }
+.pli-head button.pli-save { justify-self: end; color: var(--accent-primary); }
+.pli-head button.pli-save:disabled { color: rgba(30,215,96,.4); cursor: default; }
+.pli-head h2 { margin: 0; font: 700 16px/1.2 var(--font); }
+.pli-body { display: flex; gap: 12px; padding: 0 14px 12px; }
+.pli-cover { position: relative; flex: 0 0 104px; width: 104px; height: 104px; border-radius: var(--r-object); overflow: hidden; background: #333 center/cover no-repeat; display: grid; place-items: center; color: rgba(255,255,255,.4); font-size: 36px; }
+.pli-cover .playlist-mosaic, .pli-cover > img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pli-pen { position: absolute; right: 6px; bottom: 6px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: rgba(0,0,0,.65); color: #fff; font-size: 17px; display: grid; place-items: center; cursor: pointer; z-index: 1; }
+.pli-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.pli-fields input, .pli-fields textarea { width: 100%; border: 0; border-radius: 4px; background: #3a3a3a; color: var(--text-primary); font: 400 14px/1.35 var(--font); padding: 7px 8px; outline: none; resize: none; box-sizing: border-box; }
+.pli-fields textarea { flex: 1; min-height: 58px; }
+.pli-fields :is(input, textarea):focus { box-shadow: inset 0 0 0 1px rgba(255,255,255,.35); }
+.pli-row { width: 100%; height: 52px; display: flex; align-items: center; gap: 14px; padding: 0 14px; border: 0; background: none; color: var(--text-primary); font: 500 15px/1.2 var(--font); text-align: left; cursor: pointer; }
+.pli-row i { font-size: 22px; color: var(--text-secondary); }
+.pli-rows { padding-bottom: calc(14px + var(--safe-bottom)); }
+
+/* Ajouter à la playlist : feuille presque plein écran, onglets, champ en bas [observé]. */
+/* #cplAdd est la feuille elle-même : cplInsertSimilar lit son fond pour masquer les lignes qui glissent. */
+.pla-back { position: fixed; inset: 0; z-index: var(--z-layer-5); background: rgba(0,0,0,.6); opacity: 0; visibility: hidden; transition: opacity .3s var(--ease-out), visibility 0s .3s; }
+.pla-back.open { opacity: 1; visibility: visible; transition: opacity .3s var(--ease-out); }
+.pla { position: fixed; left: 0; right: 0; bottom: 0; top: calc(44px + var(--safe-top)); z-index: var(--z-layer-5); max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; border-radius: 10px 10px 0 0; background: #1a1a1a; transform: translateY(100%); visibility: hidden; transition: transform .3s var(--ease-out), visibility 0s .3s; }
+.pla.open { transform: none; visibility: visible; transition: transform .3s var(--ease-out); }
+.pla-title { margin: 12px 0 14px; text-align: center; font: 700 16px/1.2 var(--font); }
+.pla-tabs { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 0 14px 10px; }
+.pla-tabs::-webkit-scrollbar { display: none; }
+.pla-tab { flex: 0 0 auto; height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: #333335; color: var(--text-primary); font: 500 13px/1 var(--font); cursor: pointer; }
+.pla-tab.on { background: var(--accent-primary); color: var(--on-accent); font-weight: 600; }
+#cplAdd .cpl-add-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 8px; }
+#cplAdd .cpl-row-thumb { position: relative; display: grid; place-items: center; border: 0; padding: 0; color: #fff; cursor: pointer; }
+#cplAdd .cpl-row-thumb i { font-size: 18px; filter: drop-shadow(0 0 4px rgba(0,0,0,.6)); }
+.pla-search { display: flex; align-items: center; gap: 8px; margin: 8px 14px calc(10px + var(--safe-bottom)); height: 44px; padding: 0 14px; border: 0; border-radius: 22px; background: #232323; color: var(--text-secondary); font: 400 15px/1 var(--font); cursor: pointer; text-align: left; }
+.pla-search i { font-size: 19px; }
+/* Sous-écran « Rechercher » [observé] : chevron, titre, message, champ en bas. */
+.pla-find { position: absolute; inset: 0; display: none; flex-direction: column; border-radius: inherit; background: #1a1a1a; }
+#cplAdd.finding .pla-find { display: flex; }
+.pla-find-head { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; padding: 14px 6px 6px; }
+.pla-find-head button { width: 44px; height: 44px; border: 0; background: none; color: var(--text-primary); font-size: 24px; display: grid; place-items: center; cursor: pointer; }
+.pla-find-head h2 { margin: 0; text-align: center; font: 700 16px/1.2 var(--font); }
+.pla-find-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
+.pla-find-msg { padding: 120px 24px 0; text-align: center; }
+.pla-find-msg strong { display: block; font-size: 18px; margin-bottom: 6px; }
+.pla-find-msg span { font-size: var(--fs-small); color: var(--text-secondary); }
+.pla-find form { margin: 8px 14px calc(10px + var(--safe-bottom)); }
+.pla-find input { width: 100%; height: 40px; box-sizing: border-box; padding: 0 12px; border: 0; border-radius: 6px; background: #2a2a2a; color: var(--text-primary); font: 400 15px/1 var(--font); outline: none; }
+
+/* Pochette en plein écran [observé] : croix, pochette, « Créer une pochette », « Modifier la pochette ». */
+.plc { position: fixed; inset: 0; z-index: var(--z-layer-5); display: flex; flex-direction: column; align-items: center; background: linear-gradient(180deg, var(--plc-c, #0b232e) 0%, #161e23 100%); opacity: 0; visibility: hidden; transition: opacity .25s ease, visibility 0s .25s; }
+.plc.open { opacity: 1; visibility: visible; transition: opacity .25s ease; }
+.plc-close { align-self: flex-start; width: 48px; height: 48px; margin: calc(8px + var(--safe-top)) 0 0 6px; border: 0; background: none; color: #fff; font-size: 28px; display: grid; place-items: center; cursor: pointer; }
+.plc-art { position: relative; width: min(78vw, 320px); aspect-ratio: 1; margin-top: 12vh; background: #333 center/cover no-repeat; overflow: hidden; box-shadow: 0 8px 32px rgba(0,0,0,.45); display: grid; place-items: center; color: rgba(255,255,255,.4); font-size: 64px; }
+.plc-art .playlist-mosaic { position: absolute; inset: 0; width: 100%; height: 100%; }
+.plc-actions { margin-top: auto; padding-bottom: calc(48px + var(--safe-bottom)); display: flex; flex-direction: column; align-items: center; gap: 20px; }
+.plc-create { height: 48px; padding: 0 24px; border: 0; border-radius: 999px; background: #fff; color: #000; font: 700 15px/1 var(--font); cursor: pointer; }
+.plc-edit { border: 0; background: none; color: #fff; font: 700 15px/1 var(--font); padding: 8px; cursor: pointer; }
+.plc-create:active, .plc-edit:active { filter: brightness(.8); }
+#libraryView .lib-sub[hidden] { display: none; }
+#libraryView .lib-sub.active { background: var(--accent-primary); color: var(--on-accent); }
+/* Créateur de pochette [SEVENZ] : l'écran de Spotify n'est pas dans la vidéo. */
+.plcc { position: fixed; inset: 0; z-index: var(--z-layer-5); display: flex; flex-direction: column; background: #121212; transform: translateY(100%); visibility: hidden; transition: transform .3s var(--ease-out), visibility 0s .3s; }
+.plcc.open { transform: none; visibility: visible; transition: transform .3s var(--ease-out); }
+.plcc .pe-head { padding-bottom: 16px; }
+.plcc canvas { display: block; width: min(78vw, 320px); aspect-ratio: 1; margin: 0 auto; }
+.plcc-tools { padding: 20px 16px calc(20px + var(--safe-bottom)); display: flex; flex-direction: column; gap: 16px; }
+.plcc-tools input { height: 40px; padding: 0 12px; border: 0; border-radius: 6px; background: #2a2a2a; color: var(--text-primary); font: 400 15px/1 var(--font); outline: none; }
+.plcc-sw { display: flex; gap: 12px; flex-wrap: wrap; }
+.plcc-sw button { width: 36px; height: 36px; border: 2px solid transparent; border-radius: 50%; cursor: pointer; }
+.plcc-sw button.on { border-color: #fff; }
+.plcc-sw button.mosaic { background: #333 center/cover; display: grid; place-items: center; color: #fff; font-size: 16px; }
+@media (prefers-reduced-motion: reduce) { .pe, .pls-overlay, .pls, .pla, .pla-back, .plc, .plcc, .pe-row.shift { transition: none !important; } }
+</style>
+
+<div class="pe" id="plEdit" role="dialog" aria-modal="true" aria-labelledby="plEditTitle">
+  <div class="pe-head">
+    <button class="pe-pill" onclick="plEditClose()">Annuler</button>
+    <h2 class="pe-title" id="plEditTitle">Modifier la playlist</h2>
+    <div class="pe-hist"><button id="plEditUndo" onclick="plEditUndo()" aria-label="Annuler la dernière modification"><i class="ti ti-arrow-back-up"></i></button><button id="plEditRedo" onclick="plEditRedo()" aria-label="Rétablir"><i class="ti ti-arrow-forward-up"></i></button></div>
+    <button class="pe-pill pe-save" id="plEditSave" onclick="plEditSave()" disabled>Sauvegarder</button>
+  </div>
+  <div class="pe-list" id="plEditList"></div>
+  <div class="pe-foot" id="plEditFoot"></div>
+</div>
+
+<div class="pls-overlay" id="plInfo" onclick="if(event.target===this)plInfoClose()">
+  <div class="pls" role="dialog" aria-modal="true" aria-labelledby="plInfoTitle">
+    <div class="pls-grab"><div class="pls-handle"></div></div>
+    <div class="pli-head">
+      <button onclick="plInfoClose()">Annuler</button>
+      <h2 id="plInfoTitle">Nom et informations</h2>
+      <button class="pli-save" id="plInfoSave" onclick="plInfoSave()" disabled>Sauvegarder</button>
+    </div>
+    <div class="pli-body">
+      <div class="pli-cover" id="plInfoCover"></div>
+      <div class="pli-fields">
+        <input id="plInfoName" maxlength="100" autocomplete="off" aria-label="Nom de la playlist" oninput="plInfoDirty()">
+        <textarea id="plInfoDesc" maxlength="300" placeholder="Ajouter une description" aria-label="Description" oninput="plInfoDirty()"></textarea>
+      </div>
+    </div>
+    <div class="pli-rows">
+      <button class="pli-row" id="plInfoPublic" onclick="plTogglePublic()"></button>
+      <button class="pli-row" onclick="plInfoDelete()"><i class="ti ti-trash"></i><span>Supprimer la playlist</span></button>
+    </div>
+  </div>
+</div>
+
+<div class="plc" id="plCover" role="dialog" aria-modal="true" aria-label="Pochette de la playlist">
+  <button class="plc-close" onclick="plCoverClose()" aria-label="Fermer"><i class="ti ti-x"></i></button>
+  <div class="plc-art" id="plCoverArt"></div>
+  <div class="plc-actions">
+    <button class="plc-create" onclick="plCoverCreateOpen()">Créer une pochette</button>
+    <button class="plc-edit" onclick="plCoverPick()">Modifier la pochette</button>
+  </div>
+  <input type="file" id="plCoverFile" accept="image/*" hidden>
+</div>
+
+<div class="plcc" id="plCoverCreate" role="dialog" aria-modal="true" aria-labelledby="plccTitle">
+  <div class="pe-head">
+    <button class="pe-pill" onclick="plCoverCreateClose()">Annuler</button>
+    <h2 class="pe-title" id="plccTitle">Créer une pochette</h2>
+    <button class="pe-pill pe-save" onclick="plCoverCreateSave()">Enregistrer</button>
+  </div>
+  <canvas id="plccCanvas" width="640" height="640"></canvas>
+  <div class="plcc-tools">
+    <input id="plccText" maxlength="40" autocomplete="off" aria-label="Texte de la pochette" oninput="plccDraw()">
+    <div class="plcc-sw" id="plccSwatches"></div>
+  </div>
+</div>
+
+<script id="pl-spotify-screens-js">
+let librarySub = null;   // sous-filtre des playlists : 'mine' (Par vous) | 'sevenz' (Par SEVENZ)
+function setLibrarySub(v) { librarySub = librarySub === v ? null : v; tapFeedback(); renderLibraryView(); }
+// ── Utilitaires ────────────────────────────────────────────────────
+function _plGet(id) { return S.playlists.find(p => p.id === (id || S.currentPlaylistId)); }
+function _plMine(pl) { return pl && !pl.smart && (!pl.ownerId || pl.ownerId === _currentUser?.uid); }
+function _plRefresh(id) {
+  savePlaylists(); renderSidebarPlaylists();
+  if (typeof renderPlaylistGrid === 'function') renderPlaylistGrid();
+  if (S.currentPlaylistId === id && _currentView() === 'playlist') _openPlaylistDirect(id);
+}
+// Lecture d'un seul titre depuis la vignette (le ▶ posé sur les pochettes de ligne [observé]).
+function plPlaySingle(t) {
+  if (!t) return;
+  S.queue = [t]; S.currentIndex = 0; playTrack(0);
+}
+// Pochette d'une playlist dans un conteneur : image perso, sinon mosaïque, sinon note.
+function _plPaintCover(el, pl) {
+  // Sans image ni pochettes de titres : le même dégradé que la page (.cv3).
+  el.style.backgroundImage = pl.coverImage ? `url(${JSON.stringify(String(pl.coverImage))})` : '';
+  el.classList.toggle('cv3', !pl.coverImage && !playlistArtworks(pl).length);
+  el.innerHTML = pl.coverImage ? '' : playlistCoverInner(pl, '<i class="ti ti-music"></i>');
+}
+// Glisser la poignée d'une feuille vers le bas la ferme [hypothèse : geste iOS standard].
+function _plSheetDrag(sheet, close) {
+  const grab = sheet.querySelector('.pls-grab');
+  if (!grab || grab._plDrag) return; grab._plDrag = true;
+  let y0 = null;
+  grab.addEventListener('pointerdown', e => { y0 = e.clientY; grab.setPointerCapture(e.pointerId); sheet.style.transition = 'none'; });
+  grab.addEventListener('pointermove', e => { if (y0 === null) return; sheet.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`; });
+  const end = e => {
+    if (y0 === null) return;
+    const dy = e.clientY - y0; y0 = null;
+    sheet.style.transition = ''; sheet.style.transform = '';
+    if (dy > 90) close();
+  };
+  grab.addEventListener('pointerup', end); grab.addEventListener('pointercancel', end);
+}
+
+// ── Ordre d'affichage (« Trier ») ─────────────────────────────────
+// Indices de pl.tracks dans l'ordre affiché ; la lecture suit le même ordre.
+const PL_SORTS = { custom: 'Ordre personnalisé', title: 'Titre', artist: 'Artiste', recent: 'Ajoutés récemment' };
+function plOrder(pl) {
+  const idx = pl.tracks.map((_, i) => i), s = pl.sort;
+  const by = f => idx.sort((a, b) => f(pl.tracks[a]).localeCompare(f(pl.tracks[b]), 'fr', { sensitivity: 'base' }) || a - b);
+  if (s === 'title') return by(t => t.title || '');
+  if (s === 'artist') return by(t => _trackArtist(t) || '');
+  if (s === 'recent') return idx.sort((a, b) => (pl.tracks[b].addedAt || b) - (pl.tracks[a].addedAt || a));
+  return idx;
+}
+function plSortSheet(id) {
+  const pl = _plGet(id); if (!pl) return;
+  const cur = pl.sort || 'custom';
+  _openSheet({ cls: 'lib-sheet lib-sort-sheet', label: 'Trier par', icon: 'ti-arrows-down-up', title: 'Trier par',
+    items: Object.entries(PL_SORTS).map(([k, l]) => ({ icon: k === cur ? 'ti-check' : '', label: l, on: k === cur,
+      run: () => { pl.sort = k === 'custom' ? undefined : k; _plRefresh(pl.id); } })) });
+}
+
+// ── Exclure de votre profil d'écoute ───────────────────────────────
+// Les écoutes lancées depuis une playlist exclue ne nourrissent ni les stats,
+// ni les recommandations, ni la rétrospective. On repère la file par référence :
+// dès qu'une autre lecture remplace S.queue, l'exclusion cesse d'elle-même.
+let _plNoProfileQueue = null;
+function plMarkQueue(pl) { _plNoProfileQueue = pl?.noProfile ? S.queue : null; }
+function plQueueExcluded() { return !!_plNoProfileQueue && S.queue === _plNoProfileQueue; }
+function plToggleProfile(id) {
+  const pl = _plGet(id); if (!pl) return;
+  pl.noProfile = !pl.noProfile || undefined;
+  pl.updatedAt = Date.now(); savePlaylists();
+  if (S.queue && S.queue === _plNoProfileQueue && !pl.noProfile) _plNoProfileQueue = null;
+  showToast(pl.noProfile ? 'Exclue de votre profil d’écoute' : 'Incluse dans votre profil d’écoute', 'success');
+}
+
+// ── Publique / privée = affichée ou non sur le profil ──────────────
+function plIsPublic(pl) { return typeof _profilePl !== 'undefined' && !(_profilePl.hidden || []).includes(pl.id); }
+function plSetPublic(pl, on) {
+  if (typeof _profilePl === 'undefined') return;
+  const h = new Set(_profilePl.hidden || []);
+  on ? h.delete(pl.id) : h.add(pl.id);
+  _profilePl.hidden = [...h];
+  saveProfilePl();
+}
+
+// ── Puces de la page et pochette cliquable ─────────────────────────
+function plDecorate(pl) {
+  const detail = document.getElementById('playlistDetail');
+  let chips = document.getElementById('plChips');
+  if (!chips) {
+    chips = document.createElement('div');
+    chips.id = 'plChips'; chips.className = 'pl-chips';
+    detail.querySelector('.detail-actions')?.after(chips);
+  }
+  const mine = _plMine(pl), id = pl.id;
+  chips.innerHTML = mine ? `
+    <button class="pl-chip" onclick="openAddToPlaylistScreen('${id}')"><i class="ti ti-plus"></i>Ajouter</button>
+    <button class="pl-chip" onclick="plEditOpen('${id}')"><i class="ti ti-menu-2"></i>Modifier</button>
+    <button class="pl-chip" onclick="plInfoOpen('${id}')"><i class="ti ti-pencil"></i>Nom et informations</button>
+    <button class="pl-chip" onclick="plSortSheet('${id}')"><i class="ti ti-arrows-sort"></i>Trier</button>
+    <button class="pl-chip" onclick="plEditOpen('${id}',true)"><i class="ti ti-list-check"></i>Sélectionner</button>` : '';
+  chips.style.display = mine && pl.tracks.length ? '' : 'none';
+  const cover = document.getElementById('detailCover');
+  cover.onclick = mine && window.matchMedia('(max-width: 768px)').matches ? () => plCoverOpen(id) : null;
+  cover.style.cursor = mine ? 'pointer' : '';
+  plFindReset();
+}
+
+// ── « Rechercher sur cette page » ──────────────────────────────────
+function _plScroller(el) {
+  for (let n = el; n && n !== document.body; n = n.parentElement) {
+    const s = getComputedStyle(n);
+    if (/(auto|scroll)/.test(s.overflowY) && n.scrollHeight > n.clientHeight) return n;
+  }
+  return document.scrollingElement;
+}
+function plFindReset() {
+  const d = document.getElementById('playlistDetail');
+  d.classList.remove('pl-find-open');
+  const input = document.getElementById('plFindInput');
+  if (input) input.value = '';
+}
+// Filtre à la validation (Entrée), comme toutes les recherches de SEVENZ ;
+// vider le champ réaffiche tout.
+function plFindApply(q) {
+  q = (q || '').trim().toLowerCase();
+  const rows = document.querySelectorAll('#detailTracklist .track');
+  let shown = 0;
+  rows.forEach(r => {
+    const hit = !q || r.textContent.toLowerCase().includes(q);
+    r.classList.toggle('pl-find-hide', !hit); if (hit) shown++;
+  });
+  document.getElementById('plFindEmpty')?.remove();
+  if (q && !shown) document.getElementById('detailTracklist').insertAdjacentHTML('afterbegin', `<div class="pl-find-empty" id="plFindEmpty">Aucun titre ne correspond à « ${esc(q)} ».</div>`);
+}
+(function plFindSetup() {
+  const detail = document.getElementById('playlistDetail');
+  if (!detail || document.getElementById('plFind')) return;
+  detail.querySelector('.detail-header').insertAdjacentHTML('beforebegin',
+    `<form class="pl-find" id="plFind" role="search" onsubmit="event.preventDefault();document.getElementById('plFindInput').blur();plFindApply(document.getElementById('plFindInput').value)">
+      <i class="ti ti-search"></i><input id="plFindInput" type="search" enterkeyhint="search" placeholder="Rechercher sur cette page" autocomplete="off" aria-label="Rechercher sur cette page" oninput="if(!this.value)plFindApply('')">
+    </form>`);
+  let y0 = null, sc = null;
+  detail.addEventListener('touchstart', e => {
+    if (!window.matchMedia('(max-width: 768px)').matches || detail.classList.contains('pl-find-open')) { y0 = null; return; }
+    sc = _plScroller(detail);
+    y0 = sc.scrollTop <= 0 ? e.touches[0].clientY : null;
+  }, { passive: true });
+  detail.addEventListener('touchmove', e => {
+    if (y0 === null || sc.scrollTop > 0) return;
+    if (e.touches[0].clientY - y0 > 70) { detail.classList.add('pl-find-open'); y0 = null; tapFeedback(); }
+  }, { passive: true });
+})();
+
+// ── Menu ⋯ de la playlist [observé] ───────────────────────────────
+function plOptionsSheet(id) {
+  const pl = _plGet(id); if (!pl) return;
+  const mine = _plMine(pl);
+  _openSheet({ cls: 'lib-sheet', label: `Options pour ${pl.name}`, cover: pl.coverImage || playlistArtworks(pl, 1)[0] || '', icon: 'ti-music',
+    title: pl.name, sub: mine ? (plIsPublic(pl) ? 'Playlist publique' : 'Playlist privée') : 'Playlist',
+    items: [
+      { icon: 'ti-share-2', label: 'Partager', run: () => sharePlaylist() },
+      { icon: 'ti-circle-arrow-down', label: 'Télécharger', run: () => downloadPlaylistOffline(pl.id) },
+      mine && { icon: 'ti-circle-plus', label: 'Ajouter à cette playlist', run: () => openAddToPlaylistScreen(pl.id) },
+      mine && pl.tracks.length && { icon: 'ti-menu-2', label: 'Modifier la playlist', run: () => plEditOpen(pl.id) },
+      mine && { icon: 'ti-pencil', label: 'Nom et informations', run: () => plInfoOpen(pl.id) },
+      mine && { icon: 'ti-photo-edit', label: 'Créer une pochette', run: () => plCoverCreateOpen(pl.id) },
+      pl.smart && { icon: 'ti-refresh', label: 'Régénérer', run: () => refreshDiscoverWeekly(pl.id) },
+      { icon: pl.noProfile ? 'ti-circle-check' : 'ti-circle-x', label: pl.noProfile ? 'Inclure dans votre profil d’écoute' : 'Exclure cette playlist de votre profil d’écoute', run: () => plToggleProfile(pl.id) },
+    ] });
+}
+
+// ── Écran « Modifier la playlist » ─────────────────────────────────
+let _pe = null;   // { id, orig, list, undo, redo, sel }
+function plEditOpen(id, selecting) {
+  const pl = _plGet(id); if (!pl || !_plMine(pl)) return;
+  _pe = { id: pl.id, orig: pl.tracks.slice(), list: pl.tracks.slice(), undo: [], redo: [], sel: selecting ? new Set() : null };
+  plEditRender();
+  document.getElementById('plEdit').classList.add('open');
+}
+function plEditClose() {
+  document.getElementById('plEdit').classList.remove('open');
+  _pe = null;
+}
+function _peChanged() { return _pe.list.length !== _pe.orig.length || _pe.list.some((t, i) => t !== _pe.orig[i]); }
+function _peCommit(next) { _pe.undo.push(_pe.list); _pe.redo = []; _pe.list = next; plEditRender(); }
+function plEditUndo() { if (!_pe?.undo.length) return; _pe.redo.push(_pe.list); _pe.list = _pe.undo.pop(); plEditRender(); }
+function plEditRedo() { if (!_pe?.redo.length) return; _pe.undo.push(_pe.list); _pe.list = _pe.redo.pop(); plEditRender(); }
+function plEditRemove(i) { const n = _pe.list.slice(); n.splice(i, 1); _peCommit(n); }
+function plEditToggleSel(i) { _pe.sel.has(i) ? _pe.sel.delete(i) : _pe.sel.add(i); plEditRender(); }
+function plEditSelectMode(on) { _pe.sel = on ? new Set() : null; plEditRender(); }
+function plEditRemoveSel() {
+  if (!_pe.sel?.size) return;
+  const n = _pe.list.filter((_, i) => !_pe.sel.has(i));
+  _pe.sel = null; _peCommit(n);
+}
+function plEditRender() {
+  const root = document.getElementById('plEdit');
+  root.classList.toggle('has-hist', _pe.undo.length > 0 || _pe.redo.length > 0);
+  document.getElementById('plEditUndo').disabled = !_pe.undo.length;
+  document.getElementById('plEditRedo').disabled = !_pe.redo.length;
+  document.getElementById('plEditSave').disabled = !_peChanged();
+  const sel = _pe.sel;
+  document.getElementById('plEditList').innerHTML = _pe.list.length ? _pe.list.map((t, i) => `
+    <div class="pe-row" data-i="${i}"${sel ? ` onclick="plEditToggleSel(${i})"` : ''}>
+      ${sel
+        ? `<button class="pe-check${sel.has(i) ? ' on' : ''}" aria-label="${sel.has(i) ? 'Désélectionner' : 'Sélectionner'} ${esc(t.title)}"><i class="ti ti-${sel.has(i) ? 'circle-check-filled' : 'circle'}"></i></button>`
+        : `<button class="pe-del" onclick="plEditRemove(${i})" aria-label="Retirer ${esc(t.title)}"><i class="ti ti-circle-minus"></i></button>`}
+      <button class="pe-thumb" style="${t.thumb ? `background-image:url('${cssUrl(t.thumb)}')` : ''}" onclick="event.stopPropagation();plPlaySingle(_pe.list[${i}])" aria-label="Écouter ${esc(t.title)}"><i class="ti ti-player-play-filled"></i></button>
+      <div class="pe-txt"><div>${esc(t.title)}</div><span>${esc(_trackArtist(t))}</span></div>
+      ${sel ? '' : `<button class="pe-handle" data-i="${i}" aria-label="Déplacer ${esc(t.title)}"><i class="ti ti-menu-2"></i></button>`}
+    </div>`).join('') : '<div class="pe-empty">Cette playlist est vide.</div>';
+  document.getElementById('plEditFoot').innerHTML = sel
+    ? `<button class="pe-pill" onclick="plEditSelectMode(false)">Annuler la sélection</button><button class="pe-pill" onclick="plEditRemoveSel()"${sel.size ? '' : ' disabled'}>Retirer${sel.size ? ` (${sel.size})` : ''}</button>`
+    : `<button class="pe-pill" onclick="plEditSelectMode(true)"${_pe.list.length ? '' : ' disabled'}>Sélectionner</button>`;
+}
+function plEditSave() {
+  const pl = _plGet(_pe?.id); if (!pl || !_peChanged()) return;
+  pl.tracks = _pe.list.slice();
+  pl.updatedAt = Date.now();
+  const id = pl.id;
+  plEditClose();
+  _plRefresh(id);
+  haptic('light');
+}
+// Glisser-déposer par la poignée ≡ : la ligne prise s'éclaircit [observé],
+// les autres s'écartent ; défilement automatique près des bords.
+(function plEditDrag() {
+  const list = document.getElementById('plEditList');
+  let d = null;
+  list.addEventListener('pointerdown', e => {
+    const h = e.target.closest('.pe-handle'); if (!h || !_pe) return;
+    e.preventDefault();
+    const row = h.closest('.pe-row');
+    d = { from: +h.dataset.i, to: +h.dataset.i, row, h: row.offsetHeight, y0: e.clientY, s0: list.scrollTop, y: e.clientY,
+          rows: [...list.querySelectorAll('.pe-row')] };
+    h.setPointerCapture(e.pointerId);
+    row.classList.add('drag');
+    d.rows.forEach(r => r !== row && r.classList.add('shift'));
+    tapFeedback();
+    const tick = () => {
+      if (!d) return;
+      const r = list.getBoundingClientRect(), edge = 56;
+      if (d.y < r.top + edge) list.scrollTop -= 8; else if (d.y > r.bottom - edge) list.scrollTop += 8;
+      move(); d.raf = requestAnimationFrame(tick);
+    };
+    d.raf = requestAnimationFrame(tick);
+  });
+  function move() {
+    const dy = d.y - d.y0 + (list.scrollTop - d.s0);
+    d.row.style.transform = `translateY(${dy}px)`;
+    d.to = Math.max(0, Math.min(d.rows.length - 1, Math.round(d.from + dy / d.h)));
+    d.rows.forEach((r, j) => {
+      if (r === d.row) return;
+      const s = j > d.from && j <= d.to ? -d.h : j < d.from && j >= d.to ? d.h : 0;
+      r.style.transform = s ? `translateY(${s}px)` : '';
+    });
+  }
+  list.addEventListener('pointermove', e => { if (d) { d.y = e.clientY; move(); } });
+  const end = () => {
+    if (!d) return;
+    cancelAnimationFrame(d.raf);
+    const { from, to } = d; d = null;
+    if (from !== to) { const n = _pe.list.slice(); n.splice(to, 0, n.splice(from, 1)[0]); _peCommit(n); }
+    else plEditRender();
+  };
+  list.addEventListener('pointerup', end); list.addEventListener('pointercancel', end);
+})();
+
+// ── Feuille « Nom et informations » ────────────────────────────────
+let _pli = null;   // { id, cover } — cover : undefined = inchangée
+function plInfoOpen(id) {
+  const pl = _plGet(id); if (!pl || !_plMine(pl)) return;
+  _pli = { id: pl.id, pub: plIsPublic(pl) };
+  document.getElementById('plInfoName').value = pl.name;
+  document.getElementById('plInfoDesc').value = pl.description || '';
+  const cover = document.getElementById('plInfoCover');
+  _plPaintCover(cover, pl);
+  cover.insertAdjacentHTML('beforeend', `<button class="pli-pen" onclick="plCoverOpen('${pl.id}')" aria-label="Modifier la pochette"><i class="ti ti-pencil"></i></button>`);
+  plInfoPaintPublic();
+  plInfoDirty();
+  const ov = document.getElementById('plInfo');
+  _plSheetDrag(ov.querySelector('.pls'), plInfoClose);
+  ov.classList.add('open');
+}
+function plInfoPaintPublic() {
+  document.getElementById('plInfoPublic').innerHTML = _pli.pub
+    ? '<i class="ti ti-lock"></i><span>Rendre privée</span>'
+    : '<i class="ti ti-world"></i><span>Rendre publique</span>';
+}
+function plInfoDirty() {
+  const pl = _plGet(_pli?.id); if (!pl) return;
+  const name = document.getElementById('plInfoName').value.trim();
+  const desc = document.getElementById('plInfoDesc').value.trim();
+  document.getElementById('plInfoSave').disabled = !name || (name === pl.name && desc === (pl.description || '') && _pli.pub === plIsPublic(pl));
+}
+function plTogglePublic() { _pli.pub = !_pli.pub; plInfoPaintPublic(); plInfoDirty(); }
+function plInfoClose() {
+  document.activeElement?.blur?.();
+  document.getElementById('plInfo').classList.remove('open');
+  _pli = null;
+}
+function plInfoSave() {
+  const pl = _plGet(_pli?.id); if (!pl) return;
+  const name = document.getElementById('plInfoName').value.trim(); if (!name) return;
+  pl.name = name;
+  pl.description = document.getElementById('plInfoDesc').value.trim();
+  pl.updatedAt = Date.now();
+  if (_pli.pub !== plIsPublic(pl)) plSetPublic(pl, _pli.pub);
+  const id = pl.id;
+  plInfoClose();
+  _plRefresh(id);
+}
+async function plInfoDelete() {
+  const id = _pli?.id; if (!id) return;
+  plInfoClose();
+  await confirmDelete(id);
+}
+
+// ── Pochette : plein écran, photo, création ────────────────────────
+let _plcId = null;
+function plCoverOpen(id) {
+  const pl = _plGet(id); if (!pl || !_plMine(pl)) return;
+  _plcId = pl.id;
+  const art = document.getElementById('plCoverArt');
+  _plPaintCover(art, pl);
+  const el = document.getElementById('plCover');
+  el.style.removeProperty('--plc-c');
+  const src = pl.coverImage || playlistArtworks(pl, 1)[0];
+  if (src) getDominantColor(src).then(c => { if (c && _plcId === pl.id) el.style.setProperty('--plc-c', c); });
+  el.classList.add('open');
+}
+function plCoverClose() { document.getElementById('plCover').classList.remove('open'); }
+function plCoverPick() { document.getElementById('plCoverFile').click(); }
+// Image carrée 600 px, JPEG : la pochette part dans le stockage local et le cloud.
+function _plSquareJpeg(img) {
+  const c = document.createElement('canvas'), S2 = 600; c.width = c.height = S2;
+  const s = Math.min(img.width, img.height);
+  c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, S2, S2);
+  return c.toDataURL('image/jpeg', 0.72);
+}
+function _plSetCover(id, dataUrl) {
+  const pl = _plGet(id); if (!pl) return;
+  pl.coverImage = dataUrl; pl.updatedAt = Date.now();
+  _plRefresh(id);
+  if (_pli?.id === id) { const c = document.getElementById('plInfoCover'); const pen = c.querySelector('.pli-pen'); _plPaintCover(c, pl); if (pen) c.appendChild(pen); }
+  if (document.getElementById('plCover').classList.contains('open')) _plPaintCover(document.getElementById('plCoverArt'), pl);
+}
+document.getElementById('plCoverFile').addEventListener('change', function () {
+  const file = this.files[0]; this.value = '';
+  if (!file || !_plcId) return;
+  const id = _plcId, url = URL.createObjectURL(file), img = new Image();
+  img.onload = () => { URL.revokeObjectURL(url); _plSetCover(id, _plSquareJpeg(img)); plCoverClose(); showToast('Pochette modifiée', 'success'); };
+  img.onerror = () => { URL.revokeObjectURL(url); showToast('Image illisible', 'error'); };
+  img.src = url;
+});
+
+// Créateur [SEVENZ] : aplat de couleur ou mosaïque des pochettes, nom en gros.
+const PLCC_COLORS = ['#1e3264', '#e8115b', '#148a08', '#bc5900', '#8d67ab', '#27856a', '#503750', '#e1118c'];
+let _plcc = null;
+function plCoverCreateOpen(id) {
+  const pl = _plGet(id || _plcId); if (!pl || !_plMine(pl)) return;
+  const arts = playlistArtworks(pl, 4);
+  _plcc = { id: pl.id, bg: PLCC_COLORS[0], arts, imgs: [] };
+  document.getElementById('plccText').value = pl.name;
+  document.getElementById('plccSwatches').innerHTML =
+    (arts.length ? `<button class="mosaic" data-bg="mosaic" aria-label="Pochettes des titres" style="background-image:url(${JSON.stringify(String(arts[0])).replace(/"/g, '&quot;')})"><i class="ti ti-layout-grid"></i></button>` : '')
+    + PLCC_COLORS.map(c => `<button data-bg="${c}" style="background:${c}" aria-label="Couleur ${c}"></button>`).join('');
+  document.getElementById('plccSwatches').onclick = e => { const b = e.target.closest('button'); if (!b) return; _plcc.bg = b.dataset.bg; plccDraw(); };
+  // Images chargées en CORS anonyme : sinon le canevas est « sali » et l'export échoue.
+  _plcc.imgs = arts.map(src => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => plccDraw(); im.onerror = () => { im._bad = true; }; im.src = src; return im; });
+  plccDraw();
+  plCoverClose();
+  document.getElementById('plCoverCreate').classList.add('open');
+}
+function plCoverCreateClose() { document.getElementById('plCoverCreate').classList.remove('open'); _plcc = null; }
+function plccDraw() {
+  if (!_plcc) return;
+  const cv = document.getElementById('plccCanvas'), g = cv.getContext('2d'), W = cv.width;
+  document.querySelectorAll('#plccSwatches button').forEach(b => b.classList.toggle('on', b.dataset.bg === _plcc.bg));
+  const imgs = _plcc.imgs.filter(im => im.complete && im.naturalWidth && !im._bad);
+  if (_plcc.bg === 'mosaic' && imgs.length) {
+    const n = imgs.length >= 4 ? 2 : 1, s = W / n;
+    for (let k = 0; k < n * n; k++) { const im = imgs[k % imgs.length], m = Math.min(im.naturalWidth, im.naturalHeight);
+      g.drawImage(im, (im.naturalWidth - m) / 2, (im.naturalHeight - m) / 2, m, m, (k % n) * s, Math.floor(k / n) * s, s, s); }
+    g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 0, W, W);
+  } else { g.fillStyle = _plcc.bg === 'mosaic' ? PLCC_COLORS[0] : _plcc.bg; g.fillRect(0, 0, W, W); }
+  const text = document.getElementById('plccText').value.trim();
+  if (!text) return;
+  g.fillStyle = '#fff'; g.textBaseline = 'bottom';
+  const font = getComputedStyle(document.body).fontFamily;
+  let size = 96;
+  const words = text.split(/\s+/), lines = [];
+  for (;;) {
+    g.font = `800 ${size}px ${font}`;
+    lines.length = 0; let cur = '';
+    for (const w of words) { const t = cur ? cur + ' ' + w : w; if (g.measureText(t).width > W - 80 && cur) { lines.push(cur); cur = w; } else cur = t; }
+    lines.push(cur);
+    if ((lines.length <= 4 && lines.every(l => g.measureText(l).width <= W - 80)) || size <= 40) break;
+    size -= 8;
+  }
+  lines.forEach((l, k) => g.fillText(l, 40, W - 40 - (lines.length - 1 - k) * size * 1.05));
+}
+function plCoverCreateSave() {
+  if (!_plcc) return;
+  let data;
+  try { data = document.getElementById('plccCanvas').toDataURL('image/jpeg', 0.8); }
+  catch (e) { _plcc.bg = PLCC_COLORS[0]; plccDraw(); showToast('Les pochettes des titres ne peuvent pas servir de fond : couleur appliquée', 'info'); return; }
+  const id = _plcc.id;
+  plCoverCreateClose();
+  _plSetCover(id, data);
+  showToast('Pochette créée', 'success');
+}
+
+// ── Feuille « Ajouter à la playlist » ──────────────────────────────
+let _plaTab = 'reco';
+function openAddToPlaylistScreen(plId) {
+  const screen = document.getElementById('cplAdd');
+  screen.dataset.pl = plId;
+  screen.classList.remove('finding');
+  _plSheetDrag(screen, closeAddToPlaylistScreen);
+  document.getElementById('cplAddBack').classList.add('open');
+  screen.classList.add('open');
+  plaTab('reco');
+}
+function closeAddToPlaylistScreen() {
+  const screen = document.getElementById('cplAdd');
+  document.activeElement?.blur?.();
+  screen.classList.remove('open', 'finding');
+  document.getElementById('cplAddBack').classList.remove('open');
+  if (S.currentPlaylistId === screen.dataset.pl && _currentView() === 'playlist') _openPlaylistDirect(screen.dataset.pl);
+}
+function _plaList(tracks, src, target, empty) {
+  const plId = document.getElementById('cplAdd').dataset.pl;
+  _cplRows[src] = tracks;
+  target.innerHTML = tracks.length ? tracks.map((t, i) => cplRowHtml(t, i, plId, src)).join('') : `<div class="cpl-msg">${empty}</div>`;
+  target.querySelectorAll('.cpl-row-thumb').forEach((th, i) => {
+    th.setAttribute('role', 'button'); th.tabIndex = 0;
+    th.setAttribute('aria-label', `Écouter ${tracks[i].title || ''}`);
+    th.innerHTML = '<i class="ti ti-player-play-filled"></i>';
+    th.onclick = () => plPlaySingle(tracks[i]);
+  });
+}
+async function plaTab(tab) {
+  _plaTab = tab;
+  document.querySelectorAll('#cplAdd .pla-tab').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  const body = document.getElementById('cplAddBody'), plId = document.getElementById('cplAdd').dataset.pl;
+  body.scrollTop = 0;
+  if (tab === 'liked') return _plaList(likedDisplayList(), 'screen', body, 'Aucun titre liké pour l’instant.');
+  if (tab === 'recent') return _plaList(lsParse('sevenz_history', []), 'screen', body, 'Rien écouté récemment.');
+  // « Titres » : suggestions tirées de la playlist, sinon de tes écoutes.
+  body.innerHTML = '<div class="cpl-msg"><i class="ti ti-loader-2" style="animation:spin 1s linear infinite"></i></div>';
+  const pl = _plGet(plId);
+  const seed = (pl?.tracks.length && _trackArtist(pl.tracks[Math.floor(Math.random() * pl.tracks.length)])) || getTopArtists(1)[0];
+  const tracks = seed ? await fetchSmartTracks(seed, 20).catch(() => []) : [];
+  if (_plaTab !== 'reco' || document.getElementById('cplAdd').dataset.pl !== plId) return;
+  _plaList(tracks.filter(t => !pl?.tracks.some(x => x.id && x.id === t.id)), 'screen', body, 'Recherchez un titre avec le champ ci-dessous.');
+}
+function plaFindOpen() {
+  const s = document.getElementById('cplAdd');
+  s.classList.add('finding');
+  document.getElementById('plaFindBody').innerHTML = '<div class="pla-find-msg"><strong>Écoutez la musique que vous aimez</strong><span>Recherchez du contenu.</span></div>';
+  const input = document.getElementById('plaFindInput'); input.value = '';
+  setTimeout(() => input.focus(), 60);
+}
+function plaFindClose() {
+  document.getElementById('plaFindInput').blur();
+  document.getElementById('cplAdd').classList.remove('finding');
+  plaTab(_plaTab);   // les ⊕ / ✓ suivent les ajouts faits pendant la recherche
+}
+// Recherche validée explicitement (Entrée / loupe du clavier), jamais à la frappe.
+async function cplSearch(q) {
+  q = (q || '').trim(); if (!q) return;
+  const input = document.getElementById('plaFindInput'), body = document.getElementById('plaFindBody');
+  input.blur();
+  body.innerHTML = '<div class="cpl-msg"><i class="ti ti-loader-2" style="animation:spin 1s linear infinite"></i></div>';
+  const tracks = await fetchSmartTracks(q, 15).catch(() => []);
+  if (input.value.trim() !== q) return;
+  _plaList(tracks, 'screen', body, 'Aucun résultat. Vérifiez l’orthographe ou essayez d’autres mots.');
+}
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (document.getElementById('plCoverCreate').classList.contains('open')) plCoverCreateClose();
+  else if (document.getElementById('plCover').classList.contains('open')) plCoverClose();
+  else if (document.getElementById('plInfo').classList.contains('open')) plInfoClose();
+  else if (document.getElementById('plEdit').classList.contains('open')) plEditClose();
+  else if (document.getElementById('cplAdd').classList.contains('finding')) plaFindClose();
+  else if (document.getElementById('cplAdd').classList.contains('open')) closeAddToPlaylistScreen();
+});
+</script>
+
 
 <!-- ── SPOTIFY IMPORT MODAL ── -->
 <div class="modal-overlay" id="spotifyImportModal">
@@ -5100,7 +5807,8 @@ body:has(#cplAdd.open) .toast { z-index: var(--z-layer-6); }   /* « Ajouté à 
 .pl-track-row.playing .pl-track-name::before,
 .track.playing .t-name::before,
 .album-track.playing .album-track-title::before,
-.result-item.playing .result-title::before {
+.result-item.playing .result-title::before,
+.artist-track.playing .artist-track-title::before {
   content: ''; display: inline-block; width: 13px; height: 12px; margin-right: 8px; vertical-align: -1px;
   background: linear-gradient(var(--accent-primary), var(--accent-primary)) 0 100% / 3px 40% no-repeat,
               linear-gradient(var(--accent-primary), var(--accent-primary)) 50% 100% / 3px 100% no-repeat,
@@ -5110,15 +5818,36 @@ body:has(#cplAdd.open) .toast { z-index: var(--z-layer-6); }   /* « Ajouté à 
 body:not(.audio-playing) .pl-track-row.playing .pl-track-name::before,
 body:not(.audio-playing) .track.playing .t-name::before,
 body:not(.audio-playing) .album-track.playing .album-track-title::before,
-body:not(.audio-playing) .result-item.playing .result-title::before { animation-play-state: paused; }
+body:not(.audio-playing) .result-item.playing .result-title::before,
+body:not(.audio-playing) .artist-track.playing .artist-track-title::before,
+/* [observé Spotify iOS, vidéo 17/12] vert + égaliseur EN MOUVEMENT dès le relâchement,
+   avant même que le son parte : pendant le chargement les barres bougent déjà. */
+:root body.audio-loading .playing :is(.pl-track-name, .t-name, .album-track-title, .result-title, .artist-track-title)::before { animation-play-state: running; }
+/* [observé] géométrie : 3 barres de ~2 px, pas de 4 px (≈10 px de large), hauteur max =
+   hauteur des capitales (~11 px), pied posé sur la ligne de base, ~7 px avant le titre. */
+:root :is(.pl-track-row, .track, .album-track, .result-item, .artist-track).playing :is(.pl-track-name, .t-name, .album-track-title, .result-title, .artist-track-title)::before {
+  width: 10px; height: 11px; margin-right: 7px; vertical-align: baseline;
+  background-size: 2px 40%, 2px 100%, 2px 65%;
+}
+/* [observé] appui sur une ligne de titre : le fond FONCE (≈ #131313 → #010101) dès
+   l'appui, et revient en ~80 ms au relâchement. */
+:root :is(.result-item, .track, .pl-track-row, .artist-track, .album-track, .home-track-row) { transition: background-color 80ms ease-out; }
+/* [SEVENZ, retour de test sur Android 17/12] le noir à 95 % relevé chez Spotify faisait un
+   rectangle noir sur les fonds colorés (haut de playlist, likés) et clignotait pendant le
+   défilement (:active part dès que le doigt se pose). On fonce à 50 % (≈ −9 niveaux sur
+   #131313) et l'appui passe par .sz-pressed, posé seulement si le doigt ne défile pas. */
+:root :is(.result-item, .track, .pl-track-row, .artist-track, .album-track, .home-track-row):active { background-color: transparent; }
+:root :is(.result-item, .track, .pl-track-row, .artist-track, .album-track, .home-track-row).sz-pressed { background-color: rgba(0,0,0,.5); transition-duration: 0s; }
+.artist-track.playing .artist-track-title { color: var(--accent-primary); }
 @keyframes szEq {
-  0%   { background-size: 3px 30%, 3px 100%, 3px 55%; }
-  50%  { background-size: 3px 90%, 3px 35%, 3px 100%; }
-  100% { background-size: 3px 55%, 3px 75%, 3px 25%; }
+  0%   { background-size: 2px 30%, 2px 100%, 2px 55%; }
+  50%  { background-size: 2px 90%, 2px 35%, 2px 100%; }
+  100% { background-size: 2px 55%, 2px 75%, 2px 25%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pl-track-row.playing .pl-track-name::before, .track.playing .t-name::before,
-  .album-track.playing .album-track-title::before, .result-item.playing .result-title::before { animation: none; }
+  .album-track.playing .album-track-title::before, .result-item.playing .result-title::before,
+  .artist-track.playing .artist-track-title::before { animation: none; }
 }
 .result-item.playing .result-title { color: var(--accent-primary); }
 /* L'égaliseur remplace la pastille verte fixe posée sur la vignette. */
@@ -5153,7 +5882,8 @@ body:not(.audio-playing) .result-item.playing .result-title::before { animation-
     left: 8px; right: 8px; height: 56px; padding: 8px 8px 10px;
     border-radius: 6px;
     background: rgb(var(--np-mini-rgb, 42, 42, 42));
-    transition: background-color .4s var(--ease-standard);
+    /* [observé Spotify iOS, vidéo 17/12] la teinte glisse en ~250 ms, douce aux deux bouts. */
+    transition: background-color 250ms ease-in-out;
     overflow: hidden;
   }
   :root .player-left { gap: 8px; }
@@ -6485,6 +7215,7 @@ if (!window.Capacitor || !window.Capacitor.isNativePlatform()) {
       onReady() { restorePlayerState(); },
       onError(e) {
         if (typeof S.currentIndex === 'number') {
+          showLoadingState(false);
           handlePlaybackFailure(S.currentIndex, 'YT error ' + e.data);
         }
       },
@@ -6493,6 +7224,7 @@ if (!window.Capacitor || !window.Capacitor.isNativePlatform()) {
           _skipStreak = 0;
           mSound();
           S.isPlaying = true;
+          if (S.audioLoading) showLoadingState(false);   // le son est confirmé
           updatePlayButton();
           startProgress();
           updateMediaSession(S.currentTrack);
@@ -7457,7 +8189,9 @@ document.querySelectorAll('.cat-card').forEach(card => {
 function playTrack(index, opts) {
   const reqId = ++_playRequestId;
   S._resumePending = null;   // tout lancement remplace la reprise en attente
-  if (navigator.vibrate) navigator.vibrate(10);
+  // Vibration seulement si un doigt vient de toucher l'écran : avant, chaque passage
+  // automatique au titre suivant faisait vibrer le téléphone (poche, voiture).
+  try { if (navigator.vibrate && Date.now() - _lastTap.at < 700) navigator.vibrate(10); } catch (e) {}
   const track = S.queue[index];
   if (!track) { haltPlayback('Plus aucun titre à lire'); return; }
   // L'utilisateur (ou playNext) impose une piste : tout fondu armé devient caduc.
@@ -7482,6 +8216,9 @@ function playTrack(index, opts) {
   document.getElementById('playerTitle').textContent = decodeEntities(track.title);
   setArtistField('playerArtist', track.channel, '-', track.title);
   document.getElementById('playerCover').innerHTML = thumbOf(track) ? `<img src="${esc(dzImg(thumbOf(track), 250))}" alt="">` : '';
+  // Teinte du mini-lecteur : avant, elle n'était recalculée qu'à l'ouverture du plein
+  // écran, et le mini-lecteur gardait la couleur du titre précédent.
+  applyNowPlayingAmbient(track);
   updateNowPlayingPanel();
   if (document.querySelector('.main')?.dataset.view === 'radio') renderRadioView();
 
@@ -7501,9 +8238,12 @@ function playTrack(index, opts) {
     if (reqId !== _playRequestId) return;
     S.player.loadVideoById(track.id);
     if (reqId !== _playRequestId) return;
-    S.isPlaying = true;
-    showLoadingState(false);
-    updatePlayButton();
+    // Titre choisi ≠ son confirmé : on reste en chargement jusqu'à l'état PLAYING
+    // de l'IFrame (onStateChange). Avant, l'égaliseur bougeait avant le premier son.
+    showLoadingState(true);
+    setTimeout(() => {   // garde-fou : jamais de bouton bloqué si PLAYING n'arrive pas
+      if (reqId === _playRequestId && S.audioLoading) { S.isPlaying = false; showLoadingState(false); }
+    }, 10000);
     document.getElementById('progressFill').style.width = '0%';
     updateMediaSession(track);
   } else if (isNative && hasPlugin) {
@@ -7597,6 +8337,10 @@ async function playViaServer(track, reqId, opts) {
 
 // Afficher/masquer l'état de chargement
 function showLoadingState(show) {
+  // État « chargement » lisible partout (S.audioLoading, body.audio-loading). Comme chez
+  // Spotify (vidéo 17/12), l'égaliseur de la ligne choisie bouge déjà pendant ce temps.
+  S.audioLoading = !!show;
+  document.body.classList.toggle('audio-loading', !!show);
   markLoadingRow(show);
   const playBtn = document.getElementById('playBtn');
   if (!playBtn) return;
@@ -7675,16 +8419,74 @@ function syncPlayingMarkers() {
   const norm = s => String(s || '').trim().toLowerCase();
   const title = norm(decodeEntities(t?.title || ''));
   const artist = norm(String(t?.channel || '').split(/[,&]/)[0]);
+  const ROWS = '.pl-track-row, .track, .album-track, .result-item, .artist-track';
+  const wasPlaying = new Set(document.querySelectorAll(ROWS.split(',').map(s => s.trim() + '.playing').join(',')));
   document.querySelectorAll('.pl-track-row, .track').forEach(row => {
     const tid = row.querySelector('[data-thumb-id]')?.dataset.thumbId;
-    if (tid) row.classList.toggle('playing', !!id && tid === id);
+    if (tid) { row.classList.toggle('playing', !!id && tid === id); return; }
+    // Ligne affichée avant que l'identifiant YouTube soit résolu (titres Deezer, likés) :
+    // data-thumb-id est vide, on compare titre + artiste. Avant, ces lignes n'étaient
+    // jamais mises à jour : ni passées en vert, ni éteintes.
+    const name = norm(row.querySelector('.t-name, .pl-track-name')?.textContent);
+    const by = norm(row.querySelector('.t-artist, .pl-track-artist')?.textContent);
+    row.classList.toggle('playing', !!title && name === title && (!artist || by.includes(artist)));
   });
   document.querySelectorAll('.album-track, .result-item').forEach(row => {
     const name = norm(row.querySelector('.album-track-title, .result-title')?.textContent);
     const by = norm(row.querySelector('.album-track-sub, .result-artist')?.textContent);
     row.classList.toggle('playing', !!title && name === title && (!artist || by.includes(artist)));
   });
+  // Titres populaires d'une page artiste : jamais marqués jusqu'ici. Leur sous-titre
+  // est l'album, l'artiste est celui de la page.
+  const pageArtist = norm(typeof _currentArtistName === 'string' ? _currentArtistName : '');
+  document.querySelectorAll('#artistView .artist-track').forEach(row => {
+    const name = norm(row.querySelector('.artist-track-title')?.textContent);
+    row.classList.toggle('playing', !!title && name === title && (!artist || pageArtist.includes(artist) || artist.includes(pageArtist)));
+  });
+  // Le vert ne doit pas être le seul signal : TalkBack / VoiceOver annoncent « en cours ».
+  document.querySelectorAll('.pl-track-row, .track, .album-track, .result-item, .artist-track').forEach(row => {
+    const on = row.classList.contains('playing');
+    if (on !== row.hasAttribute('aria-current')) on ? row.setAttribute('aria-current', 'true') : row.removeAttribute('aria-current');
+  });
+  // [observé Spotify iOS, vidéo 17/12, 60 i/s] la ligne qui perd la lecture redevient
+  // blanche et perd son égaliseur d'un coup, mais son titre revient à sa place en
+  // glissant (~16 px, ~250 ms, courbe douce aux deux bouts). L'entrée, elle, est sèche.
+  if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    wasPlaying.forEach(row => {
+      if (row.classList.contains('playing') || !row.isConnected) return;
+      const el = row.querySelector('.pl-track-name, .t-name, .album-track-title, .result-title, .artist-track-title');
+      el?.animate?.([{ transform: 'translateX(17px)' }, { transform: 'none' }], { duration: 250, delay: 30, easing: 'ease-in-out', fill: 'backwards' });
+    });
+  }
 }
+
+// Appui sur une ligne de titre sans clignotement au défilement : le fond ne fonce
+// qu'après ~90 ms de doigt immobile (comme le délai des listes iOS), ou brièvement
+// sur un toucher rapide. Tout mouvement > 8 px ou un défilement l'annule.
+(() => {
+  const ROW = '.result-item, .track, .pl-track-row, .artist-track, .album-track, .home-track-row';
+  let row = null, timer = 0, x0 = 0, y0 = 0;
+  const clear = () => { clearTimeout(timer); timer = 0; row?.classList.remove('sz-pressed'); row = null; };
+  document.addEventListener('touchstart', e => {
+    clear();
+    if (e.touches.length !== 1) return;
+    const r = e.target.closest?.(ROW);
+    if (!r || e.target.closest('button, a, input')) return;   // ⋯, ⊕ : la ligne ne fonce pas
+    row = r; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+    timer = setTimeout(() => { timer = 0; row?.classList.add('sz-pressed'); }, 90);
+  }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (row && Math.hypot(e.touches[0].clientX - x0, e.touches[0].clientY - y0) > 8) clear();
+  }, { passive: true });
+  document.addEventListener('touchend', () => {
+    if (!row) return;
+    const r = row; row = null;
+    if (timer) { clearTimeout(timer); timer = 0; r.classList.add('sz-pressed'); }   // toucher rapide
+    setTimeout(() => r.classList.remove('sz-pressed'), 80);
+  }, { passive: true });
+  document.addEventListener('touchcancel', clear, { passive: true });
+  document.addEventListener('scroll', clear, { passive: true, capture: true });
+})();
 
 function updatePlayButton() {
   // Les deux boutons lecture/pause doivent suivre le même état : celui de la
@@ -8010,10 +8812,13 @@ function refreshNowPlayingUI() {
   const track = S.currentTrack;
   if (!track) return;
   syncPlayerVisibility();
+  // Après un fondu natif, la ligne verte restait sur le titre précédent.
+  syncPlayingMarkers();
 
   document.getElementById('playerTitle').textContent = decodeEntities(track.title);
   setArtistField('playerArtist', track.channel, '', track.title);
   document.getElementById('playerCover').innerHTML = thumbOf(track) ? `<img src="${esc(dzImg(thumbOf(track), 250))}" alt="">` : '';
+  applyNowPlayingAmbient(track);
   document.getElementById('progressFill').style.width = '0%';
   updateNowPlayingPanel();
 
@@ -9018,7 +9823,9 @@ function saveToHistory(track) {
   history.unshift({ ...track, playedAt: Date.now() }); // timestamp pour "Récents" / "anciens favoris"
   if (history.length > 30) history = history.slice(0, 30);
   localStorage.setItem('sevenz_history', JSON.stringify(history));
-  recordStatsPlay(track);
+  // Playlist « exclue de votre profil d'écoute » : l'écoute reste dans Récents,
+  // mais ne compte ni dans les stats, ni pour les recommandations, ni la rétrospective.
+  if (!(typeof plQueueExcluded === 'function' && plQueueExcluded())) recordStatsPlay(track);
 }
 
 const STATS_MAX_TRACKS = 500;
@@ -9033,6 +9840,7 @@ function persistListeningStats() {
   }
   try { localStorage.setItem('sevenz_stats', JSON.stringify(S.stats)); }
   catch (e) { console.warn('[Stats] sauvegarde impossible :', e?.name || e); }
+  if (typeof wrapPersist === 'function') wrapPersist();
 }
 
 function recordStatsPlay(track) {
@@ -9047,6 +9855,7 @@ function recordStatsPlay(track) {
   stats.artists[artist] = (Number(stats.artists[artist]) || 0) + 1;
   const previous = stats.tracks[key] || {};
   stats.tracks[key] = { title: track.title || 'Titre inconnu', artist, thumb: track.thumb || '', count: (Number(previous.count) || 0) + 1 };
+  if (typeof wrapRecordPlay === 'function') wrapRecordPlay(track); // relevé par mois (rétrospective)
   persistListeningStats();
 }
 
@@ -9059,6 +9868,7 @@ function recordListeningTime() {
   _statsTickAt = now;
   if (!S.isPlaying || !S.currentTrack) return;
   S.stats.totalSeconds = (Number(S.stats.totalSeconds) || 0) + elapsed;
+  if (typeof wrapAddSeconds === 'function') wrapAddSeconds(elapsed);
   _statsUnsavedSeconds += elapsed;
   if (_statsUnsavedSeconds >= 10) { _statsUnsavedSeconds = 0; persistListeningStats(); }
 }
@@ -10108,7 +10918,7 @@ function openLibraryItemMenu(i){
   _openSheet({cls:'lib-sheet',label:`Options pour ${item.name}`,cover:item.type==='liked'?'':item.thumb,round:artist,icon:item.type==='liked'?'ti-heart-filled':artist?'ti-user':'ti-music',title:item.name,sub:pl?item.meta.replace(/^Playlist • (?!\d+ titres?$)(.+)$/,'par $1 • Playlist'):item.meta,items:[
     pl&&{icon:'ti-share',label:'Partager',run:sharePl},
     pl&&{icon:'ti-circle-plus',label:'Ajouter à cette playlist',run:()=>openAddToPlaylistScreen(pl.id)},
-    pl&&{icon:'ti-pencil',label:'Nom et informations',run:()=>openEditModal(pl.id)},
+    pl&&{icon:'ti-pencil',label:'Nom et informations',run:()=>CPL_MOBILE.matches&&_plMine(pl)?plInfoOpen(pl.id):openEditModal(pl.id)},
     pl&&{icon:'ti-trash',label:'Supprimer la playlist',run:()=>confirmDelete(pl.id).then(()=>renderLibraryView())},
     {icon:pinned?'ti-pinned-off':'ti-pin',label:`${pinned?'Désépingler':'Épingler'} ${what}`,on:pinned,run:()=>toggleLibraryPin(item.key)},
     artist&&(following?{icon:'ti-user-check',label:'Ne plus suivre',on:true,run:()=>{toggleFollowArtist(item.name);renderLibraryView();}}:{icon:'ti-user-plus',label:'Suivre',run:()=>{toggleFollowArtist(item.name);renderLibraryView();}}),
@@ -10120,6 +10930,8 @@ function renderLibraryView(filter=libraryFilter){
   libraryFilter=filter;
   document.querySelectorAll('#libraryView .lib-chip[data-filter]').forEach(btn=>btn.classList.toggle('active',btn.dataset.filter===filter));
   document.getElementById('libraryFilterBar')?.classList.toggle('filtered',filter!=='all');
+  if(filter!=='playlists')librarySub=null;
+  document.querySelectorAll('#libraryView .lib-sub').forEach(b=>{b.hidden=filter!=='playlists';b.classList.toggle('active',b.dataset.sub===librarySub);});
   document.getElementById('librarySortLabel').textContent=LIBRARY_SORTS[librarySort]||'Récents';
   const grid=libraryLayout==='grid', toggle=document.getElementById('libraryViewToggle');
   if(toggle){ toggle.innerHTML=`<i class="ti ti-${grid?'list':'layout-grid'}"></i>`; toggle.setAttribute('aria-label',grid?'Afficher en liste':'Afficher en grille'); }
@@ -10134,8 +10946,8 @@ function renderLibraryView(filter=libraryFilter){
   const me=(typeof _currentUser!=='undefined'&&_currentUser)?(_currentUser.displayName?.split(' ')[0]||_currentUser.email?.split('@')[0]||''):'';
   let items=[];
   if(filter==='all'||filter==='playlists'){
-    items.push({type:'liked',key:'liked',name:'Titres likés',meta:`Playlist • ${S.favorites.length} titre${S.favorites.length>1?'s':''}`,thumb:'',recent:Infinity,added:Infinity,action:`navigateTo('liked')`});
-    items.push(...S.playlists.map(p=>{const ids=new Set((p.tracks||[]).map(t=>t&&t.id));const n=(p.tracks||[]).length;return{type:'playlist',key:`playlist:${p.id}`,name:p.name,meta:`Playlist • ${me||`${n} titre${n>1?'s':''}`}`,thumb:p.coverImage||'',pl:p,recent:Math.max(p.updatedAt||p.createdAt||0,lastPlayed(h=>ids.has(h.id))),added:p.createdAt||0,action:`openPlaylist('${p.id}')`}}));
+    if(librarySub!=='sevenz')items.push({type:'liked',key:'liked',name:'Titres likés',meta:`Playlist • ${S.favorites.length} titre${S.favorites.length>1?'s':''}`,thumb:'',recent:Infinity,added:Infinity,action:`navigateTo('liked')`});
+    items.push(...S.playlists.filter(p=>!librarySub||(librarySub==='sevenz'?p.smart:_plMine(p))).map(p=>{const ids=new Set((p.tracks||[]).map(t=>t&&t.id));const n=(p.tracks||[]).length;return{type:'playlist',key:`playlist:${p.id}`,name:p.name,meta:`Playlist • ${me||`${n} titre${n>1?'s':''}`}`,thumb:p.coverImage||'',pl:p,recent:Math.max(p.updatedAt||p.createdAt||0,lastPlayed(h=>ids.has(h.id))),added:p.createdAt||0,action:`openPlaylist('${p.id}')`}}));
   }
   if(filter==='all'||filter==='artists')items.push(...artists.map(a=>({type:'artist',key:`artist:${a.name}`,name:a.name,meta:'Artiste',thumb:a.thumb,recent:lastPlayed(h=>cleanArtistName(h.channel)===a.name),added:0,action:`openArtistEncoded('${attrEnc(a.name)}')`})));
   if(filter==='all'||filter==='albums')items.push(...albums.map(a=>({type:'album',key:`album:${a.name}`,name:a.name,meta:`Album • ${a.artist||''}`,thumb:a.thumb,recent:lastPlayed(h=>h.album===a.name),added:0,action:`runExploreSearch(decodeURIComponent('${attrEnc(a.name+' '+(a.artist||''))}'))`})));
@@ -10156,6 +10968,7 @@ function renderLibraryView(filter=libraryFilter){
   body.innerHTML=(items.length?items.map((item,i)=>`<div class="mobile-library-item" data-i="${i}" onclick="if(libPressConsumed())return;${item.action}" oncontextmenu="event.preventDefault();openLibraryItemMenu(+this.dataset.i)" ontouchstart="libPressStart(this)" ontouchmove="libPressEnd()" ontouchend="libPressEnd()" ontouchcancel="libPressEnd()">${cover(item)}<div class="mobile-library-copy"><strong>${esc(item.name)}</strong><span>${pins.has(item.key)?'<i class="ti ti-pin-filled lib-pinned" aria-label="Épinglé"></i>':''}<em>${esc(filter==='all'?item.meta:item.meta.replace(/^(Playlist|Album) • /,''))}</em></span></div></div>`).join(''):'')
     +(!real.length&&filter!=='all'&&filter!=='playlists'?`<div class="empty-state">${query?'Aucun résultat dans ta bibliothèque':filter==='artists'?'Les artistes que tu écoutes ou suis apparaîtront ici':'Les albums que tu écoutes apparaîtront ici'}</div>`:'')
     +(query&&!items.length&&(filter==='all'||filter==='playlists')?'<div class="empty-state">Aucun résultat dans ta bibliothèque</div>':'')
+    +(librarySub&&!real.length&&!query?`<div class="empty-state">${librarySub==='sevenz'?'Les playlists conçues par SEVENZ apparaîtront ici':'Les playlists que tu crées apparaîtront ici'}</div>`:'')
     +addRow;
 }
 function playLibraryFavorite(index){ S.queue=likedDisplayList().map(t=>({...t})); S.currentIndex=index; playTrack(index); }
@@ -11477,6 +12290,7 @@ function renderArtistPage(view, data, opts = {}) {
 
   loadArtistSimilar(data.name);
   bindSpStickyHeader();
+  syncPlayingMarkers();   // le titre en cours peut figurer parmi les populaires
 
   if (heroImg) getDominantColor(heroImg).then(c => {
     const hero = document.getElementById('artistHero');
@@ -11693,7 +12507,7 @@ function _openPlaylistDirect(id) {
     <div class="list-head"><span>#</span><span>Titre</span><span class="r">Durée</span><span></span></div>
     ${pl.tracks.length === 0
       ? `<div class="cpl-empty"><h3>Commençons à créer votre playlist</h3><button class="cpl-pill light" onclick="openAddToPlaylistScreen('${id}')">Ajouter à cette playlist</button></div>`
-      : pl.tracks.map((t,i) => `
+      : plOrder(pl).map(i => { const t = pl.tracks[i]; return `
         <div class="track${S.currentTrack?.id===t.id?' playing':''}" onclick="if(this.classList.contains('swiped')){event.stopPropagation();this.classList.remove('swiped');return;}playFromPlaylist('${id}',${i})">
           <div class="t-idx"><span class="t-num">${i+1}</span><i class="ti ti-player-play-filled t-play-icon"></i></div>
           <div class="t-main">
@@ -11702,7 +12516,7 @@ function _openPlaylistDirect(id) {
           </div>
           <div class="t-dur${t.duration?'':' dur-pending'}" data-dur-id="${t.id||''}">${t.duration?formatTime(t.duration):''}</div>
           ${trackMenuBtn(t, { context: 'playlist', playlistId: id, index: i })}
-        </div>`).join('')}
+        </div>`; }).join('')}
     ${pl.smart ? '' : '<div id="cplRecos"></div>'}`;
   if (!pl.smart) cplLoadRecos(id, document.getElementById('cplRecos'));
 
@@ -11725,6 +12539,7 @@ function _openPlaylistDirect(id) {
   }
   renderSidebarPlaylists();
   hydrateDurations(pl.tracks, savePlaylists);
+  plDecorate(pl);
 }
 
 // Anneau de progression du téléchargement : un cercle qui se remplit (done / total),
@@ -11828,16 +12643,20 @@ function playFromPlaylist(plId, index) {
     console.warn("playFromPlaylist: playlist or track not found", plId, index);
     return;
   }
-  S.queue = [...pl.tracks]; // copie : ne pas muter pl.tracks via la queue
-  S.currentIndex = index;
-  playTrack(index);
+  // Même ordre que l'affichage (« Trier ») ; copie : ne pas muter pl.tracks via la queue.
+  const order = plOrder(pl);
+  S.queue = order.map(i => pl.tracks[i]);
+  S.currentIndex = Math.max(0, order.indexOf(index));
+  plMarkQueue(pl);
+  playTrack(S.currentIndex);
 }
 
 function playPlaylist(id) {
   const pl = S.playlists.find(p => p.id === id);
   if (!pl || !pl.tracks.length) return;
-  S.queue = [...pl.tracks]; // copie : ne pas muter pl.tracks via la queue
+  S.queue = plOrder(pl).map(i => pl.tracks[i]); // ordre affiché ; copie de pl.tracks
   S.currentIndex = 0;
+  plMarkQueue(pl);
   playTrack(0);
 }
 
@@ -11868,40 +12687,8 @@ async function confirmDelete(id) {
 }
 function confirmDeletePlaylist() { if (S.currentPlaylistId) confirmDelete(S.currentPlaylistId); }
 
-// Menu d'options pour mobile (3 dots)
-function showPlaylistOptions() {
-  const pl = S.playlists.find(p => p.id === S.currentPlaylistId);
-  if (!pl) return;
-  
-  const actions = [
-    { icon: 'ti-pencil', label: 'Modifier', action: () => openEditModal() },
-    { icon: 'ti-share', label: 'Partager', action: () => sharePlaylist() },
-    { icon: 'ti-trash', label: 'Supprimer', color: '#ff6b6b', action: () => confirmDeletePlaylist() }
-  ];
-  
-  // Crée une action sheet mobile style native
-  const sheet = document.createElement('div');
-  sheet.className = 'mobile-action-sheet';
-  sheet.innerHTML = `
-    <div class="mas-backdrop" onclick="this.parentElement.remove()"></div>
-    <div class="mas-content">
-      <div class="mas-header">${esc(pl.name)}</div>
-      ${actions.map(a => `
-        <button class="mas-btn" style="${a.color ? 'color:' + a.color : ''}" onclick="(${a.action})(); this.closest('.mobile-action-sheet').remove()">
-          <i class="ti ${a.icon}"></i> ${a.label}
-        </button>
-      `).join('')}
-      <button class="mas-cancel" onclick="this.closest('.mobile-action-sheet').remove()">Annuler</button>
-    </div>
-  `;
-  document.body.appendChild(sheet);
-  
-  // Animation d'entrée
-  requestAnimationFrame(() => {
-    sheet.querySelector('.mas-backdrop').style.opacity = '1';
-    sheet.querySelector('.mas-content').style.transform = 'translateY(0)';
-  });
-}
+// Menu ⋯ de la playlist (mobile) : feuille façon Spotify, bloc « pl-spotify-screens-js ».
+function showPlaylistOptions() { plOptionsSheet(S.currentPlaylistId); }
 
 function sharePlaylist() {
   if (!S.currentPlaylistId) return;
@@ -12248,11 +13035,97 @@ function cplAddTrack(plId, src, i, btn) {
   pl.tracks.push({id:t.id,title:t.title,channel:t.channel,thumb:t.thumb,duration:t.duration||null,addedBy:_currentUser?{uid:_currentUser.uid,name:_currentUser.displayName||_currentUser.email||'Membre'}:null,addedAt:Date.now()});
   pl.updatedAt = Date.now();
   savePlaylists(); renderSidebarPlaylists();
-  if (btn) { btn.classList.add('done'); btn.innerHTML = '<i class="ti ti-check"></i>'; btn.setAttribute('aria-label', 'Déjà ajouté'); }
-  showToast(`Ajouté à « ${pl.name} »`);
+  // Vibration légère : ressentie sur Spotify iPhone lors des tests à l'ajout (type et instant
+  // exacts invisibles en vidéo : impact léger au toucher = hypothèse).
+  haptic('light');
+  if (btn) { cplCheckAnim(btn); btn.setAttribute('aria-label', 'Déjà ajouté'); }
+  if (btn && src === 'screen') cplInsertSimilar(t, btn.closest('.cpl-row'), plId);
+  // [observé Spotify iOS] aucun message dans la feuille d'ajout : l'animation suffit.
+  // La page de la playlist (recommandations) garde le sien, faute de référence.
+  if (src === 'page') showToast(`Ajouté à « ${pl.name} »`);
   // La page de la playlist se remplit au fil des ajouts (le titre quitte les
   // recos pour la liste, comme chez Spotify).
   if (S.currentPlaylistId === plId) _openPlaylistDirect(plId);
+}
+// ⊕ → ✓, relevé image par image sur Spotify iOS (vidéo du 17/12, 60 i/s ;
+// docs/OBSERVATIONS-SPOTIFY-IOS-17-12.md). t = 0 au toucher :
+//   0–50 ms   le rond se remplit de vert (même taille, aucun rebond)
+//   50–116    le + se réduit en point puis disparaît
+//   ~150      le ✓ apparaît en ~33 ms
+//   166–516   anneau vert sombre qui s'élargit (×1,2 → ×1,95) et s'efface
+//   183–430   étincelles blanches et vertes projetées, surtout vers le haut
+// Transform et opacité seulement ; mouvement réduit : état final direct.
+function cplCheckAnim(btn) {
+  const done = () => { btn.classList.add('done'); btn.innerHTML = '<i class="ti ti-check"></i>'; };
+  if (!btn.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { done(); return; }
+  const E = 'cubic-bezier(.3,0,0,1)';
+  btn.classList.add('done', 'cpl-anim');
+  btn.innerHTML = '<i class="ti ti-plus cpl-fx-plus"></i>';
+  btn.animate([{ backgroundColor: 'transparent', borderColor: 'rgba(255,255,255,.6)', color: 'var(--text-primary)' }, { backgroundColor: 'var(--accent-primary)', borderColor: 'var(--accent-primary)', color: 'var(--on-accent)' }], { duration: 50, easing: 'linear' });
+  const plus = btn.firstElementChild;
+  plus.animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.25)', opacity: 1, offset: .8 }, { transform: 'scale(0)', opacity: 0 }], { duration: 66, delay: 50, easing: E, fill: 'forwards' });
+  setTimeout(() => {
+    if (!btn.isConnected) return;
+    btn.innerHTML = '<i class="ti ti-check"></i>';
+    btn.firstElementChild.animate([{ transform: 'scale(.4)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 33, easing: 'ease-out' });
+    const ring = document.createElement('span'); ring.className = 'cpl-fx-ring'; btn.appendChild(ring);
+    ring.animate([{ transform: 'scale(1.2)', opacity: 1 }, { transform: 'scale(1.65)', opacity: .8, offset: .43 }, { transform: 'scale(1.95)', opacity: 0 }], { duration: 350, delay: 16, easing: 'ease-out', fill: 'both' }).finished.finally(() => ring.remove());
+    // Étincelles : 9 points, éventail vers le haut (−165° à −15°) + deux latéraux.
+    // Distances relevées sur un rond de 22 px, ramenées au nôtre (32 px, ×1,45).
+    const ang = [-170, -150, -130, -112, -98, -84, -70, -52, -32, -12, 12, 168];
+    ang.forEach((a, k) => {
+      const d = document.createElement('span'); d.className = 'cpl-fx-dot' + (k % 3 === 0 ? ' w' : ''); btn.appendChild(d);
+      const r0 = 15, r1 = 24 + (k % 3) * 4, rad = a * Math.PI / 180;
+      const at = r => `translate(${(Math.cos(rad) * r).toFixed(1)}px, ${(Math.sin(rad) * r).toFixed(1)}px)`;
+      d.animate([{ transform: at(r0), opacity: 1 }, { transform: at(r1), opacity: 1, offset: .5 }, { transform: at(r1 + 4), opacity: 0 }], { duration: 250, delay: 33 + (k % 2) * 16, easing: 'ease-out', fill: 'both' }).finished.finally(() => d.remove());
+    });
+    setTimeout(() => btn.classList.remove('cpl-anim'), 450);
+  }, 150);
+}
+// Après un ajout dans la feuille, deux titres proches s'insèrent juste sous le titre
+// ajouté (Spotify iOS, vidéo du 17/12 : « Kiss Me » → « Lovefool », « Fade Into You »).
+// [observé] 2 lignes, qui sortent de DERRIÈRE la ligne ajoutée et glissent vers le bas ;
+// les lignes suivantes descendent d'autant. Début ≈ 116 ms après le toucher, ~320 ms,
+// décélération (gros pas d'abord, puis 1 px par image). Source des titres : artistes
+// proches (serveur /artist), un titre officiel chacun = [SEVENZ], Spotify ne dit pas d'où
+// viennent les siens. Chez Spotify ils arrivent en 116 ms ; ici, quand le réseau répond.
+async function cplInsertSimilar(t, row, plId) {
+  if (!row) return;
+  const t0 = performance.now();
+  const norm = s => String(s || '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, '').trim();
+  try {
+    const shown = new Set(_cplRows.screen.map(x => x.id));
+    const shownTitles = new Set(_cplRows.screen.map(x => norm(x.title)));
+    const pl = S.playlists.find(p => p.id === plId);
+    pl?.tracks.forEach(x => { shown.add(x.id); shownTitles.add(norm(x.title)); });
+    const data = await fetchArtistData(_trackArtist(t));
+    const names = (data.related || []).map(a => a.name).filter(Boolean).slice(0, 4);
+    const picks = [];
+    for (const lists of await Promise.all(names.slice(0, 3).map(n => fetchSmartTracks(n, 5)))) {
+      const pick = lists.find(x => x.id && !shown.has(x.id) && !shownTitles.has(norm(x.title)));
+      if (pick) { picks.push(pick); shown.add(pick.id); shownTitles.add(norm(pick.title)); }
+      if (picks.length === 2) break;
+    }
+    if (!picks.length || !row.isConnected || !document.getElementById('cplAdd')?.classList.contains('open')) return;
+    const wait = 116 - (performance.now() - t0);
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    if (!row.isConnected) return;
+    // Indices ajoutés en fin de tableau : les onclick déjà rendus restent valables.
+    const html = picks.map(p => { _cplRows.screen.push(p); return cplRowHtml(p, _cplRows.screen.length - 1, plId, 'screen'); }).join('');
+    const after = [];
+    for (let n = row.nextElementSibling; n; n = n.nextElementSibling) after.push(n);
+    row.insertAdjacentHTML('afterend', html);
+    const added = [];
+    for (let n = row.nextElementSibling, k = 0; n && k < picks.length; n = n.nextElementSibling, k++) added.push(n);
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || !row.animate) return;
+    const h = row.getBoundingClientRect().height, dy = h * added.length;
+    const bg = getComputedStyle(document.getElementById('cplAdd')).backgroundColor;
+    Object.assign(row.style, { position: 'relative', zIndex: '2', background: bg });
+    const opt = { duration: 320, easing: 'cubic-bezier(0,0,.2,1)' };
+    added.forEach((el, k) => { el.style.position = 'relative'; el.style.zIndex = '1'; el.animate([{ transform: `translateY(${-(k + 1) * h}px)` }, { transform: 'none' }], opt); });
+    after.forEach(el => el.animate([{ transform: `translateY(${-dy}px)` }, { transform: 'none' }], opt));
+    setTimeout(() => { row.style.removeProperty('z-index'); row.style.removeProperty('background'); row.style.removeProperty('position'); added.forEach(el => { el.style.removeProperty('z-index'); el.style.removeProperty('position'); }); }, 360);
+  } catch (e) { console.warn('[Ajout] titres proches indisponibles', e); }
 }
 // Titres recommandés : tirés des artistes les plus écoutés (comme « Basé sur
 // tes écoutes »). Rien d'écouté encore → pas de section, plutôt qu'une liste
@@ -12265,40 +13138,7 @@ async function cplLoadRecos(plId, target) {
   _cplRows.page = tracks;
   target.innerHTML = `<div class="cpl-recos"><h4>Titres recommandés</h4><p>Basés sur tes écoutes</p>${tracks.map((t, i) => cplRowHtml(t, i, plId, 'page')).join('')}</div>`;
 }
-function openAddToPlaylistScreen(plId) {
-  const screen = document.getElementById('cplAdd');
-  screen.dataset.pl = plId;
-  screen.querySelector('input').value = '';
-  const body = document.getElementById('cplAddBody');
-  body.innerHTML = '<div class="cpl-msg">Recherchez un titre ou un artiste, puis validez.</div>';
-  screen.classList.add('open');
-  const artist = getTopArtists(1)[0];
-  if (artist) fetchSmartTracks(artist, 12).then(tracks => {
-    if (!tracks.length || !screen.classList.contains('open') || screen.querySelector('input').value) return;
-    _cplRows.screen = tracks;
-    body.innerHTML = `<div class="cpl-recos" style="padding-top:8px"><h4>Recommandés</h4><p>Basés sur tes écoutes</p>${tracks.map((t, i) => cplRowHtml(t, i, plId, 'screen')).join('')}</div>`;
-  });
-}
-function closeAddToPlaylistScreen() {
-  const screen = document.getElementById('cplAdd');
-  screen.querySelector('input').blur();
-  screen.classList.remove('open');
-  if (S.currentPlaylistId === screen.dataset.pl) _openPlaylistDirect(screen.dataset.pl);
-}
-// Recherche validée explicitement (Entrée / loupe du clavier), jamais à la frappe.
-async function cplSearch(q) {
-  q = (q || '').trim(); if (!q) return;
-  const screen = document.getElementById('cplAdd'), plId = screen.dataset.pl;
-  const body = document.getElementById('cplAddBody');
-  screen.querySelector('input').blur();
-  body.innerHTML = '<div class="cpl-msg"><i class="ti ti-loader-2" style="animation:spin 1s linear infinite"></i></div>';
-  const tracks = await fetchSmartTracks(q, 15);
-  if (screen.querySelector('input').value.trim() !== q) return;
-  _cplRows.screen = tracks;
-  body.innerHTML = tracks.length
-    ? tracks.map((t, i) => cplRowHtml(t, i, plId, 'screen')).join('')
-    : '<div class="cpl-msg">Aucun résultat. Vérifiez l’orthographe ou essayez d’autres mots.</div>';
-}
+// openAddToPlaylistScreen, closeAddToPlaylistScreen, cplSearch : bloc « pl-spotify-screens-js ».
 
 function openCreateModal() {
   if (CPL_MOBILE.matches) { openCreateSheet(); return; }
@@ -14080,6 +14920,7 @@ function loadHomeExtras() {
   });
 
   let html = `<div class="mobile-quick-grid">${quickCards.join('')}</div>`;
+  if (typeof wrapHomeBanner === 'function') html += wrapHomeBanner();
 
   // Les premiers sont déjà dans la grille du haut : on ne les répète pas.
   if (recents.length > QUICK_RECENTS) {
@@ -15147,6 +15988,7 @@ function closeTopLayer() {
   const layers = [
     // Menu « ⋯ » (z-index 10040) : au-dessus de tout le reste, y compris du
     // lecteur plein écran, de Transitions et du panneau de file d'attente.
+    ['wrapStory',           'open',   () => closeWrapStory()],
     ['trackSheet',          'open',   () => closeTrackMenu()],
     // Parcours « Créer une playlist » (z-index 10030-10032).
     ['cplAdd',              'open',   () => closeAddToPlaylistScreen()],
@@ -16616,6 +17458,8 @@ function openListeningStats() {
 }
 
 function renderListeningStats() {
+  // Page par période (année / mois) + rétrospective : bloc #sevenz-wrap en fin de fichier.
+  if (typeof renderWrapStats === 'function') return renderWrapStats();
   const stats = S.stats || { artists: {}, tracks: {}, totalSeconds: 0 };
   const topArtists = Object.entries(stats.artists || {}).sort((a, b) => Number(b[1]) - Number(a[1])).slice(0, 5);
   const topTracks = Object.entries(stats.tracks || {}).sort((a, b) => Number(b[1].count) - Number(a[1].count)).slice(0, 10);
@@ -18950,7 +19794,9 @@ body.sz-edge-page .edge-back-ind { display: none; }
       const from = cur ? cur.v : target;
       el.replaceChild(svg, i);
       cur?.stop(); cur = new Val(from, v => ppDraw(poly, v)); ppDraw(poly, from);
-      if (from !== target) cur.to(target, { dur: 220 }); 
+      // [observé Spotify iOS, vidéo 17/12, 60 i/s] lecture ⇄ pause change d'une image à
+      // la suivante, sans morphing : on dessine directement la forme d'arrivée.
+      if (from !== target) { cur.set ? cur.set(target) : (cur.v = target); ppDraw(poly, target); }
     };
     new MutationObserver(m => { if (el.querySelector('i')) apply(); }).observe(el, { childList: true });
     apply();
@@ -19014,6 +19860,667 @@ body.sz-edge-page .edge-back-ind { display: none; }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   window.SZ_MOTION = { Val, bez, render, P, get prepared() { return prepared; } };
+})();
+</script>
+<style id="sevenz-wrap-css">
+/* ── RÉTROSPECTIVE ────────────────────────────────────────────────────
+   Page « Mes stats » par période (année / mois) + récit plein écran façon
+   Wrapped. Composition : grands chiffres alignés à gauche, filets, aplats de
+   la palette de contenu des radios (RADIO_COLORS), personne = cercle,
+   pochette = carré. */
+#statsBody { padding-bottom: 32px; }
+.wr-periods { display: flex; gap: var(--sp-3); overflow-x: auto; scrollbar-width: none; padding: var(--sp-2) 0 var(--sp-5); margin: 0 calc(-1 * var(--sp-5)); padding-left: var(--sp-5); padding-right: var(--sp-5); }
+.wr-periods::-webkit-scrollbar { display: none; }
+.wr-chip { flex: 0 0 auto; height: var(--size-chip-h); padding: 0 14px; border: 0; border-radius: var(--r-pill); background: var(--c-surface-2); color: var(--c-text); font: var(--fw-medium) var(--fs-body)/1 var(--font); cursor: pointer; }
+.wr-chip[aria-selected="true"] { background: var(--c-accent); color: var(--c-on-accent); }
+.wr-chip:active { filter: var(--press-dim); }
+
+.wr-launch { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--sp-4); width: 100%; min-height: 132px; padding: var(--sp-5); border: 0; border-radius: var(--r-object); text-align: left; cursor: pointer; color: #121212; font-family: var(--font); }
+.wr-launch:active { filter: var(--press-dim); }
+.wr-launch-k { grid-column: 1 / -1; align-self: start; font-size: var(--fs-small); font-weight: var(--fw-bold); }
+.wr-launch-t { font-size: clamp(28px, 8vw, 40px); font-weight: var(--fw-heavy); letter-spacing: -.03em; line-height: 1; }
+.wr-launch-go { width: 48px; height: 48px; border-radius: var(--r-round); background: #121212; color: #fff; display: grid; place-items: center; font-size: 22px; }
+.wr-launch[disabled] { opacity: .7; cursor: progress; }
+
+.wr-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: var(--sp-7) 0 var(--sp-8); border-top: 1px solid rgba(255,255,255,.16); }
+.wr-fig { padding: var(--sp-4) var(--sp-3) 0 0; }
+.wr-fig + .wr-fig { padding-left: var(--sp-4); border-left: 1px solid rgba(255,255,255,.16); }
+.wr-fig b { display: block; font-size: clamp(22px, 6.4vw, 30px); font-weight: var(--fw-heavy); letter-spacing: -.02em; line-height: 1.05; font-variant-numeric: tabular-nums; color: var(--c-text); }
+.wr-fig span { display: block; margin-top: var(--sp-2); font-size: var(--fs-caption); color: var(--c-text-subdued); }
+
+.wr-sec { margin-bottom: var(--sp-8); }
+.wr-sec > h2 { margin-bottom: var(--sp-2); }
+.wr-sub { font-size: var(--fs-small); color: var(--c-text-subdued); margin-bottom: var(--sp-4); }
+
+.wr-hero { display: grid; grid-template-columns: 132px 1fr; gap: var(--sp-5); align-items: center; cursor: pointer; }
+.wr-hero-pic { width: 132px; height: 132px; border-radius: var(--r-round); overflow: hidden; background: var(--c-surface-2); display: grid; place-items: center; font-size: 48px; font-weight: var(--fw-heavy); color: var(--c-text-subdued); }
+.wr-hero-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wr-hero-name { font-size: clamp(24px, 7vw, 34px); font-weight: var(--fw-heavy); letter-spacing: -.02em; line-height: 1.05; color: var(--c-text); overflow-wrap: anywhere; }
+.wr-hero-meta { margin-top: var(--sp-3); font-size: var(--fs-body); color: var(--c-text-subdued); }
+
+.wr-row { display: grid; grid-template-columns: 22px var(--size-row-thumb) 1fr auto; align-items: center; gap: var(--sp-4); min-height: 64px; padding: var(--sp-2) 0; cursor: pointer; }
+.wr-row:active { filter: var(--press-dim); }
+.wr-rank { font-size: var(--fs-title-s); font-weight: var(--fw-bold); color: var(--c-text-subdued); text-align: right; font-variant-numeric: tabular-nums; }
+.wr-thumb { width: var(--size-row-thumb); height: var(--size-row-thumb); border-radius: var(--r-object); overflow: hidden; background: var(--c-surface-2); display: grid; place-items: center; color: var(--c-text-faint); }
+.wr-thumb.is-person { border-radius: var(--r-round); }
+.wr-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wr-txt { min-width: 0; }
+.wr-name, .wr-meta { display: block; }
+.wr-name { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--c-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wr-meta { margin-top: 2px; font-size: var(--fs-small); color: var(--c-text-subdued); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wr-count { font-size: var(--fs-small); color: var(--c-text-subdued); font-variant-numeric: tabular-nums; }
+.wr-actions { display: flex; gap: var(--sp-3); flex-wrap: wrap; margin-top: var(--sp-4); }
+.wr-btn { height: 36px; padding: 0 16px; border-radius: var(--r-pill); border: 1px solid rgba(255,255,255,.5); background: transparent; color: var(--c-text); font: var(--fw-bold) var(--fs-small)/1 var(--font); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.wr-btn.is-play { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-on-accent); }
+.wr-btn:active { filter: var(--press-dim); }
+
+.wr-genre { display: grid; grid-template-columns: 1fr auto; gap: var(--sp-2) var(--sp-4); align-items: baseline; padding: var(--sp-3) 0; }
+.wr-genre-name { font-size: var(--fs-title-s); font-weight: var(--fw-bold); color: var(--c-text); }
+.wr-genre-pct { font-size: var(--fs-small); color: var(--c-text-subdued); font-variant-numeric: tabular-nums; }
+.wr-genre-bar { grid-column: 1 / -1; height: 4px; background: var(--c-surface-2); }
+.wr-genre-bar i { display: block; height: 100%; background: var(--c-text); }
+.wr-genre-wait { font-size: var(--fs-small); color: var(--c-text-subdued); padding: var(--sp-3) 0; }
+
+.wr-months { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; align-items: end; height: 120px; margin: var(--sp-4) 0 var(--sp-2); border-bottom: 1px solid rgba(255,255,255,.16); }
+.wr-mbar { background: var(--c-surface-2); min-height: 2px; }
+.wr-mbar.is-top { background: var(--c-text); }
+.wr-mlabels { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; font-size: 10.5px; color: var(--c-text-faint); text-align: center; margin-bottom: var(--sp-4); }
+.wr-mrow { display: grid; grid-template-columns: 92px 1fr auto; gap: var(--sp-4); align-items: baseline; padding: 10px 0; border-top: 1px solid rgba(255,255,255,.08); cursor: pointer; }
+.wr-mrow-m { font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--c-text); text-transform: capitalize; }
+.wr-mrow-a { font-size: var(--fs-small); color: var(--c-text-subdued); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wr-mrow-min { font-size: var(--fs-small); color: var(--c-text-subdued); font-variant-numeric: tabular-nums; }
+.wr-note { font-size: var(--fs-caption); color: var(--c-text-faint); line-height: 1.45; margin-top: var(--sp-5); }
+.wr-empty { padding: 64px 0; color: var(--c-text-subdued); }
+.wr-empty h2 { color: var(--c-text); margin-bottom: var(--sp-3); }
+
+/* ── Récit plein écran ─────────────────────────────────────────────── */
+.wr-story { position: fixed; inset: 0; z-index: var(--z-layer-1); display: none; background: #121212; color: #121212; font-family: var(--font); overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.wr-story.open { display: block; }
+.wr-bars { position: absolute; z-index: 3; top: calc(var(--safe-top) + 10px); left: 12px; right: 12px; display: flex; gap: 4px; }
+.wr-bar { flex: 1; height: 3px; background: rgba(18,18,18,.25); overflow: hidden; }
+.wr-bar i { display: block; height: 100%; width: 0; background: #121212; }
+.wr-bar.done i { width: 100%; }
+.wr-story.is-dark .wr-bar { background: rgba(255,255,255,.25); }
+.wr-story.is-dark .wr-bar i { background: #fff; }
+.wr-top { position: absolute; z-index: 3; top: calc(var(--safe-top) + 22px); left: 16px; right: 8px; display: flex; align-items: center; justify-content: space-between; }
+.wr-brand { font-size: var(--fs-small); font-weight: var(--fw-bold); }
+.wr-close { width: 48px; height: 48px; border: 0; background: transparent; color: inherit; font-size: 26px; display: grid; place-items: center; cursor: pointer; }
+.wr-story.is-dark .wr-top { color: #fff; }
+.wr-slide { position: absolute; z-index: 2; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: flex-end; padding: calc(var(--safe-top) + 84px) 24px calc(var(--safe-bottom) + 40px); }
+.wr-slide.is-dark { color: #fff; }
+.wr-k { font-size: var(--fs-title-s); font-weight: var(--fw-bold); margin-bottom: var(--sp-4); }
+.wr-huge { font-size: clamp(64px, 24vw, 132px); font-weight: var(--fw-heavy); letter-spacing: -.05em; line-height: .88; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.wr-big { font-size: clamp(36px, 11vw, 64px); font-weight: var(--fw-heavy); letter-spacing: -.035em; line-height: .95; overflow-wrap: anywhere; }
+.wr-lead { font-size: clamp(18px, 5vw, 24px); font-weight: var(--fw-bold); line-height: 1.2; margin-top: var(--sp-5); max-width: 22em; }
+.wr-small { font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 1.4; margin-top: var(--sp-4); opacity: .78; }
+.wr-pic { width: min(64vw, 300px); aspect-ratio: 1; border-radius: var(--r-round); overflow: hidden; background: rgba(18,18,18,.12); margin-bottom: var(--sp-7); display: grid; place-items: center; font-size: 96px; font-weight: var(--fw-heavy); }
+.wr-pic.is-object { border-radius: var(--r-object); }
+.wr-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wr-list { list-style: none; margin: var(--sp-5) 0 0; padding: 0; border-top: 2px solid currentColor; }
+.wr-list li { display: grid; grid-template-columns: 44px 1fr; align-items: baseline; gap: var(--sp-3); padding: 10px 0; border-bottom: 1px solid currentColor; }
+.wr-list b { font-size: 28px; font-weight: var(--fw-heavy); font-variant-numeric: tabular-nums; }
+.wr-list span { font-size: clamp(17px, 4.8vw, 22px); font-weight: var(--fw-bold); line-height: 1.15; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wr-list small { display: block; font-size: var(--fs-small); font-weight: var(--fw-medium); opacity: .72; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wr-chart { display: grid; grid-template-columns: repeat(12, 1fr); gap: 5px; align-items: end; height: 34vh; max-height: 260px; border-bottom: 2px solid currentColor; }
+.wr-chart i { display: block; background: currentColor; opacity: .28; min-height: 2px; }
+.wr-chart i.is-top { opacity: 1; }
+.wr-chart-l { display: grid; grid-template-columns: repeat(12, 1fr); gap: 5px; font-size: 11px; font-weight: var(--fw-bold); text-align: center; margin-top: 6px; }
+.wr-sum { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-5) var(--sp-4); border-top: 2px solid currentColor; padding-top: var(--sp-4); }
+.wr-sum h3 { font-size: var(--fs-small); font-weight: var(--fw-bold); opacity: .7; margin-bottom: var(--sp-3); }
+.wr-sum ol { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+.wr-sum li { counter-increment: s; font-size: var(--fs-body); font-weight: var(--fw-bold); line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wr-sum li::before { content: counter(s) "  "; opacity: .55; }
+.wr-sum-v { font-size: clamp(26px, 7.5vw, 36px); font-weight: var(--fw-heavy); letter-spacing: -.02em; line-height: 1; overflow-wrap: anywhere; }
+.wr-cta { display: flex; gap: var(--sp-3); flex-wrap: wrap; margin-top: var(--sp-7); }
+.wr-cta button { height: 48px; padding: 0 22px; border-radius: var(--r-pill); border: 2px solid currentColor; background: transparent; color: inherit; font: var(--fw-bold) var(--fs-body)/1 var(--font); cursor: pointer; }
+.wr-cta button.is-solid { background: #121212; border-color: #121212; color: #fff; }
+.wr-slide.is-dark .wr-cta button.is-solid { background: #fff; border-color: #fff; color: #121212; }
+.wr-slide button { pointer-events: auto; }
+.wr-tap { position: absolute; z-index: 1; top: 0; bottom: 0; }
+.wr-tap.prev { left: 0; width: 30%; }
+.wr-tap.next { right: 0; width: 70%; }
+
+/* Entrée de chaque écran : le bloc principal monte, le reste suit en décalé. */
+.wr-slide.in > * { animation: wrIn var(--t-expand) var(--ease-decelerate) both; }
+.wr-slide.in > *:nth-child(2) { animation-delay: 70ms; }
+.wr-slide.in > *:nth-child(3) { animation-delay: 140ms; }
+.wr-slide.in > *:nth-child(n+4) { animation-delay: 210ms; }
+.wr-slide.in .wr-chart i { animation: wrGrow 620ms var(--ease-standard) both; transform-origin: bottom; }
+@keyframes wrIn { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+@keyframes wrGrow { from { transform: scaleY(0); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .wr-slide.in > *, .wr-slide.in .wr-chart i { animation: none; }
+}
+@media (min-width: 700px) {
+  .wr-slide { left: calc(50% - 230px); right: calc(50% - 230px); }
+  .wr-bars { left: calc(50% - 218px); right: calc(50% - 218px); }
+}
+</style>
+<div class="wr-story" id="wrapStory" role="dialog" aria-modal="true" aria-label="Rétrospective" hidden></div>
+<script id="sevenz-wrap">
+// ── RÉTROSPECTIVE (façon Wrapped) ────────────────────────────────────
+// sevenz_stats ne garde que des totaux sans date : on ne peut pas en tirer une
+// année ni un mois. On tient donc en plus un relevé PAR MOIS, une clé par mois
+// (sevenz_wrap_2026-12) : seule la clé du mois en cours est réécrite. Le mois
+// « -00 » reçoit une seule fois les totaux d'avant ce relevé : ils comptent dans
+// l'année, pas dans un mois. Données locales à l'appareil (pas de synchro).
+(function () {
+  const PREFIX = 'sevenz_wrap_';
+  const CAP = { a: 300, t: 300, al: 150 };
+  const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  const MOIS_C = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+  const COLORS = (typeof RADIO_COLORS !== 'undefined' && RADIO_COLORS.length) ? RADIO_COLORS : ['#7ee0d0', '#f59ccf', '#f4d35e', '#9db7f5', '#f7a072', '#b9e37a', '#c9a7f2'];
+  const months = {};
+  const dirty = new Set();
+  const nf = n => Math.round(Number(n) || 0).toLocaleString('fr-FR');
+  const plural = (n, w) => `${nf(n)} ${w}${Math.round(n) > 1 ? 's' : ''}`;
+  const keyOf = (a, b) => `${String(a || '').toLowerCase().trim()}|${String(b || '').toLowerCase().trim()}`;
+
+  function norm(b) {
+    const o = v => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+    return { p: Number(b?.p) || 0, s: Number(b?.s) || 0, a: o(b?.a), t: o(b?.t), al: o(b?.al) };
+  }
+  function monthKey(d = new Date()) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
+  function bucket(k) { return months[k] || (months[k] = norm({})); }
+
+  function load() {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        const m = k && k.startsWith(PREFIX) ? k.slice(PREFIX.length) : '';
+        if (!/^\d{4}-\d{2}$/.test(m)) continue;
+        try { months[m] = norm(JSON.parse(localStorage.getItem(k))); } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  // Les totaux d'avant le relevé deviennent le « mois 00 » de l'année en cours.
+  function seedLegacy() {
+    if (localStorage.getItem('sevenz_wrap_seeded')) return;
+    const st = S.stats || {};
+    const b = norm({});
+    Object.values(st.tracks || {}).forEach(t => {
+      const n = Number(t?.count) || 0;
+      if (!n) return;
+      const ar = t.artist || 'Artiste inconnu';
+      const k = keyOf(t.title, ar);
+      const prev = b.t[k];
+      b.t[k] = { ti: t.title || 'Titre inconnu', ar, al: '', th: t.thumb || prev?.th || '', id: null, n: (prev?.n || 0) + n };
+      b.p += n;
+    });
+    Object.entries(st.artists || {}).forEach(([name, n]) => { if (Number(n)) b.a[name] = [Number(n), 0]; });
+    b.s = Number(st.totalSeconds) || 0;
+    localStorage.setItem('sevenz_wrap_seeded', String(Date.now()));
+    if (!b.p) return;
+    const k = `${new Date().getFullYear()}-00`;
+    months[k] = b; dirty.add(k); save();
+  }
+
+  function trimObj(o, cap, score) {
+    const ks = Object.keys(o);
+    if (ks.length <= cap) return o;
+    return Object.fromEntries(ks.map(k => [k, o[k]]).sort((x, y) => score(y[1]) - score(x[1])).slice(0, cap));
+  }
+  function save() {
+    dirty.forEach(k => {
+      const b = months[k];
+      if (!b) return;
+      b.a = trimObj(b.a, CAP.a, v => (v?.[0] || 0) * 1e6 + (v?.[1] || 0));
+      b.t = trimObj(b.t, CAP.t, v => v?.n || 0);
+      b.al = trimObj(b.al, CAP.al, v => v?.n || 0);
+      b.s = Math.round(b.s);
+      try { localStorage.setItem(PREFIX + k, JSON.stringify(b)); dirty.delete(k); }
+      catch (e) { console.warn('[Rétrospective] sauvegarde impossible :', e?.name || e); }
+    });
+  }
+
+  const albumOf = t => String(t?.album || t?.meta?.album || '').trim();
+  const coverOf = t => (typeof albumArtOf === 'function' && albumArtOf(t)) || t?.thumb || t?.meta?.coverUrl || '';
+  let _artistFor = null, _artistName = '';
+  function artistOf(t) {
+    if (t !== _artistFor) { _artistFor = t; _artistName = cleanArtistName(t?.channel) || 'Artiste inconnu'; }
+    return _artistName;
+  }
+
+  function recordPlay(track) {
+    if (!track) return;
+    const mk = monthKey(), b = bucket(mk), ar = artistOf(track);
+    b.p++;
+    (b.a[ar] || (b.a[ar] = [0, 0]))[0]++;
+    const k = keyOf(track.title, ar), prev = b.t[k];
+    b.t[k] = { ti: track.title || 'Titre inconnu', ar, al: albumOf(track) || prev?.al || '', th: coverOf(track) || prev?.th || '', id: track.id || prev?.id || null, n: (prev?.n || 0) + 1 };
+    const al = albumOf(track);
+    if (al) {
+      const ak = keyOf(al, ar), pa = b.al[ak];
+      b.al[ak] = { ti: al, ar, th: coverOf(track) || pa?.th || '', n: (pa?.n || 0) + 1 };
+    }
+    dirty.add(mk);
+    save();
+  }
+  function addSeconds(sec) {
+    const t = S.currentTrack;
+    if (!t || !(sec > 0)) return;
+    const mk = monthKey(), b = bucket(mk), ar = artistOf(t);
+    b.s += sec;
+    (b.a[ar] || (b.a[ar] = [0, 0]))[1] += sec;
+    dirty.add(mk);
+  }
+
+  // ── Agrégation d'une période : '2026' ou '2026-12' ──
+  function aggregate(period) {
+    const isYear = period.length === 4;
+    const keys = Object.keys(months).filter(k => isYear ? k.startsWith(period + '-') : k === period);
+    const A = {}, T = {}, AL = {};
+    let p = 0, s = 0, legacy = 0;
+    keys.forEach(k => {
+      const b = months[k];
+      p += b.p; s += b.s;
+      if (k.endsWith('-00')) legacy += b.p;
+      Object.entries(b.a).forEach(([n, v]) => { const x = A[n] || (A[n] = [0, 0]); x[0] += Number(v?.[0]) || 0; x[1] += Number(v?.[1]) || 0; });
+      Object.entries(b.t).forEach(([k2, v]) => {
+        const x = T[k2] || (T[k2] = { ...v, n: 0 });
+        x.n += Number(v?.n) || 0;
+        if (v.th) x.th = v.th; if (v.id) x.id = v.id; if (v.al) x.al = v.al;
+      });
+      Object.entries(b.al).forEach(([k2, v]) => {
+        const x = AL[k2] || (AL[k2] = { ...v, n: 0 });
+        x.n += Number(v?.n) || 0; if (v.th) x.th = v.th;
+      });
+    });
+    const artists = Object.entries(A).map(([name, v]) => ({ name, n: v[0], s: v[1] }))
+      .filter(a => a.n > 0).sort((x, y) => y.n - x.n || y.s - x.s);
+    const tracks = Object.values(T).filter(t => t.n > 0).sort((x, y) => y.n - x.n);
+    const albums = Object.values(AL).filter(t => t.n > 0).sort((x, y) => y.n - x.n);
+    let monthList = [];
+    if (isYear) {
+      monthList = MOIS.map((label, i) => {
+        const mk = `${period}-${String(i + 1).padStart(2, '0')}`, b = months[mk];
+        let top = '';
+        if (b) top = Object.entries(b.a).filter(([, v]) => v?.[0] > 0).sort((x, y) => y[1][0] - x[1][0] || y[1][1] - x[1][1])[0]?.[0] || '';
+        return { key: mk, label, p: b?.p || 0, s: b?.s || 0, top };
+      });
+    }
+    return { period, isYear, label: periodLabel(period), p, s, artists, tracks, albums, months: monthList, legacy };
+  }
+  function periodLabel(period) {
+    if (period.length === 4) return period;
+    const [y, m] = period.split('-');
+    return `${MOIS[Number(m) - 1]} ${y}`;
+  }
+  const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
+  function periods() {
+    const ks = Object.keys(months).filter(k => months[k].p > 0);
+    const years = [...new Set(ks.map(k => k.slice(0, 4)))].sort().reverse();
+    const out = [];
+    years.forEach(y => {
+      out.push(y);
+      ks.filter(k => k.startsWith(y + '-') && !k.endsWith('-00')).sort().reverse().forEach(k => out.push(k));
+    });
+    return out;
+  }
+
+  // ── Photos et genres (réseau, mis en cache) ──
+  const PICS_KEY = 'sevenz_wrap_pics', GENRES_KEY = 'sevenz_artist_genres';
+  function picOf(name) {
+    const c = lsParse(PICS_KEY, {});
+    return c[name] || (typeof radioArtistPhoto === 'function' && radioArtistPhoto(name)) || '';
+  }
+  async function loadPics(names) {
+    const c = lsParse(PICS_KEY, {});
+    const miss = names.filter(n => n && !(n in c) && !(typeof radioArtistPhoto === 'function' && radioArtistPhoto(n)));
+    if (!miss.length) return false;
+    try {
+      const r = await fetch(`${PROXY_URL}/deezer/artists?names=${encodeURIComponent(miss.join('|'))}`, { signal: proxySignal() });
+      if (!r.ok) return false;
+      const d = await r.json();
+      const found = {};
+      (d.artists || []).forEach(a => { if (a.picture && a.query) found[a.query] = a.picture; });
+      // Artiste sans photo : '' mémorisé, sinon chaque affichage le redemanderait.
+      miss.forEach(n => { c[n] = found[n] || ''; });
+      try { localStorage.setItem(PICS_KEY, JSON.stringify(c)); } catch (_) {}
+      return Object.keys(found).length > 0;
+    } catch (_) { return false; }
+  }
+
+  // Genre d'un artiste = premier genre Deezer de son album le plus en vue.
+  // Mis en cache pour toujours ; une panne réseau n'est pas mise en cache.
+  const _gFlight = {};
+  function genreOf(name) {
+    const k = name.toLowerCase();
+    const cache = lsParse(GENRES_KEY, {});
+    if (k in cache) return Promise.resolve(cache[k]);
+    return _gFlight[k] || (_gFlight[k] = fetchGenre(name, k).finally(() => { delete _gFlight[k]; }));
+  }
+  async function fetchGenre(name, k) {
+    try {
+      const known = _artistCache?.[name] || (typeof artistStoreGet === 'function' && artistStoreGet(name)?.data);
+      let albumId = known?.albums?.[0]?.id || known?.singles?.[0]?.id || null;
+      if (!albumId) {
+        const r = await fetch(`${PROXY_URL}/artist?q=${encodeURIComponent(name)}`, { signal: proxySignal() });
+        if (!r.ok) return null;
+        const d = await r.json();
+        const als = d.albums || [];
+        albumId = (als.find(a => a.type === 'album') || als[0])?.id || null;
+      }
+      let g = '';
+      if (albumId) {
+        const r = await fetch(`${PROXY_URL}/album/${encodeURIComponent(albumId)}`, { signal: proxySignal() });
+        if (!r.ok) return null;
+        g = ((await r.json()).album?.genres || [])[0] || '';
+      }
+      const c2 = lsParse(GENRES_KEY, {}); c2[k] = g;
+      try { localStorage.setItem(GENRES_KEY, JSON.stringify(c2)); } catch (_) {}
+      return g;
+    } catch (_) { return null; }
+  }
+  // Parts de genre pondérées par les écoutes des 10 premiers artistes.
+  async function genresFor(agg) {
+    const top = agg.artists.slice(0, 10);
+    const res = [];
+    for (let i = 0; i < top.length; i += 2) {
+      const chunk = top.slice(i, i + 2);
+      res.push(...await Promise.all(chunk.map(async a => ({ a, g: await genreOf(a.name) }))));
+    }
+    const w = {}; let tot = 0;
+    res.forEach(({ a, g }) => { if (g) { w[g] = (w[g] || 0) + a.n; tot += a.n; } });
+    return Object.entries(w).sort((x, y) => y[1] - x[1]).slice(0, 5).map(([name, n]) => ({ name, share: n / tot }));
+  }
+  function cachedGenres(agg) {
+    const cache = lsParse(GENRES_KEY, {});
+    const top = agg.artists.slice(0, 10);
+    if (!top.every(a => a.name.toLowerCase() in cache)) return null;
+    const w = {}; let tot = 0;
+    top.forEach(a => { const g = cache[a.name.toLowerCase()]; if (g) { w[g] = (w[g] || 0) + a.n; tot += a.n; } });
+    return Object.entries(w).sort((x, y) => y[1] - x[1]).slice(0, 5).map(([name, n]) => ({ name, share: n / tot }));
+  }
+
+  // ── Lecture ──
+  function asTrack(t) {
+    return t.id
+      ? { id: t.id, title: t.ti, channel: t.ar, thumb: t.th, album: t.al || '' }
+      : { id: null, title: t.ti, channel: t.ar, thumb: t.th, album: t.al || '', meta: { artist: t.ar, title: t.ti, album: t.al || '', coverUrl: t.th || '' } };
+  }
+  function playTop(period, i) {
+    const list = aggregate(period).tracks.slice(0, 50).map(asTrack);
+    if (!list.length) return;
+    S.radioMode = false;
+    S.queue = list;
+    S.currentIndex = i || 0;
+    playTrack(S.currentIndex);
+  }
+  function saveTopPlaylist(period) {
+    const agg = aggregate(period);
+    const tracks = agg.tracks.slice(0, 50).map(t => ({ ...asTrack(t), addedAt: Date.now() }));
+    if (!tracks.length) return;
+    const name = `Mes titres ${agg.isYear ? agg.label : cap1(agg.label)}`;
+    const now = Date.now(), uid = _currentUser?.uid || null;
+    const existing = S.playlists.find(p => p.name === name);
+    if (existing) { existing.tracks = tracks; existing.updatedAt = now; }
+    else S.playlists.unshift({ id: now.toString(), name, description: `Tes ${tracks.length} titres les plus écoutés`, tags: [], coverImage: null, tracks, createdAt: now, updatedAt: now, ownerId: uid, members: uid ? { [uid]: 'owner' } : {}, isShared: false, shareCode: null });
+    savePlaylists();
+    try { renderPlaylistGrid(); renderSidebarPlaylists(); } catch (_) {}
+    showToast(existing ? `« ${name} » mise à jour` : `Playlist « ${name} » créée`, 'success');
+  }
+
+  // ── Page « Mes stats » ──
+  let _period = null;
+  function ensurePeriod() {
+    const ps = periods();
+    if (!_period || !ps.includes(_period)) _period = ps.find(p => p.length === 4 && p === String(new Date().getFullYear())) || ps[0] || null;
+    return ps;
+  }
+  const img = (src, alt = '') => src ? `<img src="${esc(src)}" alt="${esc(alt)}" loading="lazy" onerror="this.remove()">` : '';
+  const initial = n => esc(String(n || '?').trim().charAt(0).toUpperCase());
+  const minutes = s => Math.round((Number(s) || 0) / 60);
+
+  function render() {
+    const body = document.getElementById('statsBody');
+    if (!body) return;
+    const ps = ensurePeriod();
+    if (!_period) {
+      body.innerHTML = `<div class="wr-empty"><h2 class="section-title">Ta rétrospective</h2><p>Écoute quelques titres : tes artistes, titres, albums et genres de l’année et du mois apparaîtront ici.</p></div>`;
+      return;
+    }
+    const agg = aggregate(_period);
+    const color = COLORS[Number(_period.slice(-2)) % COLORS.length];
+    const chips = ps.map(p => `<button class="wr-chip" role="tab" aria-selected="${p === _period}" data-wr-period="${esc(p)}">${esc(p.length === 4 ? p : cap1(MOIS[Number(p.slice(5)) - 1]))}</button>`).join('');
+    const top = agg.artists[0];
+    const artistRows = agg.artists.slice(0, 5).map((a, i) => `<div class="wr-row" role="button" tabindex="0" data-wr-artist="${esc(a.name)}"><span class="wr-rank">${i + 1}</span><span class="wr-thumb is-person">${img(picOf(a.name)) || initial(a.name)}</span><span class="wr-txt"><span class="wr-name">${esc(a.name)}</span><span class="wr-meta">${plural(a.n, 'écoute')}${a.s >= 60 ? ` · ${nf(minutes(a.s))} min` : ''}</span></span></div>`).join('');
+    const trackRows = agg.tracks.slice(0, 10).map((t, i) => `<div class="wr-row" role="button" tabindex="0" data-wr-play="${i}"><span class="wr-rank">${i + 1}</span><span class="wr-thumb">${img(t.th) || '<i class="ti ti-music"></i>'}</span><span class="wr-txt"><span class="wr-name">${esc(t.ti)}</span><span class="wr-meta">${esc(t.ar)}</span></span><span class="wr-count">${nf(t.n)}</span></div>`).join('');
+    const albumRows = agg.albums.slice(0, 5).map((a, i) => `<div class="wr-row" role="button" tabindex="0" data-wr-album="${esc(a.ti + ' ' + a.ar)}"><span class="wr-rank">${i + 1}</span><span class="wr-thumb">${img(a.th) || '<i class="ti ti-disc"></i>'}</span><span class="wr-txt"><span class="wr-name">${esc(a.ti)}</span><span class="wr-meta">${esc(a.ar)}</span></span><span class="wr-count">${nf(a.n)}</span></div>`).join('');
+    const maxS = Math.max(1, ...agg.months.map(m => m.s || m.p * 180));
+    const topM = agg.months.reduce((best, m) => (m.s > (best?.s || 0) ? m : best), null);
+    const monthsHtml = agg.isYear && agg.months.some(m => m.p) ? `<section class="wr-sec"><h2 class="section-title">Mois par mois</h2><p class="wr-sub">Minutes d’écoute et artiste du mois</p>
+      <div class="wr-months" aria-hidden="true">${agg.months.map(m => `<i class="wr-mbar${m === topM ? ' is-top' : ''}" style="height:${Math.round(((m.s || m.p * 180) / maxS) * 100)}%"></i>`).join('')}</div>
+      <div class="wr-mlabels" aria-hidden="true">${MOIS_C.map(c => `<span>${c}</span>`).join('')}</div>
+      ${agg.months.filter(m => m.p).reverse().map(m => `<div class="wr-mrow" role="button" tabindex="0" data-wr-period="${m.key}"><span class="wr-mrow-m">${m.label}</span><span class="wr-mrow-a">${esc(m.top || '—')}</span><span class="wr-mrow-min">${nf(minutes(m.s))} min</span></div>`).join('')}</section>` : '';
+    const seeded = Number(localStorage.getItem('sevenz_wrap_seeded')) || 0;
+    const note = agg.legacy ? `<p class="wr-note">${plural(agg.legacy, 'écoute')} faite${agg.legacy > 1 ? 's' : ''} avant le ${new Date(seeded).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })} n’${agg.legacy > 1 ? 'ont' : 'a'} pas de date précise : elle${agg.legacy > 1 ? 's comptent' : ' compte'} dans l’année, pas dans un mois. Les mois se remplissent à partir de maintenant.</p>` : '';
+    const genres = cachedGenres(agg);
+
+    body.innerHTML = `
+      <div class="wr-periods" role="tablist" aria-label="Période">${chips}</div>
+      <button class="wr-launch" id="wrLaunch" style="background:${color}" data-wr-story="${esc(_period)}">
+        <span class="wr-launch-k">Rétrospective</span>
+        <span class="wr-launch-t">${esc(cap1(agg.label))}</span>
+        <span class="wr-launch-go" aria-hidden="true"><i class="ti ti-player-play-filled"></i></span>
+      </button>
+      <div class="wr-figures">
+        <div class="wr-fig"><b>${nf(minutes(agg.s))}</b><span>minutes</span></div>
+        <div class="wr-fig"><b>${nf(agg.p)}</b><span>écoutes</span></div>
+        <div class="wr-fig"><b>${nf(agg.artists.length)}</b><span>artistes</span></div>
+      </div>
+      ${top ? `<section class="wr-sec"><h2 class="section-title">Ton artiste n°1</h2><p class="wr-sub">${agg.isYear ? 'Celui que tu as le plus écouté cette année' : 'Celui que tu as le plus écouté ce mois-ci'}</p>
+        <div class="wr-hero" role="button" tabindex="0" data-wr-artist="${esc(top.name)}"><span class="wr-hero-pic" id="wrHeroPic">${img(picOf(top.name), top.name) || initial(top.name)}</span><span><span class="wr-hero-name">${esc(top.name)}</span><span class="wr-hero-meta" style="display:block">${plural(top.n, 'écoute')}${top.s >= 60 ? ` · ${nf(minutes(top.s))} min` : ''}</span></span></div></section>` : ''}
+      ${artistRows ? `<section class="wr-sec"><h2 class="section-title">Top artistes</h2><p class="wr-sub">Classés par nombre d’écoutes</p>${artistRows}</section>` : ''}
+      ${trackRows ? `<section class="wr-sec"><h2 class="section-title">Top titres</h2><p class="wr-sub">Une écoute compte après 30 secondes</p>${trackRows}
+        <div class="wr-actions"><button class="wr-btn is-play" data-wr-playall><i class="ti ti-player-play-filled"></i> Écouter</button><button class="wr-btn" data-wr-save><i class="ti ti-playlist-add"></i> Enregistrer en playlist</button></div></section>` : ''}
+      ${albumRows ? `<section class="wr-sec"><h2 class="section-title">Top albums</h2><p class="wr-sub">D’après les titres écoutés dont l’album est connu</p>${albumRows}</section>` : ''}
+      <section class="wr-sec" id="wrGenres"><h2 class="section-title">Tes genres</h2><p class="wr-sub">D’après tes 10 artistes les plus écoutés</p>${genres ? genreRows(genres) : '<div class="wr-genre-wait">Recherche des genres…</div>'}</section>
+      ${monthsHtml}
+      ${note}`;
+
+    const period = _period;
+    loadPics(agg.artists.slice(0, 5).map(a => a.name)).then(changed => { if (changed && _period === period && document.getElementById('statsBody') === body) render(); });
+    if (!genres) genresFor(agg).then(g => {
+      if (_period !== period) return;
+      const el = document.getElementById('wrGenres');
+      if (el) el.lastElementChild.outerHTML = g.length ? `<div>${genreRows(g)}</div>` : '<div class="wr-genre-wait">Genres indisponibles pour l’instant.</div>';
+    });
+  }
+  function genreRows(g) {
+    if (!g.length) return '<div class="wr-genre-wait">Genres indisponibles pour l’instant.</div>';
+    return g.map(x => `<div class="wr-genre"><span class="wr-genre-name">${esc(x.name)}</span><span class="wr-genre-pct">${Math.round(x.share * 100)} %</span><span class="wr-genre-bar"><i style="width:${Math.max(2, Math.round(x.share * 100))}%"></i></span></div>`).join('');
+  }
+
+  function onStatsClick(e) {
+    const el = e.target.closest('[data-wr-period],[data-wr-story],[data-wr-artist],[data-wr-play],[data-wr-album],[data-wr-playall],[data-wr-save]');
+    if (!el) return;
+    if (el.dataset.wrStory) { openStory(el.dataset.wrStory, el); return; }
+    if (el.dataset.wrPeriod) { _period = el.dataset.wrPeriod; render(); return; }
+    if (el.dataset.wrArtist) { openArtistPage(el.dataset.wrArtist); return; }
+    if (el.dataset.wrPlay !== undefined) { playTop(_period, Number(el.dataset.wrPlay)); return; }
+    if (el.dataset.wrAlbum) { runExploreSearch(el.dataset.wrAlbum); return; }
+    if (el.hasAttribute('data-wr-playall')) { playTop(_period, 0); return; }
+    if (el.hasAttribute('data-wr-save')) saveTopPlaylist(_period);
+  }
+
+  // ── Récit plein écran ──
+  const STORY_MS = 7000;
+  let st = null; // { slides, i, t0, elapsed, paused, raf, period }
+
+  function slidesFor(agg, genres) {
+    const out = [];
+    const y = agg.isYear;
+    const lbl = cap1(agg.label);
+    const c = i => COLORS[i % COLORS.length];
+    const topA = agg.artists[0], topT = agg.tracks[0], topAl = agg.albums[0];
+    out.push({ bg: c(0), html: `<div class="wr-k">${y ? 'Ta rétrospective' : 'Ton mois'}</div><div class="wr-huge">${esc(y ? agg.label : cap1(MOIS[Number(agg.period.slice(5)) - 1]))}</div><p class="wr-lead">${y ? 'Ton année en musique sur SEVENZ. Touche à droite pour avancer.' : `Ce que tu as écouté en ${esc(agg.label)}. Touche à droite pour avancer.`}</p>` });
+    const topM = y ? agg.months.reduce((b, m) => (m.s > (b?.s || 0) ? m : b), null) : null;
+    out.push({ bg: c(1), html: `<div class="wr-k">Tu as écouté</div><div class="wr-huge">${nf(minutes(agg.s))}</div><div class="wr-big">minutes</div><p class="wr-lead">${plural(agg.p, 'écoute')}, ${plural(agg.artists.length, 'artiste')}${agg.tracks.length ? ` et ${plural(agg.tracks.length, 'titre')} différent${agg.tracks.length > 1 ? 's' : ''}` : ''}.</p>${topM && topM.s ? `<p class="wr-small">Ton plus gros mois : ${topM.label}, ${nf(minutes(topM.s))} min.</p>` : ''}` });
+    if (topA) out.push({ bg: c(2), html: `<div class="wr-pic">${img(picOf(topA.name), topA.name) || initial(topA.name)}</div><div class="wr-k">Ton artiste n°1</div><div class="wr-big">${esc(topA.name)}</div><p class="wr-lead">${plural(topA.n, 'écoute')}${topA.s >= 60 ? `, ${nf(minutes(topA.s))} minutes ensemble` : ''}.</p>` });
+    if (agg.artists.length > 1) out.push({ bg: c(3), html: `<div class="wr-k">Tes artistes préférés</div><div class="wr-big">Top ${Math.min(5, agg.artists.length)}</div><ol class="wr-list">${agg.artists.slice(0, 5).map((a, i) => `<li><b>${i + 1}</b><span>${esc(a.name)}<small>${plural(a.n, 'écoute')}</small></span></li>`).join('')}</ol>` });
+    if (topT) out.push({ bg: c(4), html: `<div class="wr-pic is-object">${img(topT.th, topT.ti) || '<i class="ti ti-music"></i>'}</div><div class="wr-k">Ton titre n°1</div><div class="wr-big">${esc(topT.ti)}</div><p class="wr-lead">${esc(topT.ar)} · ${plural(topT.n, 'écoute')}</p><div class="wr-cta"><button class="is-solid" data-wr-act="play0">Écouter</button></div>` });
+    if (agg.tracks.length > 1) out.push({ bg: c(5), html: `<div class="wr-k">Tes titres préférés</div><div class="wr-big">Top ${Math.min(5, agg.tracks.length)}</div><ol class="wr-list">${agg.tracks.slice(0, 5).map((t, i) => `<li><b>${i + 1}</b><span>${esc(t.ti)}<small>${esc(t.ar)} · ${plural(t.n, 'écoute')}</small></span></li>`).join('')}</ol>` });
+    if (topAl) out.push({ bg: c(6), html: `<div class="wr-pic is-object">${img(topAl.th, topAl.ti) || '<i class="ti ti-disc"></i>'}</div><div class="wr-k">Ton album n°1</div><div class="wr-big">${esc(topAl.ti)}</div><p class="wr-lead">${esc(topAl.ar)} · ${plural(topAl.n, 'écoute')}</p>` });
+    if (genres && genres.length) out.push({ bg: c(7), html: `<div class="wr-k">Ton genre</div><div class="wr-big">${esc(genres[0].name)}</div><p class="wr-lead">${Math.round(genres[0].share * 100)} % de tes écoutes${genres.length > 1 ? ', puis' : '.'}</p>${genres.length > 1 ? `<ol class="wr-list">${genres.slice(1, 4).map((g, i) => `<li><b>${i + 2}</b><span>${esc(g.name)}<small>${Math.round(g.share * 100)} %</small></span></li>`).join('')}</ol>` : ''}` });
+    if (y && agg.months.filter(m => m.p).length > 1) {
+      const maxS = Math.max(1, ...agg.months.map(m => m.s || m.p * 180));
+      out.push({ bg: c(8), html: `<div class="wr-k">Ton année mois par mois</div><div class="wr-big">${topM ? cap1(topM.label) : ''}</div><p class="wr-lead" style="margin-bottom:24px">${topM ? `ton mois le plus musical${topM.top ? `, porté par ${esc(topM.top)}` : ''}.` : ''}</p><div class="wr-chart" aria-hidden="true">${agg.months.map(m => `<i class="${m === topM ? 'is-top' : ''}" style="height:${Math.round(((m.s || m.p * 180) / maxS) * 100)}%"></i>`).join('')}</div><div class="wr-chart-l" aria-hidden="true">${MOIS_C.map(x => `<span>${x}</span>`).join('')}</div>` });
+    }
+    out.push({ bg: '#121212', dark: true, html: `<div class="wr-k">${esc(lbl)} en résumé</div><div class="wr-sum">
+        <div><h3>Artistes</h3><ol>${agg.artists.slice(0, 5).map(a => `<li>${esc(a.name)}</li>`).join('')}</ol></div>
+        <div><h3>Titres</h3><ol>${agg.tracks.slice(0, 5).map(t => `<li>${esc(t.ti)}</li>`).join('')}</ol></div>
+        <div><h3>Minutes</h3><div class="wr-sum-v">${nf(minutes(agg.s))}</div></div>
+        <div><h3>Genre</h3><div class="wr-sum-v">${esc(genres?.[0]?.name || '—')}</div></div>
+      </div><div class="wr-cta"><button class="is-solid" data-wr-act="playall">Écouter mes titres</button><button data-wr-act="save">Enregistrer en playlist</button><button data-wr-act="replay">Revoir</button></div>` });
+    return out;
+  }
+
+  async function openStory(period, btn) {
+    const root = document.getElementById('wrapStory');
+    if (!root || st) return;
+    const agg = aggregate(period);
+    if (!agg.p) return;
+    let genres = cachedGenres(agg);
+    if (!genres) {
+      if (btn) { btn.disabled = true; btn.querySelector('.wr-launch-k').textContent = 'Préparation…'; }
+      genres = await Promise.race([genresFor(agg), new Promise(r => setTimeout(() => r(null), 6000))]);
+      await Promise.race([loadPics(agg.artists.slice(0, 5).map(a => a.name)), new Promise(r => setTimeout(r, 1500))]);
+      if (btn) { btn.disabled = false; btn.querySelector('.wr-launch-k').textContent = 'Rétrospective'; }
+    } else {
+      await Promise.race([loadPics(agg.artists.slice(0, 5).map(a => a.name)), new Promise(r => setTimeout(r, 1500))]);
+    }
+    if (st) return;
+    const slides = slidesFor(agg, genres);
+    root.setAttribute('aria-label', `Rétrospective ${cap1(agg.label)}`);
+    root.innerHTML = `<div class="wr-bars">${slides.map(() => '<span class="wr-bar"><i></i></span>').join('')}</div>
+      <div class="wr-top"><span class="wr-brand">SEVENZ</span><button class="wr-close" data-wr-act="close" aria-label="Fermer la rétrospective"><i class="ti ti-x"></i></button></div>
+      <div class="wr-slide" aria-live="polite"></div>
+      <div class="wr-tap prev" aria-hidden="true"></div><div class="wr-tap next" aria-hidden="true"></div>`;
+    root.hidden = false;
+    root.classList.add('open');
+    st = { slides, i: 0, elapsed: 0, t0: 0, paused: false, raf: 0, period, last: null, opener: btn || document.activeElement };
+    show(0);
+    root.querySelector('.wr-close').focus({ preventScroll: true });
+    try { mTrack('screen', { name: 'retrospective' }); } catch (_) {}
+  }
+  function show(i) {
+    const root = document.getElementById('wrapStory');
+    if (!st || !root) return;
+    st.i = Math.max(0, Math.min(st.slides.length - 1, i));
+    st.elapsed = 0; st.t0 = performance.now();
+    const s = st.slides[st.i];
+    const slide = root.querySelector('.wr-slide');
+    slide.className = 'wr-slide' + (s.dark ? ' is-dark' : '');
+    slide.style.background = s.bg;
+    root.style.background = s.bg;
+    root.classList.toggle('is-dark', !!s.dark);
+    slide.innerHTML = s.html;
+    void slide.offsetWidth;
+    slide.classList.add('in');
+    root.querySelectorAll('.wr-bar').forEach((b, k) => { b.classList.toggle('done', k < st.i); b.firstElementChild.style.width = k < st.i ? '100%' : '0'; });
+    cancelAnimationFrame(st.raf);
+    st.raf = requestAnimationFrame(tick);
+  }
+  function tick(now) {
+    if (!st) return;
+    const root = document.getElementById('wrapStory');
+    if (!st.paused && !document.hidden) {
+      st.elapsed += now - (st.last ?? now);
+    }
+    st.last = now;
+    const last = st.i === st.slides.length - 1;
+    const pct = Math.min(1, st.elapsed / STORY_MS);
+    const bar = root.querySelectorAll('.wr-bar')[st.i]?.firstElementChild;
+    if (bar) bar.style.width = (pct * 100) + '%';
+    if (pct >= 1 && !last) { st.last = null; show(st.i + 1); return; }
+    st.raf = requestAnimationFrame(tick);
+  }
+  function step(d) {
+    if (!st) return;
+    if (d > 0 && st.i === st.slides.length - 1) return;
+    st.last = null;
+    show(st.i + d);
+  }
+  function closeStory() {
+    const root = document.getElementById('wrapStory');
+    if (!st || !root) return false;
+    cancelAnimationFrame(st.raf);
+    const opener = st.opener;
+    st = null;
+    root.classList.remove('open');
+    root.hidden = true;
+    root.innerHTML = '';
+    try { opener?.focus?.({ preventScroll: true }); } catch (_) {}
+    return true;
+  }
+
+  function bindStory() {
+    const root = document.getElementById('wrapStory');
+    if (!root) return;
+    let downAt = 0, downX = 0, downY = 0, holdTimer = 0, held = false;
+    root.addEventListener('pointerdown', e => {
+      if (!st || e.target.closest('button')) return;
+      downAt = Date.now(); downX = e.clientX; downY = e.clientY; held = false;
+      holdTimer = setTimeout(() => { held = true; if (st) st.paused = true; }, 220);
+    });
+    const up = e => {
+      clearTimeout(holdTimer);
+      if (!st || !downAt) return;
+      const dx = e.clientX - downX, dy = e.clientY - downY;
+      downAt = 0;
+      if (held) { st.paused = false; return; }
+      if (dy > 90 && Math.abs(dy) > Math.abs(dx)) { closeStory(); return; }
+      if (Math.abs(dx) > 50) { step(dx < 0 ? 1 : -1); return; }
+      if (e.target.closest('.wr-tap.prev')) step(-1);
+      else if (e.target.closest('.wr-tap.next')) step(1);
+    };
+    root.addEventListener('pointerup', up);
+    root.addEventListener('pointercancel', () => { clearTimeout(holdTimer); downAt = 0; if (st) st.paused = false; });
+    root.addEventListener('click', e => {
+      const b = e.target.closest('[data-wr-act]');
+      if (!b || !st) return;
+      const act = b.dataset.wrAct, period = st.period;
+      if (act === 'close') closeStory();
+      else if (act === 'replay') show(0);
+      else if (act === 'save') saveTopPlaylist(period);
+      else if (act === 'play0' || act === 'playall') { closeStory(); playTop(period, 0); }
+    });
+    document.addEventListener('keydown', e => {
+      if (!st) return;
+      if (e.key === 'Escape') { e.preventDefault(); closeStory(); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+      else if (e.key === ' ' && !e.target.closest?.('button')) { e.preventDefault(); st.paused = !st.paused; }
+    });
+  }
+
+  // ── Raccourci d'Accueil : en décembre et janvier, la rétrospective de l'année ──
+  function homeBanner() {
+    const now = new Date(), m = now.getMonth();
+    if (m !== 11 && m !== 0) return '';
+    const year = String(m === 0 ? now.getFullYear() - 1 : now.getFullYear());
+    const agg = aggregate(year);
+    if (agg.p < 10) return '';
+    return `<button class="wr-launch" style="background:${COLORS[0]};width:calc(100% - 32px);margin:8px 16px 24px" onclick="openWrapStory('${year}')" aria-label="Voir ta rétrospective ${year}">
+      <span class="wr-launch-k">Ta rétrospective est prête</span>
+      <span class="wr-launch-t">${year}</span>
+      <span class="wr-launch-go" aria-hidden="true"><i class="ti ti-player-play-filled"></i></span></button>`;
+  }
+
+  load();
+  try { seedLegacy(); } catch (e) { console.warn('[Rétrospective] reprise des anciennes stats :', e); }
+  bindStory();
+  document.getElementById('statsBody')?.addEventListener('click', onStatsClick);
+
+  window.wrapRecordPlay = recordPlay;
+  window.wrapAddSeconds = addSeconds;
+  window.wrapPersist = save;
+  window.renderWrapStats = render;
+  window.openWrapStory = p => openStory(String(p));
+  window.closeWrapStory = closeStory;
+  window.wrapHomeBanner = homeBanner;
 })();
 </script>
 </body>

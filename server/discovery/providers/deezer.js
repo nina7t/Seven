@@ -139,7 +139,10 @@ async function fetchTopTracks(artistId, limit = 5) {
       artist: t.artist.name,
       rank: index + 1,
       source: DEEZER,
-      ids: { deezer: String(t.id), albumDeezer: t.album?.id ? String(t.album.id) : null }
+      ids: { deezer: String(t.id), albumDeezer: t.album?.id ? String(t.album.id) : null },
+      album: t.album?.title || null,
+      duration: t.duration || null,
+      image: t.album?.cover_medium || t.album?.cover || null
     }));
 
   return cache.set('search', cacheKey, 'deezer-toptracks', results);

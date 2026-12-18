@@ -4223,6 +4223,7 @@ body.kb-open .player { display: none !important; }
         </div>
         <div class="rp-actions">
           <div class="rp-actions-left">
+            <button class="rp-icon" id="radioSaveBtn" onclick="saveRadioAsPlaylist()" title="Enregistrer en playlist" aria-label="Enregistrer la radio en playlist"><i class="ti ti-circle-plus"></i></button>
             <button class="rp-icon" onclick="radioFeedback('like')" title="J'aime cette direction" aria-label="J'aime cette direction"><i class="ti ti-thumb-up"></i></button>
             <button class="rp-icon" onclick="radioFeedback('dislike')" title="Moins comme ça" aria-label="Moins comme ça"><i class="ti ti-thumb-down"></i></button>
             <button class="rp-icon" onclick="openRadioSettings()" title="Réglages de la radio" aria-label="Réglages de la radio"><i class="ti ti-dots"></i></button>
@@ -4243,6 +4244,7 @@ body.kb-open .player { display: none !important; }
               <label for="radioAdventure" class="radio-adventure-label">Aventureux</label>
             </div>
             <p class="rp-sheet-note">S'applique aux prochains titres ajoutés à la radio.</p>
+            <button class="rp-sheet-item" onclick="closeRadioSettings();saveRadioAsPlaylist()"><i class="ti ti-playlist-add"></i>Enregistrer en playlist</button>
             <button class="rp-sheet-item" onclick="closeRadioSettings();openQueueManager()"><i class="ti ti-list"></i>File d'attente</button>
           </div>
         </div>
@@ -14568,8 +14570,9 @@ function renderRadioView() {
 
   // « Radio {titre} » pour la radio d'un titre, « Radio {artiste} » sinon
   // (relevé Spotify Android du 18/12/2026).
-  const title = S.radioSeed?.kind === 'track' && S.radioSeed?.title ? `Radio ${S.radioSeed.title}` : `Radio ${seed}`;
+  const title = radioDisplayName(seed);
   document.getElementById('radioTitle').textContent = title;
+  syncRadioSaveButton();
   document.getElementById('radioStickyTitle').textContent = title;
   const names = [];
   if (active) for (const t of S.queue) {
@@ -14665,6 +14668,75 @@ function shuffleRadio() {
 
 function setRadioAdventurousness(value) {
   S.radioAdventurousness = parseFloat(value);
+}
+
+// « Radio {titre} » pour la radio d'un titre, « Radio {artiste} » sinon
+// (relevé Spotify Android du 18/12/2026).
+function radioDisplayName(seed) {
+  if (S.radioSeed?.kind === 'track' && S.radioSeed?.title) return `Radio ${S.radioSeed.title}`;
+  const decade = DECADE_RADIOS.find(d => d.id === S.radioSeed?.decade);
+  return `Radio ${decade?.label || seed || S.radioSeed?.artist || ''}`.trim();
+}
+
+// ── Enregistrer la radio en playlist ────────────────────────────────
+// Comme le ⊕ « Ajouter à Bibliothèque » d'une radio Spotify : une playlist
+// figée avec tous les titres de la radio à cet instant. Les titres pas encore
+// résolus gardent leurs métadonnées et se résolvent à la lecture, comme les
+// imports Spotify et Deezer. Une fois enregistrée, le bouton passe en ✓ vert
+// et ouvre la playlist au lieu d'en créer une seconde.
+function radioSavedPlaylist() {
+  const saved = S._radioSavedPlaylist;
+  if (!saved || saved.queue !== S._radioQueueRef) return null;
+  return S.playlists.find(p => p.id === saved.id) || null;
+}
+
+function syncRadioSaveButton() {
+  const btn = document.getElementById('radioSaveBtn');
+  if (!btn) return;
+  const saved = !!radioSavedPlaylist();
+  btn.classList.toggle('active', saved);
+  btn.innerHTML = saved ? '<i class="ti ti-circle-check-filled"></i>' : '<i class="ti ti-circle-plus"></i>';
+  const label = saved ? 'Ouvrir la playlist de cette radio' : 'Enregistrer la radio en playlist';
+  btn.setAttribute('aria-label', label);
+  btn.title = saved ? 'Ouvrir la playlist' : 'Enregistrer en playlist';
+}
+
+function saveRadioAsPlaylist() {
+  if (!S.radioMode || S.queue !== S._radioQueueRef || !S.queue.length) {
+    showToast('Lance d’abord une radio', 'info');
+    return;
+  }
+  const existing = radioSavedPlaylist();
+  if (existing) { openPlaylist(existing.id); return; }
+  const now = Date.now(), uid = _currentUser?.uid || null;
+  const tracks = S.queue
+    .filter(t => !t.dead && (t.title || t.meta?.title))
+    .map(t => ({
+      id: t.id || null,
+      title: t.title || t.meta?.title || '',
+      channel: t.channel || t.meta?.artist || '',
+      thumb: t.thumb || t.meta?.coverUrl || '',
+      duration: t.duration || null,
+      album: t.album || '',
+      meta: t.meta || { artist: t.channel || '', title: t.title || '' },
+      addedAt: now
+    }));
+  if (!tracks.length) { showToast('Cette radio est encore vide', 'info'); return; }
+  const seedArtist = S.radioSeed?.artist;
+  const name = radioDisplayName(seedArtist);
+  const cover = (S.radioSeed?.kind === 'artist' && radioArtistPhoto(seedArtist)) || tracks[0].thumb || null;
+  const pl = {
+    id: now.toString(), name, description: 'Radio · Conçue pour toi', tags: [],
+    coverImage: cover, tracks, createdAt: now, updatedAt: now,
+    ownerId: uid, members: uid ? { [uid]: 'owner' } : {}, isShared: false, shareCode: null
+  };
+  S.playlists.unshift(pl);
+  savePlaylists();
+  try { renderPlaylistGrid(); renderSidebarPlaylists(); } catch (_) {}
+  S._radioSavedPlaylist = { id: pl.id, queue: S._radioQueueRef };
+  syncRadioSaveButton();
+  haptic('success');
+  showToast(`« ${name} » ajoutée à ta bibliothèque · ${tracks.length} titres`, 'success');
 }
 
 function radioFeedback(type) {

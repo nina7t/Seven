@@ -43,6 +43,7 @@ function normalizeCandidate(raw) {
     year: raw.year ? parseInt(raw.year, 10) || null : null,
     bpm: raw.bpm ? parseInt(raw.bpm, 10) || null : null,
     duration: raw.duration ? parseInt(raw.duration, 10) || null : null,
+    image: raw.image || null,
     rank: typeof raw.rank === 'number' ? raw.rank : null,
     match: typeof raw.match === 'number' ? raw.match : null,
     rawScores: raw.rawScores || {},
@@ -79,7 +80,8 @@ function mergeCandidates(a, b) {
     album: a.album ?? b.album,
     year: a.year ?? b.year,
     bpm: a.bpm ?? b.bpm,
-    duration: a.duration ?? b.duration
+    duration: a.duration ?? b.duration,
+    image: a.image ?? b.image
   };
 }
 

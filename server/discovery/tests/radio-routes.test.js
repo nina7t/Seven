@@ -119,3 +119,31 @@ test('radio/next conserve les contraintes artiste et tempo à la frontière des 
   assert.equal(result.tracks[0]?.normalizedKey, compatible.normalizedKey);
   assert.ok(!result.tracks.some(t => t.normalizedKey === tooFast.normalizedKey));
 });
+
+test('radio/start sert 49 titres avec l’artiste de départ toutes les 5 places, puis /next garde le rythme', async t => {
+  const post = await api(t);
+  const own = Array.from({ length: 15 }, (_, i) => track(`Seed hit ${i}`, seed.artist));
+  const others = [];
+  for (let a = 0; a < 12; a++) for (let i = 0; i < 6; i++) others.push(track(`T${a}-${i}`, `Artist ${a}`));
+  initialCandidates = [...own, ...others];
+  const station = await post('start', { title: seed.title, artist: seed.artist });
+  assert.equal(station.tracks.length, 49);
+  const ownPositions = list => list.map((tr, i) => (tr.artist === seed.artist ? i : -1)).filter(i => i >= 0);
+  // Index dans la réponse + 1 = position dans la radio (la graine est en 0).
+  assert.deepEqual(ownPositions(station.tracks).map(i => i + 1), [5, 10, 15, 20, 25, 30, 35, 40, 45]);
+  const next = await post('next', { radioId: station.radioId, playedKeys: [] });
+  assert.equal(next.meta.startPosition, 50);
+  assert.deepEqual(ownPositions(next.tracks).map(i => i + 50), [50, 55, 60, 65].filter(p => p - 50 < next.tracks.length));
+});
+
+test('radio/feedback note aussi un titre absent du vivier (la graine) grâce à artiste et titre', async t => {
+  const post = await api(t);
+  initialCandidates = [track('Autre', 'Other Artist')];
+  const station = await post('start', { title: seed.title, artist: seed.artist });
+  const result = await post('feedback', {
+    radioId: station.radioId,
+    feedback: [{ trackKey: seed.normalizedKey, type: 'listen80', artist: seed.artist, title: seed.title }]
+  });
+  assert.equal(result.applied, 1);
+  assert.ok(result.weights.artist.seedartist > 0);
+});

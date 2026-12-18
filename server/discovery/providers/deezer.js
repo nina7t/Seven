@@ -125,7 +125,10 @@ async function fetchSimilarArtists(name) {
  * Top tracks d'un artiste Deezer par ID.
  */
 async function fetchTopTracks(artistId, limit = 5) {
-  const cached = cache.get('search', String(artistId), 'deezer-toptracks');
+  // La limite fait partie de la clé : sinon les 5 titres mis en cache pour un
+  // artiste proche étaient resservis à qui en demandait 25 (artiste de départ).
+  const cacheKey = `${artistId}|${limit}`;
+  const cached = cache.get('search', cacheKey, 'deezer-toptracks');
   if (cached) return cached;
 
   const data = await deezerGet(`/artist/${artistId}/top?limit=${limit}`);
@@ -139,7 +142,7 @@ async function fetchTopTracks(artistId, limit = 5) {
       ids: { deezer: String(t.id), albumDeezer: t.album?.id ? String(t.album.id) : null }
     }));
 
-  return cache.set('search', String(artistId), 'deezer-toptracks', results);
+  return cache.set('search', cacheKey, 'deezer-toptracks', results);
 }
 
 /**

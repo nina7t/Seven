@@ -4,7 +4,8 @@ const CONFIG = require('../config');
 const { fetchCandidates, fetchMoreCandidates } = require('../candidates');
 const { filterCandidates } = require('../filters');
 const { rankCandidates } = require('../scoring');
-const { buildQueue } = require('../sequencer');
+const { buildQueue, primaryArtistNorm } = require('../sequencer');
+const W = require('../weights');
 const { normalizeForDedupe } = require('../normalize');
 const lastfm = require('../providers/lastfm');
 const musicbrainz = require('../providers/musicbrainz');
@@ -27,6 +28,61 @@ function extractUserArtists(userHistory = []) {
 
 function toTrackSet(keys = []) {
   return new Set(keys.map(k => String(k).toLowerCase().trim()));
+}
+
+// Titres servis par la session, gardés en version courte : le feedback doit
+// les retrouver même après leur éviction du vivier (plafond de 600), et la
+// réalimentation en tire ses pivots.
+function rememberServed(session, tracks) {
+  session.served = session.served || [];
+  tracks.forEach(t => session.served.push({
+    title: t.title, artist: t.artist, tags: t.tags || [], score: t.score, normalizedKey: t.normalizedKey,
+    fromPivot: Boolean(t.rawScores?.pivot)
+  }));
+  if (session.served.length > 400) session.served.splice(0, session.served.length - 400);
+}
+
+/**
+ * Titre visé par un retour d'écoute. Le client envoie aussi artiste et titre :
+ * la graine (jamais dans le vivier) et un titre évincé restent ainsi notés.
+ */
+function findFeedbackTrack(session, fb) {
+  if (!fb || !fb.trackKey) return null;
+  return session.candidates.find(c => c.normalizedKey === fb.trackKey) ||
+    (session.served || []).find(t => t.normalizedKey === fb.trackKey) ||
+    (fb.artist ? { normalizedKey: fb.trackKey, artist: String(fb.artist), title: String(fb.title || ''), tags: Array.isArray(fb.tags) ? fb.tags.map(String) : [] } : null);
+}
+
+/**
+ * Pivots de réalimentation : un titre par artiste, pris parmi les artistes
+ * proches de la graine (jamais ceux arrivés par un pivot : la radio dériverait
+ * de proche en proche, mesuré du rock indé espagnol au reggaeton en 150
+ * titres), sauf si l'auditeur a liké ou écouté jusqu'au bout. Ordre : retours
+ * positifs, puis les artistes qui reviennent le plus dans la radio. Un artiste
+ * ne sert qu'une fois de pivot : chaque réalimentation ouvre une direction
+ * neuve au lieu de reposer la même question au cache.
+ */
+function choosePivots(session, count = CONFIG.radio.replenishPivots) {
+  const served = session.served || [];
+  const used = session.pivotsUsed || (session.pivotsUsed = new Set());
+  const history = session.history || [];
+  const positive = new Set(history.filter(h => h.type === 'like' || h.type === 'listen80').map(h => h.trackKey));
+  const rejected = new Set(history.filter(h => h.type === 'skip' || h.type === 'dislike').map(h => h.trackKey));
+  const seedNorm = primaryArtistNorm(session.seed?.artist);
+  const byArtist = new Map();
+  served.forEach(t => {
+    const artist = primaryArtistNorm(t.artist);
+    if (!artist || artist === seedNorm || used.has(artist) || rejected.has(t.normalizedKey)) return;
+    const liked = positive.has(t.normalizedKey);
+    if (t.fromPivot && !liked) return;
+    const entry = byArtist.get(artist) || { artist, track: t, weight: 0 };
+    entry.weight += liked ? 10 : 1;
+    if (liked || (!positive.has(entry.track.normalizedKey) && (t.score || 0) > (entry.track.score || 0))) entry.track = t;
+    byArtist.set(artist, entry);
+  });
+  const pivots = [...byArtist.values()].sort((a, b) => b.weight - a.weight).slice(0, count);
+  pivots.forEach(p => used.add(p.artist));
+  return pivots.map(p => p.track);
 }
 
 function formatTrack(candidate, index) {
@@ -113,13 +169,24 @@ router.post('/start', async (req, res) => {
       knownArtists: knownForTagging,
       knownTrackKeys: recentKeys
     });
-    const tracks = buildQueue(scored, { adventurousness });
+    // Position du premier titre servi dans la radio : 1, la graine occupant
+    // la position 0 (le client la place en tête). Un redémarrage en cours de
+    // radio (session perdue) envoie sa position pour garder le rythme.
+    const startPosition = Math.max(1, parseInt(req.body.startPosition, 10) || 1);
+    const tracks = buildQueue(scored, {
+      adventurousness,
+      batchSize: startPosition === 1 ? W.startBatchSize : W.batchSize,
+      seedArtist: seed.artist,
+      startPosition
+    });
 
     const radioId = createSession(seed, normalizedHistoryArtists, scored, recentKeys);
     const session = getSession(radioId);
     session.dislikedKeys = dislikedKeys;
     session.servedKeys = new Set([...playedKeys, ...tracks.map(t => t.normalizedKey)]);
     session.lastBatch = tracks.slice(-1);
+    session.position = startPosition + tracks.length;
+    rememberServed(session, tracks);
     addKnownArtists(radioId, tracks.map(t => t.artist));
 
     res.json({
@@ -128,7 +195,7 @@ router.post('/start', async (req, res) => {
       tracks: tracks.map(formatTrack),
       strategy: determineStrategy(seed, tracks),
       degradedSources: degradedSources(seed, candidates),
-      meta: { candidatePool: candidates.length, batchSize: tracks.length, musicbrainz: musicbrainz.stats() }
+      meta: { candidatePool: candidates.length, batchSize: tracks.length, startPosition, musicbrainz: musicbrainz.stats() }
     });
   } catch (e) {
     console.error('[radio/start]', e);
@@ -149,8 +216,8 @@ router.post('/next', async (req, res) => {
     if (!session) return res.status(404).json({ error: 'Session radio inconnue ou expirée' });
 
     // Appliquer le feedback reçu
-    (req.body.feedback || []).forEach(fb => {
-      const track = session.candidates.find(c => c.normalizedKey === fb.trackKey);
+    (Array.isArray(req.body.feedback) ? req.body.feedback : []).forEach(fb => {
+      const track = findFeedbackTrack(session, fb);
       if (track) recordFeedback(radioId, track, fb.type);
     });
 
@@ -168,12 +235,24 @@ router.post('/next', async (req, res) => {
       excludeKeys: playedKeys,
       dislikedKeys: session.dislikedKeys || new Set()
     }).filter(candidate => !rejected.has(normalizeForDedupe(candidate.artist)));
-    if (available(session.candidates).length < CONFIG.radio.replenishThreshold) {
+    // Réalimenter quand les artistes proches s'épuisent ou que l'artiste de
+    // départ n'a presque plus de titres pour ses places. Ses titres ne comptent
+    // pas dans le premier seuil : ils ne peuvent servir qu'une place sur cinq.
+    const seedNorm = primaryArtistNorm(session.seed.artist);
+    const isOwn = candidate => primaryArtistNorm(candidate.artist) === seedNorm;
+    const needsMore = () => {
+      const pool = available(session.candidates);
+      const own = pool.filter(isOwn).length;
+      return pool.length - own < CONFIG.radio.replenishThreshold || own < CONFIG.radio.seedArtistReserveMin;
+    };
+    let replenished = false;
+    const replenish = async () => {
+      replenished = true;
       try {
         const existingKeys = new Set([...playedKeys, ...session.candidates.map(candidate => candidate.normalizedKey)]);
         const fresh = await fetchMoreCandidates(session.seed, {
           excludeKeys: existingKeys,
-          artists: session.candidates.map(candidate => candidate.artist)
+          pivots: choosePivots(session)
         });
         session.candidates.push(...available(fresh));
         // Plafond mémoire : on évince d'abord les titres joués ou rejetés,
@@ -184,25 +263,40 @@ router.post('/next', async (req, res) => {
       } catch (error) {
         console.warn('[radio/next] candidate replenishment failed:', error.message);
       }
-    }
+    };
+    if (needsMore()) await replenish();
 
     // Rescorer les candidats non encore joués en appliquant les poids de feedback
-    const remaining = available(session.candidates).map(c => ({ ...c }));
-
-    const rescored = rankCandidates(remaining, session.seed, {
-      knownArtists,
-      knownTrackKeys: session.knownTrackKeys || new Set(),
-      feedbackWeights: weights
-    });
     const nextAdventurousness = Number.isFinite(parseFloat(req.body.adventurousness))
       ? parseFloat(req.body.adventurousness)
       : undefined;
-    const tracks = buildQueue(rescored, {
-      adventurousness: nextAdventurousness,
-      existingQueue: session.lastBatch || []
-    });
+    const startPosition = session.position || 1;
+    let remaining = [];
+    const build = () => {
+      remaining = available(session.candidates).map(c => ({ ...c }));
+      const rescored = rankCandidates(remaining, session.seed, {
+        knownArtists,
+        knownTrackKeys: session.knownTrackKeys || new Set(),
+        feedbackWeights: weights
+      });
+      return buildQueue(rescored, {
+        adventurousness: nextAdventurousness,
+        existingQueue: session.lastBatch || [],
+        seedArtist: session.seed.artist,
+        startPosition
+      });
+    };
+    let tracks = build();
+    // Lot écourté par les contraintes (trop peu d'artistes variés) : une
+    // réalimentation, puis on recompose, plutôt que d'arrêter la radio.
+    if (tracks.length < W.batchSize && !replenished) {
+      await replenish();
+      tracks = build();
+    }
     tracks.forEach(track => session.servedKeys.add(track.normalizedKey));
     if (tracks.length) session.lastBatch = tracks.slice(-1);
+    session.position = startPosition + tracks.length;
+    rememberServed(session, tracks);
     addKnownArtists(radioId, tracks.map(t => t.artist));
 
     res.json({
@@ -210,7 +304,7 @@ router.post('/next', async (req, res) => {
       tracks: tracks.map(formatTrack),
       strategy: determineStrategy(session.seed, tracks),
       degradedSources: degradedSources(session.seed, session.candidates),
-      meta: { remainingPool: remaining.length, batchSize: tracks.length }
+      meta: { remainingPool: remaining.length, batchSize: tracks.length, startPosition }
     });
   } catch (e) {
     console.error('[radio/next]', e);
@@ -234,7 +328,7 @@ router.post('/feedback', (req, res) => {
 
     let applied = 0;
     for (const fb of feedback) {
-      const track = session.candidates.find(c => c.normalizedKey === fb.trackKey);
+      const track = findFeedbackTrack(session, fb);
       if (track && recordFeedback(radioId, track, fb.type)) applied++;
     }
 

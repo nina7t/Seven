@@ -46,6 +46,24 @@ const CONFIG = {
     // Taille max du vivier d'une session, réalimenté à chaque /next
     maxSessionCandidates: 600,
     batchSize: 20,
+    // Une radio Spotify est une liste de 50 titres : la graine puis 49 titres
+    // (relevé sur Android le 18/12/2026, docs/OBSERVATIONS-SPOTIFY-ANDROID-18-12.md).
+    // Le premier lot en sert donc 49, la graine étant ajoutée en tête par le client.
+    startBatchSize: 49,
+    // Chez Spotify, l'artiste de départ revient exactement aux places 1, 6, 11…
+    // 46 (une sur cinq, la graine étant en 1), et n'apparaît jamais ailleurs
+    // comme artiste principal. Constant sur 3 radios sur 4 relevées.
+    seedArtistEvery: 5,
+    // Titres de l'artiste de départ demandés au démarrage, puis à chaque
+    // réalimentation (10 places pour 50 titres : il en faut de la réserve).
+    seedArtistTopTracks: 25,
+    seedArtistTopTracksMore: 50,
+    // Réalimentation : nombre de titres déjà servis (les mieux reçus d'abord)
+    // dont on demande les titres similaires, pour que la suite se renouvelle.
+    replenishPivots: 3,
+    // Réalimenter aussi quand il ne reste presque plus de titres de l'artiste
+    // de départ pour ses places réservées.
+    seedArtistReserveMin: 3,
     sessionTtlMs: 24 * 60 * 60 * 1000,
     maxPerArtistInBatch: 2,
     maxConsecutiveSameArtist: 1,

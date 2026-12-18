@@ -53,3 +53,21 @@ describe('recordFeedback', () => {
     assert.equal(getFeedbackWeights('nope'), null);
   });
 });
+
+describe('artiste de départ', () => {
+  test('deux skips ne le bannissent pas, un « je n’aime pas » si', () => {
+    const id = createSession({ artist: 'Seed Artist' });
+    recordFeedback(id, { artist: 'Seed Artist', title: 'A' }, 'skip');
+    recordFeedback(id, { artist: 'Seed Artist', title: 'B' }, 'skip');
+    assert.equal(shouldExcludeArtist(id, 'Seed Artist'), false);
+    recordFeedback(id, { artist: 'Seed Artist', title: 'C' }, 'dislike');
+    assert.equal(shouldExcludeArtist(id, 'Seed Artist'), true);
+  });
+
+  test('deux skips bannissent encore un autre artiste', () => {
+    const id = createSession({ artist: 'Seed Artist' });
+    recordFeedback(id, { artist: 'Other', title: 'A' }, 'skip');
+    recordFeedback(id, { artist: 'Other', title: 'B' }, 'skip');
+    assert.equal(shouldExcludeArtist(id, 'Other'), true);
+  });
+});

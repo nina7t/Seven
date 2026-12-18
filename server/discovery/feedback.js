@@ -78,7 +78,11 @@ function recordFeedback(radioId, track, type) {
   tags.forEach(tag => {
     s.tagWeights[tag] = (s.tagWeights[tag] || 0) + delta.tag;
   });
-  if (delta.reject) {
+  // Deux skips banniraient l'artiste de la session : jamais pour l'artiste de
+  // départ, dont les places réservées font l'identité de la radio. Un « je
+  // n'aime pas » explicite le bannit encore.
+  const isSeedArtist = s.seed?.artist && artistNorm === normalizeForDedupe(s.seed.artist);
+  if (delta.reject && !(type === 'skip' && isSeedArtist)) {
     s.artistRejections[artistNorm] = (s.artistRejections[artistNorm] || 0) + delta.reject;
   }
 

@@ -23,6 +23,8 @@ module.exports = {
 
   // Sequencer
   batchSize: CONFIG.radio.batchSize,
+  startBatchSize: CONFIG.radio.startBatchSize,
+  seedArtistEvery: CONFIG.radio.seedArtistEvery,
   maxPerArtistInBatch: CONFIG.radio.maxPerArtistInBatch,
   maxConsecutiveSameArtist: CONFIG.radio.maxConsecutiveSameArtist,
   maxSameAlbumInBatch: CONFIG.radio.maxSameAlbumInBatch,

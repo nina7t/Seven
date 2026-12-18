@@ -39,8 +39,12 @@ function setup(tracks = [track(0)]) {
     searchYouTubeOne: async () => { fallbacks.push('youtube'); throw new Error('Unexpected YouTube fallback'); },
     renderRadioView() {}, applyView() {}, navigateTo() {},
     preloadNextForCrossfade: async () => {},
+    nativeQueueChanged: () => calls.push({ url: 'native' }),
+    syncPlayingMarkers() {},
+    getPlayerDuration: () => 200, getPlayerTime: () => 0,
   });
   vm.runInContext([
+    section('function radioQueueTrack(', 'function mapRadioTrack('),
     section('function mapRadioTrack(', 'function getRadioPersonalization('),
     section('let _radioStartRequestId = 0;', 'function radioSeedTitleForArtist('),
     section('let _radioFetching = null;', '// ── Rendu des sections home'),
@@ -182,4 +186,79 @@ test('a late session restart cannot overwrite the new station after response par
   await pending;
   assert.equal(S.radioId, 'other-session');
   assert.equal(S.queue, newerQueue);
+});
+
+// ── Graine en tête et retours d'écoute (18/12/2026) ─────────────────────
+function seeded(tracks = []) {
+  return {
+    ok: true, status: 200,
+    json: async () => ({ radioId: 'seeded', seed: { title: 'Seed (Deezer)', artist: 'Seed Artist', image: 'cover.jpg', normalizedKey: 'seedartist|seed' }, tracks })
+  };
+}
+
+test('la graine ouvre la radio, avant les titres du serveur', async () => {
+  const { context, S, played } = setup();
+  S.isPlaying = false;
+  context.fetchWithRetry = async () => seeded([{ title: 'Next', artist: 'Nearby', normalizedKey: 'nearby|next' }]);
+  await context.startRadio('Seed Artist', 'Seed');
+  assert.equal(S.queue[0].title, 'Seed');
+  assert.equal(S.queue[0].channel, 'Seed Artist');
+  assert.equal(S.queue[1].title, 'Next');
+  assert.equal(S.radioSeed.kind, 'track');
+  assert.deepEqual(played, [0]);
+});
+
+test('lancée depuis le titre en cours, la radio le garde sans le reprendre à zéro', async () => {
+  const { context, S, played, calls } = setup();
+  const current = { id: 'yt', title: 'Seed', channel: 'Seed Artist' };
+  S.currentTrack = current;
+  S.isPlaying = true;
+  context.fetchWithRetry = async () => seeded([{ title: 'Next', artist: 'Nearby', normalizedKey: 'nearby|next' }]);
+  await context.startRadio('Seed Artist', 'Seed');
+  assert.equal(S.queue[0], current);
+  assert.equal(S.currentIndex, 0);
+  assert.deepEqual(played, []);
+  assert.ok(calls.some(c => c.url === 'native'));
+});
+
+test('radio d’artiste : kind artist', async () => {
+  const { context, S } = setup();
+  context.fetchWithRetry = async () => seeded([{ title: 'Next', artist: 'Nearby', normalizedKey: 'nearby|next' }]);
+  await context.startRadio('Seed Artist', 'Seed', { kind: 'artist' });
+  assert.equal(S.radioSeed.kind, 'artist');
+});
+
+test('un signal part une seule fois par titre et par type, avec artiste et titre', async () => {
+  const { context, S, calls } = setup();
+  const t = S.queue[0];
+  context.sendRadioSignal(t, 'skip');
+  context.sendRadioSignal(t, 'skip');
+  await new Promise(r => setImmediate(r));
+  const sent = calls.filter(c => c.url.endsWith('/radio/feedback'));
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].body.feedback[0], { trackKey: 'artist|0', type: 'skip', artist: 'Current artist', title: 'Title 0', tags: [] });
+});
+
+test('un signal perdu repart avec la demande de suite', async () => {
+  const { context, S, calls } = setup();
+  context.fetchWithRetry = async (url, options) => {
+    calls.push({ url, body: options?.body ? JSON.parse(options.body) : null });
+    if (url.endsWith('/radio/feedback')) throw new Error('offline');
+    return result([{ title: 'Fresh', artist: 'Nearby', normalizedKey: 'nearby|fresh' }]);
+  };
+  context.sendRadioSignal(S.queue[0], 'like');
+  await new Promise(r => setImmediate(r));
+  assert.equal(S._radioPendingFeedback.length, 1);
+  await context.maybeExtendRadio();
+  const next = calls.find(c => c.url.endsWith('/radio/next'));
+  assert.equal(next.body.feedback[0].type, 'like');
+  assert.equal(S._radioPendingFeedback.length, 0);
+});
+
+test('aucun signal hors d’une radio active', async () => {
+  const { context, S, calls } = setup();
+  S.radioMode = false;
+  context.sendRadioSignal(S.queue[0], 'like');
+  await new Promise(r => setImmediate(r));
+  assert.equal(calls.filter(c => c.url.endsWith('/radio/feedback')).length, 0);
 });

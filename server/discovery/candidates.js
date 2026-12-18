@@ -116,8 +116,8 @@ async function lastfmSimilarTracks(seed) {
  * Top titres Deezer d'un artiste similaire, étiquetés avec les genres de leurs albums
  * (3 albums au plus, appels mis en cache).
  */
-async function deezerTopWithGenres(artistId) {
-  const tracks = await deezer.fetchTopTracks(artistId, TOP_LIMIT);
+async function deezerTopWithGenres(artistId, limit = TOP_LIMIT) {
+  const tracks = await deezer.fetchTopTracks(artistId, limit);
   const genres = await deezer.fetchGenresOfAlbums(tracks.map(t => t.ids?.albumDeezer));
   return tracks.map(t => normalizeCandidate({ ...t, genres, source: CONFIG.sources.DEEZER, rank: t.rank, rawScores: { artistRelated: 1 } }));
 }
@@ -229,6 +229,79 @@ async function resolveTidalArtist(seed) {
   }
 }
 
+/**
+ * Titres de l'artiste de départ, pour ses places réservées (cf. sequencer).
+ * Deezer d'abord (ID déjà résolu par la graine), Last.fm sinon. Ils portent
+ * les tags de la graine : ils viennent du même artiste, et le garde-fou de
+ * cohérence les laisse passer (rawScores.seedArtist).
+ */
+async function seedArtistTracks(seed, limit = CONFIG.radio.seedArtistTopTracks) {
+  const artistId = seed.ids?.artistDeezer || seed.artistMeta?.id;
+  let tracks = [];
+  if (artistId) {
+    tracks = await safeCall(() => deezer.fetchTopTracks(artistId, limit), 'deezer/seed-artist');
+    tracks = tracks.map(t => normalizeCandidate({ ...t, source: CONFIG.sources.DEEZER }));
+  }
+  if (!tracks.length && lastfm.isConfigured()) {
+    tracks = await safeCall(() => lastfm.getTopTracks(seed.artist, limit), 'lastfm/seed-artist');
+    tracks = tracks.map(t => normalizeCandidate({ ...t, source: CONFIG.sources.LASTFM }));
+  }
+  return tracks
+    .filter(c => c.normalizedKey !== seed.normalizedKey && !isBadVariant(c.title))
+    .map(c => ({
+      ...c,
+      tags: c.tags.length ? c.tags : [...(seed.tags || [])],
+      eras: seed.eras || [],
+      rawScores: { ...c.rawScores, seedArtist: 1 }
+    }));
+}
+
+/**
+ * Renouvellement de la suite à partir de titres déjà servis (pivots). Sans
+ * lui, la réalimentation rappelait la même recherche que le démarrage (en
+ * cache) et la radio tournait en rond sur une centaine de titres avant de
+ * s'arrêter.
+ * - Last.fm : titres similaires à chaque pivot, match un peu abaissé (ils
+ *   sont à deux pas de la graine).
+ * - Deezer : artistes proches de l'artiste de chaque pivot, et leurs titres
+ *   phares avec les genres de leurs albums (le garde-fou de genre s'applique).
+ *   Indispensable depuis que la clé Last.fm est refusée (« Pro Required »,
+ *   constaté le 18/12/2026).
+ */
+const PIVOT_RELATED_ARTISTS = 3;
+const PIVOT_TOP_TRACKS = 8;
+async function pivotSimilarTracks(pivots = [], seed = {}) {
+  if (!pivots.length) return [];
+  const out = [];
+  const tasks = [];
+  if (lastfm.isConfigured()) {
+    tasks.push(Promise.all(pivots.map(p => safeCall(
+      () => lastfm.getSimilarTracks(p.artist, p.title, 50),
+      `lastfm/pivot:${p.artist} - ${p.title}`
+    ))).then(groups => groups.forEach(tracks => tracks.forEach(t => out.push(normalizeCandidate({
+      title: t.title,
+      artist: t.artist,
+      source: t.source,
+      rank: t.rank,
+      match: (t.match || 0) * 0.8,
+      rawScores: { match: (t.match || 0) * 0.8, rank: t.rank, trackSimilar: 1, pivot: 1 },
+      tags: []
+    }))))));
+  }
+  const seedNorm = trackTitleKey('', seed.artist || '').split('|')[0];
+  const artists = [...new Map(pivots
+    .filter(p => p.artist && trackTitleKey('', p.artist).split('|')[0] !== seedNorm)
+    .map(p => [trackTitleKey('', p.artist), p.artist])).values()];
+  tasks.push(Promise.all(artists.map(name => safeCall(async () => {
+    const related = await deezer.fetchSimilarArtists(name);
+    const tops = await Promise.all(related.slice(0, PIVOT_RELATED_ARTISTS)
+      .map(a => safeCall(() => deezerTopWithGenres(a.ids.deezer, PIVOT_TOP_TRACKS), `deezer/pivot-top:${a.name}`)));
+    return tops.flat().map(c => ({ ...c, rawScores: { ...c.rawScores, pivot: 1 } }));
+  }, `deezer/pivot:${name}`))).then(groups => groups.forEach(g => out.push(...g))));
+  await Promise.all(tasks);
+  return out;
+}
+
 async function tagTopTracks(seed) {
   if (!lastfm.isConfigured()) return [];
   const tags = styleTags(seed.trackTags || seed.tags || []).slice(0, 3);
@@ -250,11 +323,21 @@ async function tagTopTracks(seed) {
   return out;
 }
 
-async function fetchMoreCandidates(seed, { excludeKeys = [] } = {}) {
+async function fetchMoreCandidates(seed, { excludeKeys = [], pivots = [] } = {}) {
   const excluded = excludeKeys instanceof Set ? excludeKeys : new Set(excludeKeys);
-  // Toujours repartir du morceau initial, jamais des artistes proposés en route.
-  const fresh = (await fetchCandidates(seed)).filter(c => !excluded.has(c.normalizedKey));
-  console.log(`[candidates] replenishment added ${fresh.length} candidates`);
+  // La graine reste la référence (sources de départ, en cache), mais on ajoute
+  // ce qui renouvelle vraiment la suite : plus de titres de l'artiste de départ
+  // et les titres similaires à ceux que l'auditeur a bien reçus.
+  const [base, ownMore, fromPivots] = await Promise.all([
+    fetchCandidates(seed),
+    seedArtistTracks(seed, CONFIG.radio.seedArtistTopTracksMore),
+    pivotSimilarTracks(pivots, seed)
+  ]);
+  const extra = dedupeCandidates([...ownMore, ...fromPivots])
+    .filter(c => c.normalizedKey !== seed.normalizedKey);
+  await attachEras(extra.filter(c => !c.rawScores?.seedArtist));
+  const fresh = dedupeCandidates([...extra, ...base]).filter(c => !excluded.has(c.normalizedKey));
+  console.log(`[candidates] replenishment added ${fresh.length} candidates (${fromPivots.length} via ${pivots.length} pivots)`);
   return fresh;
 }
 
@@ -283,10 +366,11 @@ async function attachEras(list) {
 
 async function fetchCandidates(seed) {
   const start = Date.now();
-  const [similarTracks, artistTopTracks, tagTracks] = await Promise.all([
+  const [similarTracks, artistTopTracks, tagTracks, ownTracks] = await Promise.all([
     lastfmSimilarTracks(seed),
     similarArtistsTopTracks(seed),
-    tagTopTracks(seed)
+    tagTopTracks(seed),
+    seedArtistTracks(seed)
   ]);
 
   // Ce signal reste dans la session : l'épuisement des titres proches ne doit
@@ -294,7 +378,10 @@ async function fetchCandidates(seed) {
   seed.trackSimilarityAvailable ||= similarTracks.some(c => c.match > 0 &&
     c.normalizedKey !== seed.normalizedKey && !isBadVariant(c.title));
 
+  // Les titres de l'artiste de départ passent en tête : la coupe à LIMIT ne
+  // doit pas vider ses places réservées.
   const all = dedupeCandidates([
+    ...ownTracks,
     ...similarTracks,
     ...artistTopTracks,
     ...tagTracks
@@ -303,7 +390,7 @@ async function fetchCandidates(seed) {
   // Exclure la graine elle-même
   const seedKey = seed.normalizedKey;
   const filtered = all.filter(c => c.normalizedKey !== seedKey);
-  await attachEras(filtered);
+  await attachEras(filtered.filter(c => !c.rawScores?.seedArtist));
 
   console.log(`[candidates] ${filtered.length} candidats en ${Date.now() - start}ms`);
   return filtered.slice(0, LIMIT);
@@ -316,5 +403,7 @@ module.exports = {
   dedupeCandidates,
   lastfmSimilarTracks,
   similarArtistsTopTracks,
+  seedArtistTracks,
+  pivotSimilarTracks,
   trackTitleKey
 };

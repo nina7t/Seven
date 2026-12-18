@@ -162,17 +162,22 @@ function genreCompatible(candidate, seed) {
 }
 
 function coherentCandidates(allCandidates, seed) {
-  const candidates = allCandidates.filter(c => genreCompatible(c, seed) && eraCompatible(c, seed));
-  const annotated = candidates.some(c => c.rawScores?.trackSimilar || c.rawScores?.artistRelated || c.rawScores?.tagTop);
+  // Les titres de l'artiste de départ sont cohérents par définition : ils
+  // alimentent ses places réservées (cf. sequencer.buildQueue).
+  const own = c => Boolean(c.rawScores?.seedArtist);
+  const candidates = allCandidates.filter(c => own(c) || (genreCompatible(c, seed) && eraCompatible(c, seed)));
+  const owned = candidates.filter(own);
+  const others = candidates.filter(c => !own(c));
+  const annotated = others.some(c => c.rawScores?.trackSimilar || c.rawScores?.artistRelated || c.rawScores?.tagTop);
   if (!annotated) return candidates;
 
   const tags = styleTags(seed.trackTags || seed.tags || []);
-  const supported = candidates.filter(c => (c.rawScores?.trackSimilar && c.match > 0) ||
+  const supported = others.filter(c => (c.rawScores?.trackSimilar && c.match > 0) ||
     (c.rawScores?.artistRelated && jaccard(styleTags(c.tags), tags) > 0));
   // Le quota découverte et les likes ne doivent jamais réintroduire des titres
   // sans lien : filtrer avant de calculer ces bonus, y compris dans /next.
-  if (seed.trackSimilarityAvailable || supported.length) return supported;
-  return candidates.filter(c => c.rawScores?.artistRelated);
+  if (seed.trackSimilarityAvailable || supported.length) return [...owned, ...supported];
+  return [...owned, ...others.filter(c => c.rawScores?.artistRelated)];
 }
 
 function rankCandidates(candidates, seed, opts = {}) {

@@ -4223,6 +4223,7 @@ body.kb-open .player { display: none !important; }
         </div>
         <div class="rp-actions">
           <div class="rp-actions-left">
+            <button class="rp-icon" id="radioSaveBtn" onclick="saveRadioAsPlaylist()" title="Enregistrer en playlist" aria-label="Enregistrer la radio en playlist"><i class="ti ti-circle-plus"></i></button>
             <button class="rp-icon" onclick="radioFeedback('like')" title="J'aime cette direction" aria-label="J'aime cette direction"><i class="ti ti-thumb-up"></i></button>
             <button class="rp-icon" onclick="radioFeedback('dislike')" title="Moins comme ça" aria-label="Moins comme ça"><i class="ti ti-thumb-down"></i></button>
             <button class="rp-icon" onclick="openRadioSettings()" title="Réglages de la radio" aria-label="Réglages de la radio"><i class="ti ti-dots"></i></button>
@@ -4243,6 +4244,7 @@ body.kb-open .player { display: none !important; }
               <label for="radioAdventure" class="radio-adventure-label">Aventureux</label>
             </div>
             <p class="rp-sheet-note">S'applique aux prochains titres ajoutés à la radio.</p>
+            <button class="rp-sheet-item" onclick="closeRadioSettings();saveRadioAsPlaylist()"><i class="ti ti-playlist-add"></i>Enregistrer en playlist</button>
             <button class="rp-sheet-item" onclick="closeRadioSettings();openQueueManager()"><i class="ti ti-list"></i>File d'attente</button>
           </div>
         </div>
@@ -7080,7 +7082,7 @@ button, input, textarea, select { font: inherit; color: inherit; letter-spacing:
     <div class="np-sheet-track"><img id="npOptionsArtwork" alt=""><div><strong id="npOptionsTitle">—</strong><span id="npOptionsArtist">—</span></div></div>
     <button class="np-option" onclick="addCurrentTrackToPlaylist()"><i class="ti ti-playlist-add"></i>Ajouter à une playlist</button>
     <button class="np-option" onclick="openCurrentArtist()"><i class="ti ti-user"></i>Afficher l’artiste</button>
-    <button class="np-option" onclick="startCurrentArtistRadio()"><i class="ti ti-radio"></i>Lancer la radio de l’artiste</button>
+    <button class="np-option" onclick="startCurrentArtistRadio()"><i class="ti ti-radio"></i>Lancer la radio du titre</button>
     <button class="np-option" onclick="closeNowPlayingOptions();openQueueManager()"><i class="ti ti-list"></i>Ouvrir la file d’attente</button>
     <button class="np-option" onclick="closeNowPlayingOptions();shareCurrentTrack()"><i class="ti ti-share-3"></i>Partager</button>
     <!-- Réglages de lecture regroupés en bas, comme Spotify (Paramètres › Lecture). -->
@@ -7530,6 +7532,7 @@ function stopProgress() {
 function updateProgress() {
   recordListeningTime();
   tickListen();
+  checkRadioListen80();
   // Plein écran ouvert : la barre du mini-lecteur est couverte, inutile de la repeindre
   // (chaque écriture relance style + mise en page + peinture sur le thread principal).
   if (document.getElementById('now-playing-overlay')?.classList.contains('open')) return;
@@ -7692,18 +7695,61 @@ async function resolveVideoIdNative(meta, { fetchAudio = true } = {}) {
 // en arrière-plan, l'un après l'autre. Au toucher, il ne reste qu'à jouer.
 function prewarmTracks(tracks, n = 3) {
   if (!isNativeAudio() || !Array.isArray(tracks)) return;
-  const plugin = window.Capacitor.Plugins.AudioPlayerPlugin;
+  // La liste vient d'être dessinée : ses lignes visibles aussi, une fois à l'écran.
+  setTimeout(() => prewarmVisibleRows(), 1200);
   const todo = tracks.filter(t => t && (t.id || t.meta)).slice(0, n);
   (async () => {
     for (const t of todo) {
       // videoId déjà connu : seule l'adresse audio manque, le natif l'extrait
       // et la garde en cache (sans effet si elle y est déjà).
-      if (t.id) { plugin.preload?.({ videoId: t.id }).catch(() => {}); continue; }
+      if (t.id) { _prewarmId(t.id, false); continue; }
       const vid = await resolveVideoId(t.meta).catch(() => null);
       if (vid && !t.id) t.id = vid;
     }
   })();
 }
+
+// Préchargement guidé par l'écran (Android et iPhone). Mesure du 19/12 sur Android :
+// 0,5 s entre le toucher et le son si l'adresse audio est déjà en cache, 2,3 s
+// sinon (dont 1,9 s d'extraction). prewarmTracks ne couvre que les 3 premiers
+// titres d'une liste ; au-delà, chaque toucher payait l'extraction complète.
+// - doigt posé sur une ligne : extraction urgente, que le playVideo du relâchement
+//   rejoint au lieu d'en relancer une (le natif partage l'extraction en cours) ;
+// - défilement arrêté : les lignes visibles sont préchargées, peu à la fois.
+const _prewarmAsked = new Map();          // videoId → instant de la demande
+const _PREWARM_TTL = 30 * 60 * 1000;      // les adresses durent au moins 90 min
+function _prewarmId(id, urgent) {
+  const key = (urgent ? '!' : '') + id;
+  const at = _prewarmAsked.get(key);
+  if (at && Date.now() - at < _PREWARM_TTL) return false;
+  _prewarmAsked.set(key, Date.now());
+  window.Capacitor.Plugins.AudioPlayerPlugin.preload?.({ videoId: id, urgent: !!urgent })
+    ?.catch?.(() => _prewarmAsked.delete(key));
+  return true;
+}
+function prewarmVisibleRows() {
+  if (!isNativeAudio() || S.audioLoading || document.hidden || !navigator.onLine) return;
+  // L'iPhone lance chaque extraction sans file d'attente (5-6 s chacune) : peu à la fois.
+  let budget = window.Capacitor.getPlatform?.() === 'ios' ? 2 : 6;
+  const h = window.innerHeight;
+  for (const el of document.querySelectorAll('.pl-track-row [data-thumb-id], .track [data-thumb-id]')) {
+    const id = el.dataset.thumbId;
+    if (!id || id === S.currentTrack?.id) continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width || r.bottom < 0 || r.top > h) continue;
+    if (_prewarmId(id, false) && --budget <= 0) break;
+  }
+}
+let _prewarmScrollTimer = 0;
+document.addEventListener('scroll', () => {
+  clearTimeout(_prewarmScrollTimer);
+  _prewarmScrollTimer = setTimeout(prewarmVisibleRows, 350);
+}, { capture: true, passive: true });
+document.addEventListener('pointerdown', e => {
+  if (!isNativeAudio() || e.target.closest?.('button')) return;
+  const id = e.target.closest?.('.pl-track-row, .track')?.querySelector('[data-thumb-id]')?.dataset.thumbId;
+  if (id && id !== S.currentTrack?.id) _prewarmId(id, true);
+}, { capture: true, passive: true });
 
 async function resolveVideoIdViaProxy(meta) {
   const q = `${meta.artist} ${meta.title}`;
@@ -8709,6 +8755,8 @@ function forward10() {
 // même en « répéter ce titre ». playNext() seul sert à la fin naturelle du titre.
 function skipNext() {
   if (S.currentTrack && S.isPlaying) mTrack('skip', { at: Math.round(Number(getPlayerTime()) || 0) });
+  // Titre de radio passé avant 80 % : le moteur en tient compte pour la suite.
+  if (S.currentTrack && !S.currentTrack._radioSignals?.listen80) sendRadioSignal(S.currentTrack, 'skip');
   playNext(true);
 }
 
@@ -9614,7 +9662,10 @@ function toggleLike() {
   const key = radioTrackKey(S.currentTrack);
   const idx = S.favorites.findIndex(f => radioTrackKey(f) === key);
   if (idx >= 0) S.favorites.splice(idx, 1);
-  else S.favorites.push({ ...S.currentTrack, likedAt: Date.now() });
+  else {
+    S.favorites.push({ ...S.currentTrack, likedAt: Date.now() });
+    sendRadioSignal(S.currentTrack, 'like');
+  }
   saveFavorites();
   syncToCloud();
   updateLikeButton();
@@ -11068,7 +11119,7 @@ function openLibraryItemMenu(i){
     pl&&{icon:'ti-trash',label:'Supprimer la playlist',run:()=>confirmDelete(pl.id).then(()=>renderLibraryView())},
     {icon:pinned?'ti-pinned-off':'ti-pin',label:`${pinned?'Désépingler':'Épingler'} ${what}`,on:pinned,run:()=>toggleLibraryPin(item.key)},
     artist&&(following?{icon:'ti-user-check',label:'Ne plus suivre',on:true,run:()=>{toggleFollowArtist(item.name);renderLibraryView();}}:{icon:'ti-user-plus',label:'Suivre',run:()=>{toggleFollowArtist(item.name);renderLibraryView();}}),
-    artist&&{icon:'ti-broadcast',label:'Lancer la radio de l’artiste',run:()=>startRadio(item.name,radioSeedTitleForArtist(item.name))},
+    artist&&{icon:'ti-broadcast',label:'Lancer la radio de l’artiste',run:()=>startRadio(item.name,radioSeedTitleForArtist(item.name),{kind:'artist'})},
   ]});
 }
 function renderLibraryView(filter=libraryFilter){
@@ -14560,8 +14611,11 @@ function renderRadioView() {
     <span class="rp-cover-photo"${photo ? ` style="background-image:url('${cssUrl(photo)}')"` : ''}>${photo ? '' : '<i class="ti ti-radio"></i>'}</span>
     <span class="rp-cover-name">${esc(seed)}</span>`;
 
-  const title = `Radio ${seed}`;
+  // « Radio {titre} » pour la radio d'un titre, « Radio {artiste} » sinon
+  // (relevé Spotify Android du 18/12/2026).
+  const title = radioDisplayName(seed);
   document.getElementById('radioTitle').textContent = title;
+  syncRadioSaveButton();
   document.getElementById('radioStickyTitle').textContent = title;
   const names = [];
   if (active) for (const t of S.queue) {
@@ -14659,6 +14713,75 @@ function setRadioAdventurousness(value) {
   S.radioAdventurousness = parseFloat(value);
 }
 
+// « Radio {titre} » pour la radio d'un titre, « Radio {artiste} » sinon
+// (relevé Spotify Android du 18/12/2026).
+function radioDisplayName(seed) {
+  if (S.radioSeed?.kind === 'track' && S.radioSeed?.title) return `Radio ${S.radioSeed.title}`;
+  const decade = DECADE_RADIOS.find(d => d.id === S.radioSeed?.decade);
+  return `Radio ${decade?.label || seed || S.radioSeed?.artist || ''}`.trim();
+}
+
+// ── Enregistrer la radio en playlist ────────────────────────────────
+// Comme le ⊕ « Ajouter à Bibliothèque » d'une radio Spotify : une playlist
+// figée avec tous les titres de la radio à cet instant. Les titres pas encore
+// résolus gardent leurs métadonnées et se résolvent à la lecture, comme les
+// imports Spotify et Deezer. Une fois enregistrée, le bouton passe en ✓ vert
+// et ouvre la playlist au lieu d'en créer une seconde.
+function radioSavedPlaylist() {
+  const saved = S._radioSavedPlaylist;
+  if (!saved || saved.queue !== S._radioQueueRef) return null;
+  return S.playlists.find(p => p.id === saved.id) || null;
+}
+
+function syncRadioSaveButton() {
+  const btn = document.getElementById('radioSaveBtn');
+  if (!btn) return;
+  const saved = !!radioSavedPlaylist();
+  btn.classList.toggle('active', saved);
+  btn.innerHTML = saved ? '<i class="ti ti-circle-check-filled"></i>' : '<i class="ti ti-circle-plus"></i>';
+  const label = saved ? 'Ouvrir la playlist de cette radio' : 'Enregistrer la radio en playlist';
+  btn.setAttribute('aria-label', label);
+  btn.title = saved ? 'Ouvrir la playlist' : 'Enregistrer en playlist';
+}
+
+function saveRadioAsPlaylist() {
+  if (!S.radioMode || S.queue !== S._radioQueueRef || !S.queue.length) {
+    showToast('Lance d’abord une radio', 'info');
+    return;
+  }
+  const existing = radioSavedPlaylist();
+  if (existing) { openPlaylist(existing.id); return; }
+  const now = Date.now(), uid = _currentUser?.uid || null;
+  const tracks = S.queue
+    .filter(t => !t.dead && (t.title || t.meta?.title))
+    .map(t => ({
+      id: t.id || null,
+      title: t.title || t.meta?.title || '',
+      channel: t.channel || t.meta?.artist || '',
+      thumb: t.thumb || t.meta?.coverUrl || '',
+      duration: t.duration || null,
+      album: t.album || '',
+      meta: t.meta || { artist: t.channel || '', title: t.title || '' },
+      addedAt: now
+    }));
+  if (!tracks.length) { showToast('Cette radio est encore vide', 'info'); return; }
+  const seedArtist = S.radioSeed?.artist;
+  const name = radioDisplayName(seedArtist);
+  const cover = (S.radioSeed?.kind === 'artist' && radioArtistPhoto(seedArtist)) || tracks[0].thumb || null;
+  const pl = {
+    id: now.toString(), name, description: 'Radio · Conçue pour toi', tags: [],
+    coverImage: cover, tracks, createdAt: now, updatedAt: now,
+    ownerId: uid, members: uid ? { [uid]: 'owner' } : {}, isShared: false, shareCode: null
+  };
+  S.playlists.unshift(pl);
+  savePlaylists();
+  try { renderPlaylistGrid(); renderSidebarPlaylists(); } catch (_) {}
+  S._radioSavedPlaylist = { id: pl.id, queue: S._radioQueueRef };
+  syncRadioSaveButton();
+  haptic('success');
+  showToast(`« ${name} » ajoutée à ta bibliothèque · ${tracks.length} titres`, 'success');
+}
+
 function radioFeedback(type) {
   if (navigator.vibrate) navigator.vibrate(20);
   if (!S.radioId || !S.currentTrack) {
@@ -14677,6 +14800,48 @@ function radioFeedback(type) {
     })
   }).catch(() => {});
   showToast(type === 'like' ? 'Pris en compte pour la suite' : 'Moins comme ça', 'success');
+}
+
+// ── Retours d'écoute vers le moteur radio ───────────────────────────
+// Spotify écrit que zapper et sauvegarder orientent ses recommandations.
+// Le serveur savait traiter skip, like et écoute à 80 % (feedback.js) mais
+// rien ne les lui envoyait. Un signal par titre et par type ; s'il ne part
+// pas, il repart avec la prochaine demande de suite (/radio/next).
+function radioQueueTrack(track) {
+  if (!track || !S.radioMode || !S.radioId || S.queue !== S._radioQueueRef) return null;
+  if (S.queue.includes(track)) return track;
+  const key = radioTrackKey(track);
+  return S.queue.find(t => radioTrackKey(t) === key) || null;
+}
+
+function sendRadioSignal(track, type) {
+  const target = radioQueueTrack(track);
+  if (!target) return;
+  const sent = target._radioSignals || (target._radioSignals = {});
+  if (sent[type]) return;
+  sent[type] = true;
+  const fb = {
+    trackKey: radioTrackKey(target),
+    type,
+    artist: target.channel || target.meta?.artist || '',
+    title: target.title || target.meta?.title || '',
+    tags: target.tags || []
+  };
+  const radioId = S.radioId;
+  const keep = () => { if (S.radioId === radioId) (S._radioPendingFeedback = S._radioPendingFeedback || []).push(fb); };
+  fetchWithRetry(`${PROXY_URL}/radio/feedback`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ radioId, feedback: [fb] })
+  }).then(res => { if (!res.ok && res.status !== 404) keep(); }).catch(keep);
+}
+
+// Appelé à chaque rafraîchissement de la progression.
+function checkRadioListen80() {
+  const t = S.currentTrack;
+  if (!t || !S.radioMode || !S.radioId || t._radioSignals?.listen80 || t._radioSignals?.skip) return;
+  const dur = Number(getPlayerDuration()) || 0;
+  if (dur > 0 && (Number(getPlayerTime()) || 0) / dur >= 0.8) sendRadioSignal(t, 'listen80');
 }
 
 function mapRadioTrack(t) {
@@ -14717,7 +14882,10 @@ function getRadioPersonalization() {
 }
 
 let _radioStartRequestId = 0;
-async function startRadio(artistName, excludeTitle) {
+// opts.kind : 'artist' quand la radio est lancée depuis un artiste (son titre
+// d'amorce vient de l'historique). Par défaut, avec un titre, c'est la radio
+// de ce titre : « Radio {titre} » comme chez Spotify.
+async function startRadio(artistName, excludeTitle, opts = {}) {
   const requestId = ++_radioStartRequestId;
   const playbackRequestId = _playRequestId;
   const isCurrent = () => requestId === _radioStartRequestId && playbackRequestId === _playRequestId;
@@ -14735,16 +14903,32 @@ async function startRadio(artistName, excludeTitle) {
       if (!isCurrent()) return;
       if (!data.tracks?.length) throw new Error('empty radio');
 
-      S.queue = data.tracks.map(mapRadioTrack);
+      // Comme Spotify, la graine ouvre la radio (position 0) : le serveur
+      // place l'artiste de départ aux positions 5, 10, 15… en comptant sur elle.
+      // Si c'est le titre en cours, on le garde tel quel : pas de reprise à zéro.
+      const current = S.currentTrack;
+      const seedKey = `${radioKeyPart(artistName)}|${radioKeyPart(excludeTitle)}`;
+      const keepCurrent = current && S.isPlaying &&
+        `${radioKeyPart(current.channel || current.meta?.artist)}|${radioKeyPart(current.title || current.meta?.title)}` === seedKey;
+      const seedTrack = keepCurrent ? current
+        : data.seed ? mapRadioTrack({ ...data.seed, title: excludeTitle, artist: data.seed.artist || artistName })
+        : null;
+      S.queue = [seedTrack, ...data.tracks.map(mapRadioTrack)].filter(Boolean);
       S.currentIndex = 0;
       S.radioMode = true;
-      S.radioSeed = { artist: artistName, title: excludeTitle };
+      S.radioSeed = { artist: artistName, title: excludeTitle, kind: opts.kind === 'artist' ? 'artist' : 'track' };
       S.radioId = data.radioId;
+      S._radioPendingFeedback = [];
       S._radioQueueRef = S.queue;
-      playTrack(0);
+      if (keepCurrent) {
+        nativeQueueChanged();
+        syncPlayingMarkers();
+      } else {
+        playTrack(0);
+      }
       if (document.querySelector('.main')?.dataset.view === 'radio') applyView('radio');
       else navigateTo('radio');
-      showToast(`Radio d'après ${excludeTitle}`);
+      showToast(S.radioSeed.kind === 'artist' ? `Radio ${artistName}` : `Radio ${excludeTitle}`);
       return;
     } catch (e) {
       if (!isCurrent()) return;
@@ -14792,7 +14976,7 @@ function radioSeedTitleForArtist(artistName) {
 function startRadioByIndex(i) {
   const r = (S._radios || [])[i];
   if (!r) return;
-  startRadio(r.name, radioSeedTitleForArtist(r.name));
+  startRadio(r.name, radioSeedTitleForArtist(r.name), { kind: 'artist' });
 }
 
 // Radios par décennie : sources éditoriales Deezer côté serveur. Les couleurs et
@@ -14919,7 +15103,9 @@ async function maybeExtendRadio() {
           body: JSON.stringify({
             radioId: S.radioId,
             playedKeys: [...existing],
-            adventurousness: S.radioAdventurousness ?? 0.35
+            adventurousness: S.radioAdventurousness ?? 0.35,
+            // Retours d'écoute qui n'avaient pas pu partir (réseau).
+            feedback: (S._radioPendingFeedback || []).splice(0)
           })
         });
         if (!isCurrent()) return;
@@ -14943,6 +15129,9 @@ async function maybeExtendRadio() {
             title: stationSeed.title,
             artist: stationSeed.artist,
             playedKeys: [...existing],
+            // Position dans la radio : le serveur garde le rythme « artiste de
+            // départ toutes les 5 places » malgré la session perdue.
+            startPosition: queue.length,
             adventurousness: S.radioAdventurousness ?? 0.35
           })
         });
@@ -16499,7 +16688,10 @@ function isTrackLiked(track) {
 function toggleTrackLike(track) {
   const was = isTrackLiked(track);
   if (was) S.favorites = S.favorites.filter(f => !_sameTrack(f, track));
-  else S.favorites.push({ ...track, likedAt: Date.now() });
+  else {
+    S.favorites.push({ ...track, likedAt: Date.now() });
+    sendRadioSignal(track, 'like');
+  }
   try { saveFavorites(); } catch (e) {}
   syncToCloud();
   updateLikeButton();
@@ -16701,7 +16893,7 @@ function openArtistMenu(name, opts = {}) {
       following
         ? { icon: 'ti-user-check', label: 'Ne plus suivre', on: true, run: () => toggleFollowArtist(name) }
         : { icon: 'ti-user-plus', label: 'Suivre', run: () => toggleFollowArtist(name) },
-      { icon: 'ti-broadcast', label: 'Lancer la radio de l’artiste', run: () => startRadio(name, radioSeedTitleForArtist(name)) },
+      { icon: 'ti-broadcast', label: 'Lancer la radio de l’artiste', run: () => startRadio(name, radioSeedTitleForArtist(name), { kind: 'artist' }) },
       { icon: 'ti-share-3', label: 'Partager', run: () => _shareLink(name, name, `https://music.youtube.com/search?q=${encodeURIComponent(name)}`) },
     ],
   });
@@ -19058,6 +19250,7 @@ function loadHqArtwork(imgEl, track, px) {
 // source périmée — pire que pas de source du tout. On dérive donc le contexte
 // de ce qui est toujours vrai au moment du rendu.
 function nowPlayingContext() {
+  if (S.radioMode && S.radioSeed?.kind === 'track' && S.radioSeed?.title) return `Radio ${S.radioSeed.title}`;
   if (S.radioMode && S.radioSeed?.artist) return `Radio ${S.radioSeed.artist}`;
   const album = S.currentTrack?.album;
   if (album) return decodeEntities(album);

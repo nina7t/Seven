@@ -1,6 +1,6 @@
 {
-  "version": "aea215a5fa35",
-  "built": 1797546986459,
+  "version": "0e4fab56d984",
+  "built": 1797675347495,
   "files": [
     {
       "path": "config.js",
@@ -92,7 +92,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "59b1195bb5db84679e8c77a8d71e6411d3e73f72f7311e52961a040abb7f981d"
+      "sha256": "202a8679a98c4103897e28478802a72fe0d6f6a479bc00b7c0565fdd8221da68"
     },
     {
       "path": "logo-sevenz-sfond.png",

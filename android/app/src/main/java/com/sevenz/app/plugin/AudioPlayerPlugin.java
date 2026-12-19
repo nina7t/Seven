@@ -577,7 +577,40 @@ public class AudioPlayerPlugin extends Plugin {
      * la meilleure ; si ExoPlayer la refusait (format non décodable sur cet
      * appareil, serveur injoignable), il n'y avait aucune solution de repli.
      */
+    // Extractions en cours, par vidéo. Avant, toucher un titre dont le préchargement
+    // tournait déjà relançait une extraction complète (≈ 2 s) au lieu d'attendre
+    // celle-ci : le préchargement ne servait à rien au moment où il comptait.
+    private static final Map<String, java.util.concurrent.CompletableFuture<java.util.List<String>>> inflight =
+        new ConcurrentHashMap<>();
+
+    /** Point d'entrée de tous les appelants : rejoint l'extraction déjà lancée pour
+     *  cette vidéo s'il y en a une, sinon la lance et met le résultat en cache. */
     static java.util.List<String> extractAudioUrls(String videoId) throws Exception {
+        java.util.concurrent.CompletableFuture<java.util.List<String>> mine =
+            new java.util.concurrent.CompletableFuture<>();
+        java.util.concurrent.CompletableFuture<java.util.List<String>> running = inflight.putIfAbsent(videoId, mine);
+        if (running != null) {
+            try {
+                return running.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (java.util.concurrent.ExecutionException e) {
+                Throwable c = e.getCause();
+                throw c instanceof Exception ? (Exception) c : e;
+            }
+        }
+        try {
+            java.util.List<String> urls = extractAudioUrlsOnce(videoId);
+            putUrls(videoId, urls);
+            mine.complete(urls);
+            return urls;
+        } catch (Exception e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            inflight.remove(videoId, mine);
+        }
+    }
+
+    private static java.util.List<String> extractAudioUrlsOnce(String videoId) throws Exception {
         if (NewPipe.getDownloader() == null) {
             NewPipe.init(DownloaderImpl.getInstance());
         }
@@ -739,6 +772,12 @@ public class AudioPlayerPlugin extends Plugin {
         call.resolve();
     }
     
+    private static final java.util.concurrent.ThreadPoolExecutor preloadPool =
+        new java.util.concurrent.ThreadPoolExecutor(2, 2, 30, java.util.concurrent.TimeUnit.SECONDS,
+            new java.util.concurrent.LinkedBlockingQueue<>(6),
+            new java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy());
+    static { preloadPool.allowCoreThreadTimeOut(true); }
+
     @PluginMethod
     public void preload(PluginCall call) {
         String videoId = call.getString("videoId");
@@ -756,19 +795,22 @@ public class AudioPlayerPlugin extends Plugin {
             return;
         }
         
-        // Preload in background thread
-        new Thread(() -> {
+        // `urgent` : le doigt vient de se poser sur ce titre, il sera sans doute joué
+        // dans un instant. Les autres (titres visibles, suite de la file) passent par
+        // une file bornée à 2 extractions simultanées, qui oublie les plus anciennes
+        // demandes quand on fait défiler vite.
+        Runnable task = () -> {
             try {
+                if (getFreshUrl(videoId) != null) return;   // obtenu entre-temps
                 Log.d(TAG, "Preloading track: " + videoId);
                 java.util.List<String> urls = extractAudioUrls(videoId);
-                if (!urls.isEmpty()) {
-                    putUrls(videoId, urls);
-                    Log.d(TAG, "Preloaded URL cached for: " + videoId);
-                }
+                if (!urls.isEmpty()) Log.d(TAG, "Preloaded URL cached for: " + videoId);
             } catch (Exception e) {
                 Log.e(TAG, "Preload failed for: " + videoId, e);
             }
-        }).start();
+        };
+        if (call.getBoolean("urgent", false)) new Thread(task).start();
+        else preloadPool.execute(task);
         
         JSObject result = new JSObject();
         result.put("preloading", true);

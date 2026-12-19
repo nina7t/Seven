@@ -7695,18 +7695,61 @@ async function resolveVideoIdNative(meta, { fetchAudio = true } = {}) {
 // en arrière-plan, l'un après l'autre. Au toucher, il ne reste qu'à jouer.
 function prewarmTracks(tracks, n = 3) {
   if (!isNativeAudio() || !Array.isArray(tracks)) return;
-  const plugin = window.Capacitor.Plugins.AudioPlayerPlugin;
+  // La liste vient d'être dessinée : ses lignes visibles aussi, une fois à l'écran.
+  setTimeout(() => prewarmVisibleRows(), 1200);
   const todo = tracks.filter(t => t && (t.id || t.meta)).slice(0, n);
   (async () => {
     for (const t of todo) {
       // videoId déjà connu : seule l'adresse audio manque, le natif l'extrait
       // et la garde en cache (sans effet si elle y est déjà).
-      if (t.id) { plugin.preload?.({ videoId: t.id }).catch(() => {}); continue; }
+      if (t.id) { _prewarmId(t.id, false); continue; }
       const vid = await resolveVideoId(t.meta).catch(() => null);
       if (vid && !t.id) t.id = vid;
     }
   })();
 }
+
+// Préchargement guidé par l'écran (Android et iPhone). Mesure du 19/12 sur Android :
+// 0,5 s entre le toucher et le son si l'adresse audio est déjà en cache, 2,3 s
+// sinon (dont 1,9 s d'extraction). prewarmTracks ne couvre que les 3 premiers
+// titres d'une liste ; au-delà, chaque toucher payait l'extraction complète.
+// - doigt posé sur une ligne : extraction urgente, que le playVideo du relâchement
+//   rejoint au lieu d'en relancer une (le natif partage l'extraction en cours) ;
+// - défilement arrêté : les lignes visibles sont préchargées, peu à la fois.
+const _prewarmAsked = new Map();          // videoId → instant de la demande
+const _PREWARM_TTL = 30 * 60 * 1000;      // les adresses durent au moins 90 min
+function _prewarmId(id, urgent) {
+  const key = (urgent ? '!' : '') + id;
+  const at = _prewarmAsked.get(key);
+  if (at && Date.now() - at < _PREWARM_TTL) return false;
+  _prewarmAsked.set(key, Date.now());
+  window.Capacitor.Plugins.AudioPlayerPlugin.preload?.({ videoId: id, urgent: !!urgent })
+    ?.catch?.(() => _prewarmAsked.delete(key));
+  return true;
+}
+function prewarmVisibleRows() {
+  if (!isNativeAudio() || S.audioLoading || document.hidden || !navigator.onLine) return;
+  // L'iPhone lance chaque extraction sans file d'attente (5-6 s chacune) : peu à la fois.
+  let budget = window.Capacitor.getPlatform?.() === 'ios' ? 2 : 6;
+  const h = window.innerHeight;
+  for (const el of document.querySelectorAll('.pl-track-row [data-thumb-id], .track [data-thumb-id]')) {
+    const id = el.dataset.thumbId;
+    if (!id || id === S.currentTrack?.id) continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width || r.bottom < 0 || r.top > h) continue;
+    if (_prewarmId(id, false) && --budget <= 0) break;
+  }
+}
+let _prewarmScrollTimer = 0;
+document.addEventListener('scroll', () => {
+  clearTimeout(_prewarmScrollTimer);
+  _prewarmScrollTimer = setTimeout(prewarmVisibleRows, 350);
+}, { capture: true, passive: true });
+document.addEventListener('pointerdown', e => {
+  if (!isNativeAudio() || e.target.closest?.('button')) return;
+  const id = e.target.closest?.('.pl-track-row, .track')?.querySelector('[data-thumb-id]')?.dataset.thumbId;
+  if (id && id !== S.currentTrack?.id) _prewarmId(id, true);
+}, { capture: true, passive: true });
 
 async function resolveVideoIdViaProxy(meta) {
   const q = `${meta.artist} ${meta.title}`;

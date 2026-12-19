@@ -147,3 +147,19 @@ test('radio/feedback note aussi un titre absent du vivier (la graine) grâce à 
   assert.equal(result.applied, 1);
   assert.ok(result.weights.artist.seedartist > 0);
 });
+
+test('radio/start réalimente un premier lot trop court, en gardant le rythme', async t => {
+  const post = await api(t);
+  const own = Array.from({ length: 12 }, (_, i) => ({ ...track(`Own ${i}`, 'Seed Artist'), rawScores: { seedArtist: 1 } }));
+  const few = Array.from({ length: 4 }, (_, a) => Array.from({ length: 3 }, (_, i) => track(`A${a} ${i}`, `Artist ${a}`))).flat();
+  initialCandidates = [...own, ...few];
+  freshCandidates = Array.from({ length: 12 }, (_, a) => Array.from({ length: 4 }, (_, i) => track(`F${a} ${i}`, `Fresh ${a}`))).flat();
+  const result = await post('start', { title: seed.title, artist: seed.artist });
+  assert.equal(result.tracks.length, 49);
+  result.tracks.forEach((tr, i) => {
+    const isSeedArtist = tr.artist === 'Seed Artist';
+    assert.equal(isSeedArtist, (i + 1) % 5 === 0, `place ${i + 1} : ${tr.artist}`);
+  });
+  const next = await post('next', { radioId: result.radioId });
+  assert.equal(next.meta.startPosition, 50);
+});

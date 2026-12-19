@@ -173,15 +173,55 @@ router.post('/start', async (req, res) => {
     // la position 0 (le client la place en tête). Un redémarrage en cours de
     // radio (session perdue) envoie sa position pour garder le rythme.
     const startPosition = Math.max(1, parseInt(req.body.startPosition, 10) || 1);
-    const tracks = buildQueue(scored, {
+    const batchSize = startPosition === 1 ? W.startBatchSize : W.batchSize;
+    let tracks = buildQueue(scored, {
       adventurousness,
-      batchSize: startPosition === 1 ? W.startBatchSize : W.batchSize,
+      batchSize,
       seedArtist: seed.artist,
       startPosition
     });
 
-    const radioId = createSession(seed, normalizedHistoryArtists, scored, recentKeys);
+    // Lot écourté (trop peu d'artistes variés, Last.fm muet en production :
+    // 40 titres au lieu de 49 mesurés le 19/12) : on réalimente une fois par
+    // les artistes proches déjà retenus, comme /next, et on complète seulement
+    // les places manquantes. Recomposer tout le lot laissait les titres des
+    // pivots, plus grand public, chasser les plus proches de la graine.
+    let pool = scored;
+    const pivotsUsed = new Set();
+    if (tracks.length < batchSize) {
+      try {
+        const draft = { seed, served: [], pivotsUsed, history: [] };
+        rememberServed(draft, tracks);
+        const fresh = await fetchMoreCandidates(seed, {
+          excludeKeys: new Set(scored.map(c => c.normalizedKey)),
+          pivots: choosePivots(draft)
+        });
+        const extra = filterCandidates(fresh, {
+          seedKey: seed.normalizedKey,
+          excludeKeys: playedKeys,
+          dislikedKeys
+        });
+        if (extra.length) {
+          pool = rankCandidates([...candidates, ...extra], seed, {
+            knownArtists: knownForTagging,
+            knownTrackKeys: recentKeys
+          });
+          tracks = tracks.concat(buildQueue(pool, {
+            adventurousness,
+            batchSize: batchSize - tracks.length,
+            existingQueue: tracks,
+            seedArtist: seed.artist,
+            startPosition: startPosition + tracks.length
+          }));
+        }
+      } catch (error) {
+        console.warn('[radio/start] candidate replenishment failed:', error.message);
+      }
+    }
+
+    const radioId = createSession(seed, normalizedHistoryArtists, pool, recentKeys);
     const session = getSession(radioId);
+    session.pivotsUsed = pivotsUsed;
     session.dislikedKeys = dislikedKeys;
     session.servedKeys = new Set([...playedKeys, ...tracks.map(t => t.normalizedKey)]);
     session.lastBatch = tracks.slice(-1);
@@ -195,7 +235,7 @@ router.post('/start', async (req, res) => {
       tracks: tracks.map(formatTrack),
       strategy: determineStrategy(seed, tracks),
       degradedSources: degradedSources(seed, candidates),
-      meta: { candidatePool: candidates.length, batchSize: tracks.length, startPosition, musicbrainz: musicbrainz.stats() }
+      meta: { candidatePool: pool.length, batchSize: tracks.length, startPosition, musicbrainz: musicbrainz.stats() }
     });
   } catch (e) {
     console.error('[radio/start]', e);

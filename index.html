@@ -1720,7 +1720,7 @@ body.kb-open .player { display: none !important; }
 .list-head .r { text-align: right; }
 .track { display: grid; grid-template-columns: 40px 1fr 80px 44px; align-items: center; gap: 12px; padding: 7px 14px; border-radius: 14px; cursor: pointer; transition: background 0.15s; }
 @media (hover: hover) { .track:hover { background: rgba(255,255,255,0.06); } }
-.track.playing { background: rgba(var(--accent-primary-rgb),0.07); border-left: 3px solid var(--accent-primary); padding-left: 11px; }
+.track.playing { background: rgba(var(--accent-primary-rgb),0.07); }
 .track.playing .t-name { color: var(--accent-primary); }
 .t-idx { position: relative; width: 40px; height: 40px; display: grid; place-items: center; flex-shrink: 0; }
 .t-num { font-family: monospace; font-size: var(--fs-small); color: var(--gray); }
@@ -2967,22 +2967,9 @@ body.kb-open .player { display: none !important; }
   }
   .pl-track-row.playing {
     background: rgba(var(--accent-primary-rgb),0.08);
-    border-left: 3px solid var(--accent-primary);
-    padding-left: 13px;
   }
   .pl-track-row.playing .pl-track-name {
     color: var(--accent-primary);
-  }
-  .pl-track-row.playing::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 3px;
-    height: 20px;
-    background: var(--accent-primary);
-    border-radius: 0 2px 2px 0;
   }
   
   /* Indicateur visuel playing animé */
@@ -3074,8 +3061,6 @@ body.kb-open .player { display: none !important; }
   }
   .track.playing {
     background: rgba(var(--accent-primary-rgb),0.08);
-    border-left: 3px solid var(--accent-primary);
-    padding-left: 13px;
   }
   .track.playing .t-name {
     color: var(--accent-primary);
@@ -7814,6 +7799,7 @@ let _playRequestId = 0;
 async function resolveAndPlay(index) {
   const track = S.queue[index];
   if (!track) return;
+  notePick(track);
   mPlayAsk(track);
   if (track.id) { playTrack(index); return; }
 
@@ -8368,6 +8354,7 @@ function playTrack(index, opts) {
   try { if (navigator.vibrate && Date.now() - _lastTap.at < 700) navigator.vibrate(10); } catch (e) {}
   const track = S.queue[index];
   if (!track) { haltPlayback('Plus aucun titre à lire'); return; }
+  notePick(track);
   // L'utilisateur (ou playNext) impose une piste : tout fondu armé devient caduc.
   // À faire AVANT l'extraction, qui prend 1 à 3 s — sinon la bascule native
   // aboutit pendant ce temps et vient écraser l'index qu'on pose juste après.
@@ -8513,6 +8500,7 @@ async function playViaServer(track, reqId, opts) {
 function showLoadingState(show) {
   // État « chargement » lisible partout (S.audioLoading, body.audio-loading). Comme chez
   // Spotify (vidéo 17/12), l'égaliseur de la ligne choisie bouge déjà pendant ce temps.
+  if (show && !S.audioLoading) S._loadingSince = Date.now();
   S.audioLoading = !!show;
   document.body.classList.toggle('audio-loading', !!show);
   markLoadingRow(show);
@@ -9063,6 +9051,14 @@ const MAX_CONSECUTIVE_SKIPS = 3;
 let _skipStreak = 0;              // pistes sautées d'affilée sans qu'un son sorte
 let _advancingAfterFailure = false; // verrou anti double-avance
 
+// Titre que l'utilisateur vient de toucher. S'il ne se lit pas, on reste dessus avec
+// un message et « Réessayer » : avant, l'app passait seule au suivant, et on croyait
+// avoir touché le mauvais titre (mesure 15-19/12 : 16 lectures sur 61 en échec,
+// surtout réseau lent ou coupé). Le saut automatique reste pour les enchaînements.
+function notePick(track) {
+  if (Date.now() - _lastTap.at < 1500) S._userPick = { track, at: Date.now() };
+}
+
 // SEUL point d'entrée pour réagir à un échec de lecture. Idempotent et plafonné.
 // Avant, chaque échec se terminait par un toast de 3 s puis le silence définitif.
 function handlePlaybackFailure(index, reason) {
@@ -9071,6 +9067,20 @@ function handlePlaybackFailure(index, reason) {
   try {
     const track = S.queue[index];
     mFail(track, reason);
+    const pick = S._userPick;
+    if (pick && pick.track === track && Date.now() - pick.at < 60000) {
+      S._userPick = null;
+      showLoadingState(false);
+      S.isPlaying = false; updatePlayButton();
+      const label = (track?.title || 'ce titre').slice(0, 28);
+      showToast(navigator.onLine ? 'Impossible de lire « ' + label + ' » pour le moment' : 'Pas de connexion', 'error', {
+        action: { label: 'Réessayer', run: () => {
+          const i = S.queue.indexOf(track);
+          if (i >= 0) { _lastTap = { el: null, at: Date.now() }; resolveAndPlay(i); }
+        } }
+      });
+      return;
+    }
     markTrackDead(track, reason);
     S._autoNextIndex = null;
     S._crossfadePendingIndex = null;
@@ -16152,6 +16162,12 @@ document.addEventListener('DOMContentLoaded', () => {
     
     // Track ended - auto-play next
     window.Capacitor.Plugins.AudioPlayerPlugin.addListener('trackEnded', async () => {
+      // Fin du titre PRÉCÉDENT pendant que celui qu'on vient de toucher se charge :
+      // avancer ici partirait du nouveau titre et lancerait celui d'après.
+      if (S.audioLoading && Date.now() - (S._loadingSince || 0) < 20000) {
+        console.log('[Native] trackEnded ignoré : un titre est en cours de chargement');
+        return;
+      }
       console.log('[Native] Track ended - auto-playing next');
       await handleTrackEnded();
     });
@@ -16189,6 +16205,12 @@ document.addEventListener('DOMContentLoaded', () => {
     // Sans cet écouteur, une URL refusée laissait la lecture morte sans un mot.
     window.Capacitor.Plugins.AudioPlayerPlugin.addListener('playbackError', (e) => {
       console.error('[Native] Erreur de lecture:', e?.name, e?.videoId);
+      // Erreur d'un titre qui n'est plus le titre courant (l'ancien, remplacé par
+      // un toucher) : la traiter sauterait le titre qu'on vient de choisir.
+      if (e?.videoId && S.currentTrack?.id && e.videoId !== S.currentTrack.id && !e?.nativeRetry) {
+        console.warn('[Native] erreur d\'un titre précédent ignorée', e.videoId);
+        return;
+      }
       // Le natif a déjà réagi seul (reprise, ou saut au titre suivant de sa
       // file) : un trackChanged suit et recale l'UI. Agir ici jouerait deux fois.
       if (e?.nativeRetry) {

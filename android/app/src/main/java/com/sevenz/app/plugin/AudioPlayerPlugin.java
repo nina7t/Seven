@@ -156,6 +156,85 @@ public class AudioPlayerPlugin extends Plugin {
     @Override
     public void load() {
         instance = this;
+        com.sevenz.app.OfflineStore.init(getContext());
+    }
+
+    // ── Téléchargements hors ligne ──
+    // Une seule file, un titre à la fois : le JS confie toute la playlist d'un
+    // coup et chaque promesse se résout quand SON titre est fini. La file tourne
+    // sur un thread natif, donc continue écran verrouillé (WebView gelée) : les
+    // résultats arrivent au JS à son réveil.
+    private static final java.util.concurrent.ThreadPoolExecutor downloadPool =
+        new java.util.concurrent.ThreadPoolExecutor(1, 1, 30, java.util.concurrent.TimeUnit.SECONDS,
+            new java.util.concurrent.LinkedBlockingQueue<>());
+    static { downloadPool.allowCoreThreadTimeOut(true); }
+    private static final AtomicLong downloadGen = new AtomicLong();
+
+    @PluginMethod
+    public void download(PluginCall call) {
+        final String videoId = call.getString("videoId");
+        if (videoId == null || videoId.isEmpty()) { call.reject("videoId is required"); return; }
+        final long gen = downloadGen.get();
+        downloadPool.execute(() -> {
+            if (gen != downloadGen.get()) { call.reject("Cancelled"); return; }
+            try {
+                long bytes;
+                String local = com.sevenz.app.OfflineStore.localUri(videoId);
+                if (local != null) {
+                    bytes = new java.io.File(android.net.Uri.parse(local).getPath()).length();
+                } else {
+                    java.util.List<String> urls = extractAudioUrls(videoId);
+                    if (urls.isEmpty()) throw new Exception("Aucun flux audio");
+                    Exception last = null;
+                    bytes = -1;
+                    // Même ordre que la lecture (meilleur débit d'abord), repli sur les autres formats.
+                    for (int i = 0; i < Math.min(3, urls.size()) && bytes < 0; i++) {
+                        try { bytes = com.sevenz.app.OfflineStore.download(videoId, urls.get(i)); }
+                        catch (Exception e) { last = e; Log.w(TAG, "Téléchargement : format " + i + " KO pour " + videoId, e); }
+                    }
+                    if (bytes < 0) throw last != null ? last : new Exception("Téléchargement impossible");
+                }
+                JSObject r = new JSObject();
+                r.put("videoId", videoId);
+                r.put("bytes", bytes);
+                call.resolve(r);
+            } catch (Exception e) {
+                Log.e(TAG, "Téléchargement échoué pour " + videoId, e);
+                call.reject(e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+            }
+        });
+    }
+
+    /** Vide la file d'attente ; le titre en cours se termine. */
+    @PluginMethod
+    public void cancelDownloads(PluginCall call) {
+        downloadGen.incrementAndGet();
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void deleteDownload(PluginCall call) {
+        String videoId = call.getString("videoId");
+        JSObject r = new JSObject();
+        r.put("deleted", com.sevenz.app.OfflineStore.delete(videoId));
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void listDownloads(PluginCall call) {
+        com.getcapacitor.JSArray items = new com.getcapacitor.JSArray();
+        long total = 0;
+        for (Object[] it : com.sevenz.app.OfflineStore.list()) {
+            JSObject o = new JSObject();
+            o.put("videoId", it[0]);
+            o.put("bytes", it[1]);
+            total += (Long) it[1];
+            items.put(o);
+        }
+        JSObject r = new JSObject();
+        r.put("items", items);
+        r.put("totalBytes", total);
+        call.resolve(r);
     }
 
     // L'activité (donc le bridge) est détruite : ne plus garder de référence
@@ -336,6 +415,7 @@ public class AudioPlayerPlugin extends Plugin {
 
         Log.d(TAG, "playVideo called for: " + videoId);
         final long gen = playGen.incrementAndGet();
+        final long requestedAt = android.os.SystemClock.elapsedRealtime();
         // La file native était calculée par rapport à l'ANCIENNE piste : la
         // garder, c'est risquer que la fin de celle-ci (pendant l'extraction
         // ci-dessous) enchaîne sur une suite périmée. Le JS la repousse dès
@@ -350,7 +430,7 @@ public class AudioPlayerPlugin extends Plugin {
         String preloaded = getFreshUrl(videoId);
         if (preloaded != null && !preloaded.isEmpty()) {
             Log.d(TAG, "playVideo: URL préchargée en cache -> démarrage immédiat");
-            startAudioService(preloaded, title, artist, thumb, videoId);
+            startAudioService(preloaded, title, artist, thumb, videoId, requestedAt);
             JSObject result = new JSObject();
             result.put("success", true);
             result.put("cached", true);
@@ -386,7 +466,7 @@ public class AudioPlayerPlugin extends Plugin {
                 String audioUrl = urls.get(0);
 
                 // Start the AudioService with the extracted URL
-                startAudioService(audioUrl, title, artist, thumb, videoId);
+                startAudioService(audioUrl, title, artist, thumb, videoId, requestedAt);
 
                 getActivity().runOnUiThread(() -> {
                     JSObject result = new JSObject();
@@ -406,18 +486,21 @@ public class AudioPlayerPlugin extends Plugin {
     }
     
     private void startAudioService(String url, String title, String artist, String thumb) {
-        startAudioService(url, title, artist, thumb, null);
+        startAudioService(url, title, artist, thumb, null, android.os.SystemClock.elapsedRealtime());
     }
 
     // `videoId` permet au service de purger la bonne entrée de cache quand
     // ExoPlayer refuse l'URL (403 sur un lien périmé).
-    private void startAudioService(String url, String title, String artist, String thumb, String videoId) {
+    // `requestedAt` : moment de la demande de lecture. Une pause postérieure (pendant
+    // l'extraction) empêche le démarrage ; une pause antérieure, non (voir AudioService).
+    private void startAudioService(String url, String title, String artist, String thumb, String videoId, long requestedAt) {
         Log.d(TAG, "startAudioService called with URL length: " + (url != null ? url.length() : 0));
         
         Intent intent = new Intent(getContext(), AudioService.class);
         intent.putExtra("action", ACTION_PLAY);
         intent.putExtra("url", url);
         intent.putExtra("videoId", videoId != null ? videoId : "");
+        intent.putExtra("requestedAt", requestedAt);
         intent.putExtra("loudnessDb", loudnessOf(videoId));
         intent.putExtra("title", title);
         intent.putExtra("artist", artist);
@@ -448,7 +531,7 @@ public class AudioPlayerPlugin extends Plugin {
         }
         
         // videoId facultatif (repli serveur) : sert à purger le bon cache en cas d'erreur.
-        startAudioService(url, title, artist, thumb, call.getString("videoId", null));
+        startAudioService(url, title, artist, thumb, call.getString("videoId", null), android.os.SystemClock.elapsedRealtime());
 
         JSObject result = new JSObject();
         result.put("success", true);
@@ -716,6 +799,9 @@ public class AudioPlayerPlugin extends Plugin {
     /** null si absente OU périmée (l'entrée périmée est purgée au passage). */
     private static String getFreshUrl(String videoId) {
         if (videoId == null) return null;
+        // Titre téléchargé : lu depuis le téléphone, sans extraction ni réseau.
+        String local = com.sevenz.app.OfflineStore.localUri(videoId);
+        if (local != null) return local;
         CachedUrl c = urlCache.get(videoId);
         if (c == null) return null;
         if (System.currentTimeMillis() >= c.expiresAt) { urlCache.remove(videoId); return null; }
@@ -743,6 +829,12 @@ public class AudioPlayerPlugin extends Plugin {
     /** Purge ciblée : appelée quand ExoPlayer refuse une URL (403/410). */
     public static void invalidateUrl(String videoId) {
         if (videoId != null && !videoId.isEmpty()) urlCache.remove(videoId);
+        // Fichier téléchargé illisible (abîmé) : le retirer, sinon il serait resservi
+        // à chaque essai ; le titre repasse par le réseau.
+        if (com.sevenz.app.OfflineStore.localUri(videoId) != null) {
+            Log.w(TAG, "Fichier hors ligne illisible, supprimé : " + videoId);
+            com.sevenz.app.OfflineStore.delete(videoId);
+        }
     }
 
     /** Remonte au JS une erreur de LECTURE (distincte d'une erreur d'extraction). */

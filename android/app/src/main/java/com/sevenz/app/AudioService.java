@@ -179,6 +179,7 @@ public class AudioService extends Service {
     public void onCreate() {
         super.onCreate();
         serviceRunning = true;
+        OfflineStore.init(this);
         createNotificationChannel();
         // Pas de WakeLock ici : un service créé pour rien (bouton média, reprise
         // START_STICKY) le gardait 10h. Il est pris par playAudio/resumeAudio.
@@ -259,22 +260,27 @@ public class AudioService extends Service {
                 currentArtist = intent.getStringExtra("artist");
                 currentThumb = intent.getStringExtra("thumb");
                 android.util.Log.d("AudioService", "PLAY action - URL: " + (url != null ? "present (" + url.length() + " chars)" : "NULL"));
+                // Seule une pause arrivée PENDANT la préparation de ce titre (extraction
+                // en cours) l'empêche de démarrer. Avant, toute pause restait mémorisée :
+                // pause, puis toucher un autre titre -> titre chargé mais muet, alors que
+                // l'app affichait la lecture. requestedAt absent (avance native) : on joue.
+                long requestedAt = intent.getLongExtra("requestedAt", 0L);
+                shouldAutoPlay = !(requestedAt > 0 && lastPauseAt > requestedAt);
                 playAudio(url, playVideoId, intent.getFloatExtra("loudnessDb", Float.NaN));
                 // Après playAudio(), qui remet currentVideoId à vide.
                 currentVideoId = playVideoId != null ? playVideoId : "";
                 break;
             case ACTION_PAUSE:
                 android.util.Log.d("AudioService", "PAUSE action");
-                // Track intent even if the track is still being extracted/loaded,
-                // so playAudio() doesn't auto-start once the player becomes ready.
-                shouldAutoPlay = false;
+                // Daté, pas mémorisé : voir ACTION_PLAY (pause pendant l'extraction).
+                lastPauseAt = android.os.SystemClock.elapsedRealtime();
                 if (player != null) {
                     pauseAudio();
                 }
                 break;
             case ACTION_RESUME:
                 android.util.Log.d("AudioService", "RESUME action");
-                shouldAutoPlay = true;
+                lastPauseAt = 0L;
                 if (player != null) {
                     resumeAudio();
                 }
@@ -335,6 +341,8 @@ public class AudioService extends Service {
     // Set false by a PAUSE that arrives while still extracting/loading,
     // so the upcoming track doesn't auto-start once the player is ready.
     private volatile boolean shouldAutoPlay = true;
+    // Heure (elapsedRealtime) de la dernière pause demandée par l'app ou la notification.
+    private volatile long lastPauseAt = 0L;
     
     // `videoId` sert de clé au cache disque (voir AudioCache) : il faut le
     // connaître ici, avant que currentVideoId ne soit posé par l'appelant.

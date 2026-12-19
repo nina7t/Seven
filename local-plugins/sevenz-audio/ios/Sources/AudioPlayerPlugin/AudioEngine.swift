@@ -285,6 +285,47 @@ final class AudioEngine: NSObject {
 
     func cancelCrossfade() { abortCrossfade() }
 
+    // MARK: - Téléchargements hors ligne
+    //
+    // Une seule file, un titre à la fois : le JS confie toute la playlist d'un coup et
+    // chaque completion arrive quand SON titre est fini.
+    private var downloadChain: Task<Void, Never>?
+    private var downloadGen = 0
+
+    func download(videoId: String, completion: @escaping (Int64?, String?) -> Void) {
+        let gen = downloadGen
+        let previous = downloadChain
+        downloadChain = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self = self else { return }
+            guard gen == self.downloadGen else { completion(nil, "Cancelled"); return }
+            if let local = OfflineStore.localURL(videoId) {
+                let size = ((try? FileManager.default.attributesOfItem(atPath: local.path))?[.size] as? Int64) ?? 0
+                completion(size, nil); return
+            }
+            let (primary, fallback, err) = await withCheckedContinuation { (c: CheckedContinuation<(String?, String?, String?), Never>) in
+                self.resolveAudio(videoId: videoId) { p, f, e in c.resume(returning: (p, f, e)) }
+            }
+            // Adresse directe d'abord ; le relais serveur sert de secours (une adresse obtenue
+            // par le serveur est liée à son IP et refusée à l'iPhone).
+            var lastError = err ?? "Aucun flux audio"
+            for candidate in [primary, fallback].compactMap({ $0 }) {
+                guard let url = URL(string: candidate), url.scheme?.hasPrefix("http") == true else { continue }
+                do {
+                    let bytes = try await OfflineStore.download(videoId: videoId, from: url)
+                    completion(bytes, nil); return
+                } catch {
+                    lastError = error.localizedDescription
+                    NSLog("[sevenz-audio] téléchargement KO pour %@ : %@", videoId, lastError)
+                }
+            }
+            completion(nil, lastError)
+        }
+    }
+
+    /// Vide la file d'attente ; le titre en cours se termine.
+    func cancelDownloads() { downloadGen += 1 }
+
     // MARK: - Moteur interne
 
     private func makePlayer(urlString: String) -> AVPlayer? {
@@ -643,6 +684,11 @@ final class AudioEngine: NSObject {
         if !retriedFresh, !vid.isEmpty {
             retriedFresh = true
             debug("[audio] URL morte (\(reason)), nouvelle extraction")
+            // Fichier téléchargé illisible : le retirer, sinon il serait resservi à chaque essai.
+            if OfflineStore.localURL(vid) != nil {
+                NSLog("[sevenz-audio] fichier hors ligne illisible, supprimé : %@", vid)
+                OfflineStore.delete(vid)
+            }
             urlCache.removeValue(forKey: vid)
             saveUrlCache()
             let gen = playGen
@@ -747,6 +793,8 @@ final class AudioEngine: NSObject {
     // MARK: - Résolution d'URL (backend)
 
     private func cachedUrl(for videoId: String) -> String? {
+        // Titre téléchargé : lu depuis l'iPhone, sans extraction ni réseau.
+        if let local = OfflineStore.localURL(videoId) { return local.absoluteString }
         guard let entry = urlCache[videoId] else { return nil }
         if entry.expiresAt <= Date() { urlCache.removeValue(forKey: videoId); return nil }
         return entry.url

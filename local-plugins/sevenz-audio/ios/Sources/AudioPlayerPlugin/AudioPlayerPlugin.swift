@@ -31,7 +31,11 @@ public class AudioPlayerPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "cancelCrossfade", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "loadNextTrack", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openAudioSettings", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "resolveTrack", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "resolveTrack", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "download", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "cancelDownloads", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "deleteDownload", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "listDownloads", returnType: CAPPluginReturnPromise)
     ]
 
     private let engine = AudioEngine.shared
@@ -116,6 +120,43 @@ public class AudioPlayerPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func skipPrevious(_ call: CAPPluginCall) {
         notifyListeners("skipPrevious", data: [:])
         call.resolve()
+    }
+
+    // MARK: - Téléchargements hors ligne
+
+    @objc func download(_ call: CAPPluginCall) {
+        guard let videoId = call.getString("videoId"), !videoId.isEmpty else {
+            call.reject("videoId manquant")
+            return
+        }
+        DispatchQueue.main.async {
+            self.engine.download(videoId: videoId) { bytes, error in
+                if let bytes = bytes {
+                    call.resolve(["videoId": videoId, "bytes": bytes])
+                } else {
+                    call.reject(error ?? "Téléchargement impossible")
+                }
+            }
+        }
+    }
+
+    @objc func cancelDownloads(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.engine.cancelDownloads()
+            call.resolve()
+        }
+    }
+
+    @objc func deleteDownload(_ call: CAPPluginCall) {
+        call.resolve(["deleted": OfflineStore.delete(call.getString("videoId") ?? "")])
+    }
+
+    @objc func listDownloads(_ call: CAPPluginCall) {
+        let items = OfflineStore.list()
+        call.resolve([
+            "items": items.map { ["videoId": $0.videoId, "bytes": $0.bytes] },
+            "totalBytes": items.reduce(Int64(0)) { $0 + $1.bytes }
+        ])
     }
 
     // MARK: - Préload / file

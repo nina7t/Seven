@@ -1707,6 +1707,9 @@ body.kb-open .player { display: none !important; }
 .play-big { width: 52px; height: 52px; border-radius: var(--r-round); background: var(--accent-primary); border: none; color: #000; display: grid; place-items: center; cursor: pointer; font-size: 22px; transition: transform 0.16s, opacity 0.2s; }
 @media (hover: hover) { .play-big:hover { transform: scale(1.06); } }
 .play-big:disabled { opacity: 0.4; cursor: not-allowed; }
+/* Téléchargé : flèche verte devant l'artiste, cercle vert plein sur le bouton (comme Spotify). */
+.dl-mark { color: var(--accent-primary); font-size: 13px; margin-right: 5px; vertical-align: -2px; }
+#detailDownloadBtn.is-downloaded i { color: var(--accent-primary); }
 .ghost-btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 14px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12); color: var(--white); font-size: var(--fs-small); font-weight: var(--fw-medium); cursor: pointer; transition: background 0.16s; }
 .ghost-btn i { font-size: 17px; }
 @media (hover: hover) { .ghost-btn:hover { background: rgba(255,255,255,0.14); } }
@@ -4966,7 +4969,9 @@ function plOptionsSheet(id) {
     title: pl.name, sub: mine ? (plIsPublic(pl) ? 'Playlist publique' : 'Playlist privée') : 'Playlist',
     items: [
       { icon: 'ti-share-2', label: 'Partager', run: () => sharePlaylist() },
-      { icon: 'ti-circle-arrow-down', label: 'Télécharger', run: () => downloadPlaylistOffline(pl.id) },
+      pl.tracks.length && pl.tracks.every(isDownloaded)
+        ? { icon: 'ti-circle-arrow-down-filled', label: 'Supprimer le téléchargement', run: () => removePlaylistDownload(pl.id) }
+        : { icon: 'ti-circle-arrow-down', label: 'Télécharger', run: () => downloadPlaylistOffline(pl.id) },
       mine && { icon: 'ti-circle-plus', label: 'Ajouter à cette playlist', run: () => openAddToPlaylistScreen(pl.id) },
       mine && pl.tracks.length && { icon: 'ti-menu-2', label: 'Modifier la playlist', run: () => plEditOpen(pl.id) },
       mine && { icon: 'ti-pencil', label: 'Nom et informations', run: () => plInfoOpen(pl.id) },
@@ -12630,6 +12635,27 @@ function renderAlbumPage(view, data) {
 
 let _playlistDownloadInProgress = false;
 let _dlProgress = null; // { id, done, total } : playlist en cours de téléchargement
+let _dlCancelled = false;
+
+// Titres téléchargés sur le téléphone (fichiers audio, voir OfflineStore natif).
+// Dans l'app, c'est la seule source de vérité : l'IndexedDB ci-dessus ne garde
+// que des noms de titres, sans le son. `native` reste faux sur une app pas
+// encore mise à jour (méthode absente) : on le dit au lieu de faire semblant.
+const _dl = { ids: new Set(), native: false, ready: null };   // déclaré tôt : lu dès le rendu des playlists
+function dlPlugin() {
+  const p = window.Capacitor?.Plugins?.AudioPlayerPlugin;
+  return window.Capacitor?.isNativePlatform?.() && p ? p : null;
+}
+function refreshDownloads() {
+  const p = dlPlugin();
+  if (!p) return (_dl.ready = Promise.resolve());
+  return (_dl.ready = p.listDownloads().then(r => {
+    _dl.native = true;
+    _dl.ids = new Set((r?.items || []).map(i => i.videoId));
+  }).catch(() => { _dl.native = false; }));
+}
+function isDownloaded(t) { return !!(t?.id && _dl.ids.has(t.id)); }
+document.addEventListener('DOMContentLoaded', () => refreshDownloads());
 
 function _openPlaylistDirect(id) {
   const pl = S.playlists.find(p => p.id === id);
@@ -12709,7 +12735,7 @@ function _openPlaylistDirect(id) {
           <div class="t-idx"><span class="t-num">${i+1}</span><i class="ti ti-player-play-filled t-play-icon"></i></div>
           <div class="t-main">
             <div class="t-thumb" data-thumb-id="${t.id||''}" style="${t.thumb?`background-image:url('`+cssUrl(t.thumb)+`')`:''}"></div>
-            <div class="t-text"><div class="t-name">${esc(t.title)}</div><div class="t-artist">${artistLinkInline(t.channel, t.title)}${t.addedBy?.name?` · ajouté par ${esc(t.addedBy.name)}`:''}</div></div>
+            <div class="t-text"><div class="t-name">${esc(t.title)}</div><div class="t-artist">${dlMark(t)}${artistLinkInline(t.channel, t.title)}${t.addedBy?.name?` · ajouté par ${esc(t.addedBy.name)}`:''}</div></div>
           </div>
           <div class="t-dur${t.duration?'':' dur-pending'}" data-dur-id="${t.id||''}">${t.duration?formatTime(t.duration):''}</div>
           ${trackMenuBtn(t, { context: 'playlist', playlistId: id, index: i })}
@@ -12720,14 +12746,11 @@ function _openPlaylistDirect(id) {
   document.getElementById('detailPlay').onclick = () => playPlaylist(id);
   const dlBtn = document.getElementById('detailDownloadBtn');
   if (dlBtn) {
-    dlBtn.disabled = _playlistDownloadInProgress;
     dlBtn.dataset.pl = id;
-    dlBtn.removeAttribute('aria-label');
-    if (_dlProgress && _dlProgress.id === id) setDownloadProgress(dlBtn, _dlProgress.done, _dlProgress.total);
-    else dlBtn.innerHTML = _playlistDownloadInProgress
-      ? `${dlRingHTML(0, 0)} Téléchargement…`
-      : '<i class="ti ti-circle-arrow-down"></i> Télécharger tout';
+    paintDownloadBtn(dlBtn, pl);
     dlBtn.onclick = () => downloadPlaylistOffline(id);
+    // La liste des fichiers vient du natif (asynchrone) : repeindre une fois connue.
+    _dl.ready?.then(() => { if (dlBtn.dataset.pl === id) { paintDownloadBtn(dlBtn, pl); paintDownloadedRows(pl); } });
   }
   const regenBtn = document.getElementById('detailRegenBtn');
   if (regenBtn) {
@@ -12754,84 +12777,151 @@ function setDownloadProgress(btn, done, total) {
   // Le bouton est le même élément d'une playlist à l'autre : n'afficher la
   // progression que sur la page de la playlist qui se télécharge.
   if (_dlProgress && btn.dataset.pl && btn.dataset.pl !== _dlProgress.id) return;
+  btn.classList.remove('is-downloaded');
   btn.innerHTML = `${dlRingHTML(done, total)} ${done}/${total}`;
   btn.setAttribute('aria-label', `Téléchargement : ${done} sur ${total}`);
 }
 
+// État du bouton « Télécharger » d'une playlist : en cours (anneau), tout est
+// téléchargé (cercle vert plein, comme Spotify), ou rien / une partie.
+function paintDownloadBtn(btn, pl) {
+  if (!btn || !pl) return;
+  btn.disabled = false;
+  if (_dlProgress && _dlProgress.id === pl.id) { setDownloadProgress(btn, _dlProgress.done, _dlProgress.total); return; }
+  const all = pl.tracks.length > 0 && pl.tracks.every(isDownloaded);
+  btn.classList.toggle('is-downloaded', all);
+  btn.removeAttribute('aria-label');
+  btn.innerHTML = all
+    ? '<i class="ti ti-circle-arrow-down-filled"></i> Téléchargée'
+    : '<i class="ti ti-circle-arrow-down"></i> Télécharger tout';
+  btn.title = all ? 'Disponible hors connexion' : 'Télécharger pour écouter hors connexion';
+}
+
+// Petite flèche verte devant l'artiste d'un titre téléchargé.
+function dlMark(t) {
+  return isDownloaded(t) ? '<i class="ti ti-circle-arrow-down-filled dl-mark" aria-label="Téléchargé"></i>' : '';
+}
+function paintDownloadedRows(pl) {
+  if (!pl || S.currentPlaylistId !== pl.id) return;
+  const rows = document.querySelectorAll('#detailTracklist .track');
+  plOrder(pl).forEach((i, n) => {
+    const artist = rows[n]?.querySelector('.t-artist');
+    if (!artist) return;
+    const has = !!artist.querySelector('.dl-mark');
+    if (has !== isDownloaded(pl.tracks[i])) {
+      if (has) artist.querySelector('.dl-mark').remove();
+      else artist.insertAdjacentHTML('afterbegin', dlMark(pl.tracks[i]));
+    }
+  });
+}
+
+function formatBytes(n) {
+  if (!n) return '0 Mo';
+  return n >= 1e9 ? (n / 1e9).toFixed(1).replace('.', ',') + ' Go' : Math.max(1, Math.round(n / 1e6)) + ' Mo';
+}
+
+// Téléchargement d'une playlist : le son de chaque titre est enregistré sur le
+// téléphone (natif, OfflineStore). Le lecteur natif lit ensuite ces fichiers en
+// priorité, sans extraction ni réseau. Avant, ce bouton n'enregistrait que le
+// nom des titres : rien ne s'écoutait hors connexion.
 async function downloadPlaylistOffline(playlistId) {
-  if (_playlistDownloadInProgress) {
-    showToast('Un téléchargement est déjà en cours', 'info');
-    return;
-  }
   const pl = S.playlists.find(p => p.id === playlistId);
   if (!pl || !pl.tracks.length) {
     showToast('Playlist vide', 'info');
     return;
   }
+  const plugin = dlPlugin();
+  if (!plugin) { showToast('Le téléchargement se fait dans l’app SEVENZ, pas dans le navigateur', 'info'); return; }
+  await (_dl.ready || refreshDownloads());
+  if (!_dl.native) await refreshDownloads();   // premier appel trop tôt au démarrage
+  if (!_dl.native) { showToast('Téléchargement disponible après la mise à jour de l’app', 'info'); return; }
+  if (_playlistDownloadInProgress) {
+    if (_dlProgress?.id === playlistId) {
+      if (await askConfirm({ title: 'Arrêter le téléchargement ?', message: 'Les titres déjà téléchargés restent disponibles.', okLabel: 'Arrêter' })) {
+        _dlCancelled = true;
+        plugin.cancelDownloads().catch(() => {});
+      }
+    } else showToast('Un téléchargement est déjà en cours', 'info');
+    return;
+  }
+  if (pl.tracks.every(isDownloaded)) { removePlaylistDownload(playlistId); return; }
+  if (!navigator.onLine) { showToast('Pas de connexion', 'error'); return; }
 
   _playlistDownloadInProgress = true;
-  const dlBtn = document.getElementById('detailDownloadBtn');
-  const total = pl.tracks.length;
+  _dlCancelled = false;
+  const tracks = pl.tracks.slice();
+  const total = tracks.length;
   _dlProgress = { id: playlistId, done: 0, total };
-  if (dlBtn) dlBtn.disabled = true;
-  setDownloadProgress(dlBtn, 0, total);
+  const repaint = () => {
+    _dlProgress.done = done;
+    setDownloadProgress(document.getElementById('detailDownloadBtn'), done, total);
+  };
+  let done = 0, saved = 0, failed = 0, bytes = 0, idsChanged = false;
+  repaint();
+  const dlBtn = document.getElementById('detailDownloadBtn');
   // Lancé depuis un autre écran que la page de la playlist : l'anneau n'est pas
   // visible, un seul message au départ (le bilan arrive à la fin).
   if (!dlBtn || !dlBtn.offsetParent || dlBtn.dataset.pl !== playlistId) {
     showToast(`Téléchargement de ${total} titre${total > 1 ? 's' : ''}…`, 'info');
   }
 
-  let saved = 0;
-  let skipped = 0;
-  let failed = 0;
-
-  try {
-    for (let i = 0; i < total; i++) {
-      const track = pl.tracks[i];
-      _dlProgress.done = i;
-      setDownloadProgress(document.getElementById('detailDownloadBtn'), i, total);
-      try {
-        let vid = track.id;
-        if (!vid && track.meta) {
-          vid = await resolveVideoId(track.meta).catch(() => null);
-        }
-        if (!vid) {
-          failed++;
-          continue;
-        }
-        if (await isTrackOffline(vid)) {
-          skipped++;
-          continue;
-        }
-        await saveTrackOffline({
-          id: vid,
-          title: track.title,
-          channel: track.channel,
-          thumb: track.thumb,
-          duration: track.duration || null
-        });
-        saved++;
-      } catch (e) {
-        console.error('[Offline batch] échec:', track.title, e);
-        failed++;
-      }
+  // Toute la playlist est confiée d'un coup à la file native (un titre à la fois) :
+  // elle continue écran verrouillé. Seuls les titres sans identifiant YouTube
+  // (import Deezer) passent d'abord par la résolution, ici.
+  const jobs = [];
+  for (const track of tracks) {
+    if (_dlCancelled) break;
+    if (isDownloaded(track)) { done++; repaint(); continue; }
+    let vid = track.id;
+    if (!vid && track.meta) {
+      vid = await resolveVideoId(track.meta).catch(() => null);
+      if (vid) { track.id = vid; idsChanged = true; }
     }
-  } finally {
-    _playlistDownloadInProgress = false;
-    _dlProgress = null;
-    const b = document.getElementById('detailDownloadBtn');
-    if (b) {
-      b.disabled = false;
-      b.removeAttribute('aria-label');
-      b.innerHTML = '<i class="ti ti-circle-arrow-down"></i> Télécharger tout';
-    }
+    if (!vid) { failed++; done++; repaint(); continue; }
+    jobs.push(plugin.download({ videoId: vid }).then(r => {
+      _dl.ids.add(vid); saved++; bytes += r?.bytes || 0;
+      paintDownloadedRows(pl);
+    }, e => {
+      if (e?.message !== 'Cancelled') { failed++; console.warn('[Téléchargement] échec :', track.title, e?.message || e); }
+    }).finally(() => { done++; repaint(); }));
   }
+  await Promise.all(jobs);
+  if (idsChanged) savePlaylists();
+
+  _playlistDownloadInProgress = false;
+  _dlProgress = null;
+  const b = document.getElementById('detailDownloadBtn');
+  if (b && b.dataset.pl === playlistId) paintDownloadBtn(b, pl);
+  refreshDownloads();
 
   const parts = [];
-  if (saved) parts.push(`${saved} titre${saved > 1 ? 's' : ''} téléchargé${saved > 1 ? 's' : ''}`);
-  if (skipped) parts.push(`${skipped} déjà présent${skipped > 1 ? 's' : ''}`);
-  if (failed) parts.push(`${failed} échec${failed > 1 ? 's' : ''}`);
-  showToast(parts.join(' · ') || 'Terminé', saved ? 'success' : 'info');
+  if (_dlCancelled) parts.push('Téléchargement arrêté');
+  if (saved) parts.push(`${saved} titre${saved > 1 ? 's' : ''} téléchargé${saved > 1 ? 's' : ''} (${formatBytes(bytes)})`);
+  if (failed) parts.push(`${failed} impossible${failed > 1 ? 's' : ''} à télécharger`);
+  if (!parts.length) parts.push('Tout était déjà téléchargé');
+  showToast(parts.join(' · '), failed && !saved ? 'error' : saved ? 'success' : 'info');
+}
+
+async function removePlaylistDownload(playlistId) {
+  const pl = S.playlists.find(p => p.id === playlistId);
+  const plugin = dlPlugin();
+  if (!pl || !plugin) return;
+  // Un titre présent dans une autre playlist téléchargée reste sur le téléphone.
+  const keep = new Set();
+  S.playlists.forEach(o => {
+    if (o.id !== playlistId && o.tracks.length && o.tracks.every(isDownloaded)) o.tracks.forEach(t => t.id && keep.add(t.id));
+  });
+  const ids = [...new Set(pl.tracks.map(t => t.id).filter(id => id && _dl.ids.has(id) && !keep.has(id)))];
+  if (!await askConfirm({ title: 'Supprimer le téléchargement ?', message: 'Les titres ne seront plus disponibles hors connexion.', okLabel: 'Supprimer', danger: true })) return;
+  for (const id of ids) {
+    await plugin.deleteDownload({ videoId: id }).catch(() => {});
+    _dl.ids.delete(id);
+  }
+  await refreshDownloads();
+  const b = document.getElementById('detailDownloadBtn');
+  if (b && b.dataset.pl === playlistId) paintDownloadBtn(b, pl);
+  paintDownloadedRows(pl);
+  showToast('Téléchargement supprimé', 'info');
 }
 
 function playFromPlaylist(plId, index) {
@@ -18791,8 +18881,11 @@ async function getOfflineTrack(videoId) {
   });
 }
 
+
 // Vérifier si un track est en cache
 async function isTrackOffline(videoId) {
+  await (_dl.ready || refreshDownloads());
+  if (_dl.native) return _dl.ids.has(videoId);
   try {
     const track = await getOfflineTrack(videoId);
     return !!track;

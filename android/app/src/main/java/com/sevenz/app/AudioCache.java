@@ -9,6 +9,7 @@ import androidx.media3.common.C;
 import androidx.media3.database.StandaloneDatabaseProvider;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.ResolvingDataSource;
 import androidx.media3.datasource.cache.CacheDataSource;
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
@@ -87,14 +88,16 @@ public final class AudioCache {
                     spec.uri.getQueryParameter("clen"), spec.position);
                 return remaining > 0 ? spec.buildUpon().setLength(remaining).build() : spec;
             });
+        // DefaultDataSource : les adresses file:// (titres téléchargés, OfflineStore) sont
+        // lues directement sur le disque, sans passer par le cache ; le reste va au réseau.
         SimpleCache c = get(context);
-        if (c == null) return new DefaultMediaSourceFactory(upstream);
+        if (c == null) return new DefaultMediaSourceFactory(new DefaultDataSource.Factory(context, upstream));
         CacheDataSource.Factory dataSource = new CacheDataSource.Factory()
             .setCache(c)
             .setUpstreamDataSourceFactory(upstream)
             // Une erreur de lecture du cache (fichier abîmé) ne doit pas bloquer
             // la piste : on repasse par le réseau.
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
-        return new DefaultMediaSourceFactory(dataSource);
+        return new DefaultMediaSourceFactory(new DefaultDataSource.Factory(context, dataSource));
     }
 }

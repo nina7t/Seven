@@ -1,7 +1,8 @@
 const { test, describe, mock, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
+const axios = require('axios');
 const deezer = require('../providers/deezer');
-const { indexPools, rankTastes, drawTracks, lastFriday, buildTasteMix, MOMENTS } = require('../taste-mixes');
+const { indexPools, rankTastes, pickTasteMixes, drawTracks, lastFriday, buildTasteMix, MOMENTS } = require('../taste-mixes');
 const { findMood, artistKey } = require('../moods');
 
 function seeded(seed) {
@@ -15,15 +16,12 @@ afterEach(() => mock.restoreAll());
 
 // Faux Deezer : chaque playlist a 40 artistes de 3 titres ; pas d'artiste trouvé, donc pas de voisins.
 function fakePlaylists(prefix) {
-  const asked = [];
   mock.method(deezer, 'fetchSimilarArtists', async () => []);
-  mock.method(deezer, 'deezerGet', async path => {
-    asked.push(path);
-    return { data: Array.from({ length: 120 }, (_, i) => ({
-      title: `Titre ${i}`, duration: 200, artist: { id: i, name: `${prefix} ${i % 40}` }, album: { title: 'A', cover_big: 'https://x/c.jpg' }
-    })) };
-  });
-  return asked;
+  const list = { data: Array.from({ length: 120 }, (_, i) => ({
+    title: `Titre ${i}`, duration: 200, artist: { id: i, name: `${prefix} ${i % 40}` }, album: { title: 'A', cover_big: 'https://x/c.jpg' }
+  })) };
+  mock.method(deezer, 'deezerGet', async () => list);
+  mock.method(axios, 'get', async () => ({ data: list }));   // decades.js appelle axios directement
 }
 
 describe('genres et décennies selon les goûts', () => {
@@ -37,6 +35,19 @@ describe('genres et décennies selon les goûts', () => {
     const ranked = rankTastes(index, [{ name: 'Nina', weight: 9 }, { name: 'etta', weight: 4 }, { name: 'Radio', weight: 1 }, { name: 'Inconnu', weight: 50 }]);
     assert.deepEqual(ranked.map(g => `${g.kind}:${g.key}`), ['genre:jazz', 'decade:1990']);
     assert.deepEqual(ranked[0].fans.map(f => f.name), ['Nina', 'etta']);
+  });
+
+  test('photo : un artiste bien présent dans le genre, dont le mix n’est pas juste à côté', async () => {
+    fakePlaylists('Pick');   // les 21 genres et les décennies ont les mêmes artistes, 3 titres chacun
+    mock.method(deezer, 'findArtist', async n => ({ id: n.replace(/\D/g, '9'), name: n, picture: `https://x/images/artist/${n}/1.jpg` }));
+    mock.method(deezer, 'fetchSimilarArtistsById', async () => []);
+    mock.method(global, 'setTimeout', fn => setImmediate(fn));
+    const artists = [1, 2, 3].map(i => ({ name: `Pick ${i}`, weight: 9 }));
+    const mixes = await pickTasteMixes({ artists, shown: ['Pick 1', 'Pick 2'] });
+    assert.deepEqual(mixes.map(m => m.kind), ['genre', 'genre', 'genre', 'genre', 'decade']);
+    assert.deepEqual(mixes.slice(0, 3).map(m => m.artists[0]), ['Pick 3', 'Pick 2', 'Pick 1']);
+    assert.ok(mixes.every(m => m.artists.length === 3 && m.picture.includes(m.artists[0])));
+    assert.deepEqual(await pickTasteMixes({}), []);
   });
 
   test('sans goût reconnu : aucun mix', () => assert.deepEqual(rankTastes(index, [{ name: 'Personne', weight: 3 }]), []));

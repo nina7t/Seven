@@ -72,7 +72,7 @@ function rankTastes(index, artists) {
         const g = groups.get(id) || { kind, key, score: 0, fans: [] };
         const w = Math.sqrt(weight) * n / total;   // racine : un artiste très écouté ne décide pas seul
         g.score += w;
-        g.fans.push({ name, w });
+        g.fans.push({ name, w, n });
         groups.set(id, g);
       }
     }
@@ -89,13 +89,16 @@ function rankTastes(index, artists) {
 async function pickTasteMixes({ artists = [], shown = [] } = {}) {
   if (!artists.length) return [];
   const index = await tasteIndex();
-  const seen = new Set(shown.map(artistKey));
+  const seen = shown.map(artistKey);
   const used = new Set();
-  const rank = n => (used.has(artistKey(n)) ? 2 : seen.has(artistKey(n)) ? 1 : 0);
+  // Sans mix à lui d'abord, puis ceux dont la carte est la plus loin dans la rangée.
+  const rank = n => (used.has(artistKey(n)) ? 100 : seen.includes(artistKey(n)) ? seen.length - seen.indexOf(artistKey(n)) : 0);
   const out = [];
   for (const g of rankTastes(index, artists)) {
     const fans = g.fans.map(f => f.name);
-    const order = [...fans].sort((a, b) => rank(a) - rank(b));   // tri stable : le plus aimé d'abord
+    // Parmi les plus représentatifs seulement : un artiste de passage dans le genre n'en est pas le visage.
+    const main = g.fans.filter(f => f.n > 1 && f.w >= g.fans[0].w / 2);
+    const order = (main.length ? main : g.fans).map(f => f.name).sort((a, b) => rank(a) - rank(b));   // tri stable
     let lead = order[0], picture = null;
     for (const name of order.slice(0, 3)) {
       const a = await neighbours(name).catch(() => null);

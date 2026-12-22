@@ -51,6 +51,7 @@ function setup(tracks = [track(0)]) {
     section('const DECADE_RADIOS = [', '// Goal-Gradient'),
     section('let _radioFetching = null;', '// ── Rendu des sections home'),
     section('async function loadRecommendedTracks(videoId)', '// Preload the next track'),
+    section('function trackSkipped(', 'function markTrackDead('),
     section('async function loadRecommendedTracksForCrossfade(videoId)', 'function toggleShuffle(')
   ].join('\n'), context);
   return { context, S, calls, toasts, played, halted, fallbacks };

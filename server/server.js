@@ -508,9 +508,9 @@ async function loadArtistAbout(name) {
     const bio = await aboutFinder.findBio({ id: found.id, name: found.name, albumTitles });
     return { payload: { ...artist, bio: null, bioSource: null, bioUrl: null, ...bio }, ttl: (bio ? 30 : 7) * 86400 };
   } catch (e) {
-    // MusicBrainz ou Wikipédia en panne : on retentera vite.
+    // MusicBrainz ou Wikimedia en panne ou saturés : on retentera vite.
     console.warn('[ARTIST ABOUT] biographie indisponible :', e.message);
-    return { payload: { ...artist, bio: null, bioSource: null, bioUrl: null }, ttl: 600 };
+    return { payload: { ...artist, bio: null, bioSource: null, bioUrl: null }, ttl: e.retryAfter ? e.retryAfter + 5 : 600 };
   }
 }
 

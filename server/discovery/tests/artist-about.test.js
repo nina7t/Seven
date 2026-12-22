@@ -108,6 +108,14 @@ test('503 de MusicBrainz : on insiste, puis on abandonne', async () => {
   await assert.rejects(throttled(busy, 1)('a'));
 });
 
+test('429 : silence le temps demandé, sans nouvel appel', async () => {
+  let n = 0;
+  const get = throttled(() => { n++; return Promise.reject(Object.assign(new Error('429'), { response: { status: 429, headers: { 'retry-after': '40' } } })); }, 1);
+  await assert.rejects(get('a'), e => e.retryAfter === 40);
+  await assert.rejects(get('b'), e => e.retryAfter > 30);
+  assert.equal(n, 1);
+});
+
 test('album conseillé : le plus aimé, un single seulement à défaut', () => {
   assert.equal(topRelease([{ id: 1, type: 'single', fans: 9 }, { id: 2, type: 'album', fans: 1 }, { id: 3, type: 'album', fans: 4 }]).id, 3);
   assert.equal(topRelease([{ id: 1, type: 'single', fans: 9 }]).id, 1);

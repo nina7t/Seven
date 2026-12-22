@@ -12,8 +12,8 @@ const { titleKey } = require('./artist-albums');
 
 const MB = 'https://musicbrainz.org/ws/2';
 const USER_AGENT = 'MusicWebApp/1.0';   // générique : aucune donnée personnelle vers l'extérieur
-const MB_GAP_MS = 1100;                 // MusicBrainz : une requête par seconde
-const MB_MAX_WAITING = 12;
+const GAP_MS = 1100;                    // MusicBrainz demande une requête par seconde au plus
+const MAX_WAITING = 12;
 // Titres trop courants pour prouver que deux fiches parlent du même artiste.
 const GENERIC = /^(live|best of|the best of|greatest hits|the collection|collection|remix(es)?|the remixes|singles|ep|unplugged|acoustic|demo|untitled|christmas|home|intro)$/;
 
@@ -23,25 +23,32 @@ async function httpGet(url) {
 }
 
 // File d'attente par service, commune à tous les appels du serveur : une requête à la fois,
-// espacées. MusicBrainz répond souvent 503 (adresse partagée avec d'autres) : on insiste.
+// espacées. 503 (MusicBrainz, souvent) : on insiste. 429 (Wikimedia) : on se tait le temps
+// demandé, les appels suivants échouent tout de suite au lieu d'aggraver le blocage.
 const pause = ms => new Promise(r => setTimeout(r, ms));
-async function patient(get, url, gap, tries = 5) {
-  for (let i = 1; ; i++) {
-    try { return await get(url); }
-    catch (e) {
-      const status = e?.response?.status;
-      const passing = status === 503 || status === 429;
-      if (!passing || i >= tries) throw e;
-      await pause(gap * 1.5 * i);
+function throttled(get, gap = GAP_MS, maxWaiting = MAX_WAITING, tries = 5) {
+  let tail = Promise.resolve(), waiting = 0, silentUntil = 0;
+  const attempt = async url => {
+    for (let i = 1; ; i++) {
+      const wait = silentUntil - Date.now();
+      if (wait > 0) throw Object.assign(new Error('limite de requêtes atteinte'), { retryAfter: Math.ceil(wait / 1000) });
+      try { return await get(url); }
+      catch (e) {
+        const status = e?.response?.status;
+        if (status === 429) {
+          const seconds = Number(e.response.headers?.['retry-after']) || 30;
+          silentUntil = Date.now() + seconds * 1000;
+          throw Object.assign(new Error('limite de requêtes atteinte'), { retryAfter: seconds });
+        }
+        if (status !== 503 || i >= tries) throw e;
+        await pause(gap * 1.5 * i);
+      }
     }
-  }
-}
-function throttled(get, gap = MB_GAP_MS, maxWaiting = MB_MAX_WAITING) {
-  let tail = Promise.resolve(), waiting = 0;
+  };
   return url => {
     if (waiting >= maxWaiting) return Promise.reject(new Error('file d’attente pleine'));
     waiting++;
-    const run = tail.then(() => patient(get, url, gap));
+    const run = tail.then(() => attempt(url));
     tail = run.catch(() => {}).then(() => pause(gap));
     return run.finally(() => { waiting--; });
   };
@@ -74,12 +81,12 @@ function cleanIntro(text) {
     .trim();
 }
 
-function createAboutFinder({ get = httpGet, gap = MB_GAP_MS } = {}) {
+function createAboutFinder({ get = httpGet, gap = GAP_MS } = {}) {
   const mb = throttled(get, gap);
   // Les API Wikimedia signalent parfois la limite dans une réponse 200.
   const wiki = throttled(async url => {
     const data = await get(url);
-    if (data?.error) throw Object.assign(new Error(`Wikimedia : ${data.error.code}`), { response: { status: 429 } });
+    if (data?.error) throw Object.assign(new Error(`Wikimedia : ${data.error.code}`), { response: { status: data.error.code === 'ratelimited' ? 429 : 500 } });
     return data;
   }, gap, 30);
 

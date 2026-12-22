@@ -12484,7 +12484,12 @@ function renderArtistPage(view, data, opts = {}) {
   _artistTracks     = data.tracks;
   _currentArtistName = data.name;
   prewarmTracks(_artistTracks);
-  _artistDisco      = { albums: data.albums || [], singles: data.singles || [] };
+  // Les EP vont avec les singles, comme l'annonce la puce. Fait ici et non au chargement :
+  // les pages déjà gardées sur le téléphone sont rangées pareil.
+  const releases = [...(data.albums || []), ...(data.singles || [])]
+    .sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || ''));
+  const isShort = al => al.type === 'single' || al.type === 'ep';
+  _artistDisco      = { albums: releases.filter(al => !isShort(al)), singles: releases.filter(isShort) };
 
   // Nouvel artiste : on repart sur « Sorties populaires », listes repliées.
   if (_discoTabArtist !== data.name) { _discoTabArtist = data.name; _discoTab = 'popular'; _discoAll = _artistTracksAll = false; }

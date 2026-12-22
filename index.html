@@ -21441,7 +21441,7 @@ function spTrackOff(t) { return !!_spTrackBlocker(t) || (isTrackHidden(t) && !S.
 let _spTap = null;
 function _spNoteTap(e) {
   if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
-  _spTap = { el: e.target, at: Date.now(), queue: S.queue, index: S.currentIndex, pl: S._queuePl, mood: S._moodQueue,
+  _spTap = { el: e.target, at: Date.now(), queue: S.queue, index: S.currentIndex, pl: S._queuePl, mood: S._moodQueue, mix: S._mixQueue, source: S._queueSource,
     noProfile: typeof _plNoProfileQueue === 'undefined' ? null : _plNoProfileQueue };
 }
 document.addEventListener('click', _spNoteTap, true);
@@ -21457,7 +21457,7 @@ function _spTappedTrack(track) {
 function _spRefuse(name) {
   const tap = _spTap;
   if (tap && Date.now() - tap.at < 1500) {
-    S.queue = tap.queue; S._queuePl = tap.pl; S._moodQueue = tap.mood; _plNoProfileQueue = tap.noProfile;
+    S.queue = tap.queue; S._queuePl = tap.pl; S._moodQueue = tap.mood; S._mixQueue = tap.mix; S._queueSource = tap.source; _plNoProfileQueue = tap.noProfile;
     const i = S.currentTrack ? S.queue.indexOf(S.currentTrack) : -1;
     S.currentIndex = i >= 0 ? i : tap.index;
   }
@@ -22429,6 +22429,7 @@ spPaintOff();   // lignes déjà affichées avant ce script
     S.radioMode = false;
     S.queue = m.tracks.slice();
     S._mixQueue = { id: `${m.kind}:${m.key}`, queue: S.queue };
+    setQueueSource('mix', mixTitle(m.kind, m.key), [m.kind, m.key]);
     if (S.queue[i].id) playTrack(i); else resolveAndPlay(i);
   }
   /** Premier titre que la lecture ne sauterait pas (injouable, non diffusé). */
@@ -23597,14 +23598,14 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
   }
   const FROM = {
     playlist: 'Lecture à partir de Playlist', liked: 'Lecture à partir de Playlist', radio: 'Lecture à partir de Playlist',
-    mood: 'Lecture à partir de Playlist', album: 'Lecture à partir de l’album', artist: 'Lecture à partir de l’artiste',
+    mood: 'Lecture à partir de Playlist', mix: 'Lecture à partir de Playlist', album: 'Lecture à partir de l’album', artist: 'Lecture à partir de l’artiste',
     search: 'Lecture à partir de la recherche', queue: 'Lecture à partir de'
   };
   // Source de la file, sans regarder le titre en cours.
   function baseSource() {
     if (S.radioMode && S.queue === S._radioQueueRef && S.radioSeed) return { kind: 'radio', name: radioDisplayName(), ref: 'radio' };
     if (S._moodQueue?.queue === S.queue) {
-      const mood = MOODS.find(m => m.id === S._moodQueue.id);
+      const mood = findMood(S._moodQueue.id);   // ambiance ou sélection d'un genre
       if (mood) return { kind: 'mood', name: mood.label, ref: mood.id };
     }
     const s = S._queueSource;
@@ -23636,6 +23637,7 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
       album: () => navigateTo('album', { id: s.ref }),
       artist: () => navigateTo('artist', { name: s.ref }),
       mood: () => openMood(s.ref),
+      mix: () => openMix(...s.ref),
       radio: () => navigateTo('radio')
     }[s.kind] || null;
   }

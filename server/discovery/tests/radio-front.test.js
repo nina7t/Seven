@@ -30,6 +30,7 @@ function setup(tracks = [track(0)]) {
     console: { log() {}, warn() {}, error() {} },
     document: { querySelector: () => null },
     lsParse: () => [], getRadioPersonalization: () => ({}),
+    moodTaste: () => [{ name: 'Nina Simone', weight: 3 }], markDecadeSeen() {},
     showToast: (...args) => toasts.push(args),
     playTrack: i => played.push(i), haltPlayback: text => halted.push(text),
     computeAutoNextIndex: () => S.currentIndex + 1 < S.queue.length ? S.currentIndex + 1 : -1,
@@ -47,6 +48,7 @@ function setup(tracks = [track(0)]) {
     section('function radioQueueTrack(', 'function mapRadioTrack('),
     section('function mapRadioTrack(', 'function getRadioPersonalization('),
     section('let _radioStartRequestId = 0;', 'function radioSeedTitleForArtist('),
+    section('const DECADE_RADIOS = [', '// Goal-Gradient'),
     section('let _radioFetching = null;', '// ── Rendu des sections home'),
     section('async function loadRecommendedTracks(videoId)', '// Preload the next track'),
     section('async function loadRecommendedTracksForCrossfade(videoId)', 'function toggleShuffle(')
@@ -261,4 +263,44 @@ test('aucun signal hors d’une radio active', async () => {
   context.sendRadioSignal(S.queue[0], 'like');
   await new Promise(r => setImmediate(r));
   assert.equal(calls.filter(c => c.url.endsWith('/radio/feedback')).length, 0);
+});
+
+test('radio de genre : 50 titres au départ, avec les goûts, puis des lots de 20 avec la file dans l’ordre', async () => {
+  const { context, S, calls, played } = setup();
+  context.fetchWithRetry = async (url, options) => {
+    calls.push({ url, body: JSON.parse(options.body) });
+    return result([{ title: `Neuf ${calls.length}`, artist: 'X', normalizedKey: `x|${calls.length}` }]);
+  };
+  await context.startStation({ genre: 'jazz' });
+  assert.equal(calls[0].url, '/api/genres/next');
+  assert.equal(calls[0].body.genre, 'jazz');
+  assert.equal(calls[0].body.limit, 50);
+  assert.equal(calls[0].body.artists[0].name, 'Nina Simone');
+  assert.equal(S.radioSeed.artist, 'Jazz');
+  assert.deepEqual(played, [0]);
+
+  await context.maybeExtendRadio();
+  assert.equal(calls[1].body.limit, 20);
+  assert.deepEqual(calls[1].body.excludeKeys, ['x|1']);
+  assert.equal(S.queue.length, 2);
+});
+
+test('station épuisée : les anciens titres renvoyés par le serveur prolongent la radio', async () => {
+  for (const ref of [{ genre: 'jazz' }, { decade: '1980' }]) {
+    const { context, S } = setup();
+    const again = { title: 'Déjà joué', artist: 'X', normalizedKey: 'x|deja' };
+    context.fetchWithRetry = async () => result([again]);
+    await context.startStation(ref);
+    await context.maybeExtendRadio();
+    assert.equal(S.queue.length, 2, JSON.stringify(ref));
+  }
+});
+
+test('station indisponible : la file en cours ne bouge pas', async () => {
+  const { context, S, toasts } = setup();
+  const original = S.queue;
+  context.fetchWithRetry = async () => result([], 502);
+  await context.startStation({ genre: 'jazz' });
+  assert.equal(S.queue, original);
+  assert.equal(toasts.at(-1)[1], 'error');
 });

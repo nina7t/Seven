@@ -244,11 +244,16 @@ function unique(tracks) {
   return [...byKey.values()];
 }
 
+/** Artistes aimés, poids ramenés entre 0 et 1. */
+function likedWeights(artists) {
+  const max = Math.max(1, ...artists.map(a => a.weight));
+  return new Map(artists.map(a => [artistKey(a.name), a.weight / max]).filter(([k]) => k));
+}
+
 async function buildMood(moodId, { artists = [], recentKeys = [], dislikedKeys = [], limit = LIMIT } = {}) {
   const mood = findMood(moodId);
   if (!mood) return null;
-  const max = Math.max(1, ...artists.map(a => a.weight));
-  const liked = new Map(artists.map(a => [artistKey(a.name), a.weight / max]).filter(([k]) => k));
+  const liked = likedWeights(artists);
 
   // La base d'abord : si le quota Deezer est juste, ce sont les goûts qui attendent.
   const base = await loadPool(mood);
@@ -266,4 +271,4 @@ async function buildMood(moodId, { artists = [], recentKeys = [], dislikedKeys =
   };
 }
 
-module.exports = { MOODS, LIMIT, MAX_FAMILIAR_SHARE, MAX_TASTE_SHARE, listMoods, findMood, normalizeMoodTrack, weighTracks, pickMoodTracks, spreadOut, loadPool, loadTastePool, unique, buildMood, coverFor, artistKey };
+module.exports = { MOODS, LIMIT, MAX_FAMILIAR_SHARE, MAX_TASTE_SHARE, listMoods, findMood, normalizeMoodTrack, weighTracks, pickMoodTracks, spreadOut, loadPool, loadTastePool, fetchRelated, likedWeights, unique, buildMood, coverFor, artistKey };

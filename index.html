@@ -5574,6 +5574,7 @@ document.addEventListener('keydown', e => {
   background: rgba(0, 0, 0, .12) center / cover no-repeat; box-shadow: 0 0 0 3px var(--rc-color, #7ee0d0);
   display: grid; place-items: center; font-size: 30px;
 }
+.rc-photo img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .rc-name {
   position: absolute; z-index: 3; left: 7%; right: 3%; bottom: 6%;
   font: 800 22px/1.05 var(--font); letter-spacing: -.02em; white-space: nowrap; overflow: hidden;
@@ -14891,8 +14892,8 @@ function renderRadioView() {
   if (!view) return;
   const active = S.radioMode && S.queue === S._radioQueueRef;
   const seed = S.radioSeed?.artist || S.currentTrack?.channel || 'ton écoute';
-  const decadeSeed = DECADE_RADIOS.find(d => d.id === S.radioSeed?.decade);
-  const color = decadeSeed?.color || radioColor(seed);
+  const station = radioStation();
+  const color = station?.color || radioColor(seed);
   view.style.setProperty('--rp-color', color);
 
   // Voisins de la pochette : pochettes de deux autres artistes de la file.
@@ -14901,8 +14902,8 @@ function renderRadioView() {
     if (t.channel && t.channel !== seed && t.thumb && !others.some(o => o.channel === t.channel)) others.push(t);
     if (others.length === 2) break;
   }
-  const photo = decadeSeed ? '' : radioArtistPhoto(seed) || (active && (S.queue.find(t => t.channel === seed)?.thumb || S.queue[0]?.thumb)) || '';
-  if (!decadeSeed) ensureRadioPhoto(seed);
+  const photo = station ? station.pic || '' : radioArtistPhoto(seed) || (active && (S.queue.find(t => t.channel === seed)?.thumb || S.queue[0]?.thumb)) || '';
+  if (!station) ensureRadioPhoto(seed);
   const side = (t, cls) => t ? `<span class="rp-cover-side ${cls}" style="background-image:url('${cssUrl(t.thumb)}')"></span>` : '';
   document.getElementById('radioCover').innerHTML = `
     <img class="rp-cover-logo" src="sevenz-icone-192.png" alt="">
@@ -15017,8 +15018,7 @@ function setRadioAdventurousness(value) {
 // (relevé Spotify Android du 18/12/2026).
 function radioDisplayName(seed) {
   if (S.radioSeed?.kind === 'track' && S.radioSeed?.title) return `Radio ${S.radioSeed.title}`;
-  const decade = DECADE_RADIOS.find(d => d.id === S.radioSeed?.decade);
-  return `Radio ${decade?.label || seed || S.radioSeed?.artist || ''}`.trim();
+  return `Radio ${radioStation()?.label || seed || S.radioSeed?.artist || ''}`.trim();
 }
 
 // ── Enregistrer la radio en playlist ────────────────────────────────
@@ -15083,7 +15083,7 @@ function saveRadioAsPlaylist() {
   const name = radioDisplayName(seedArtist);
   const pl = createPlaylistFromTracks(S.queue, {
     name, description: 'Radio · Conçue pour toi',
-    cover: S.radioSeed?.kind === 'artist' ? radioArtistPhoto(seedArtist) : ''
+    cover: S.radioSeed?.kind === 'artist' ? radioArtistPhoto(seedArtist) : radioStation()?.pic || ''
   });
   if (!pl) { showToast('Cette radio est encore vide', 'info'); return; }
   S._radioSavedPlaylist = { id: pl.id, queue: S._radioQueueRef };
@@ -15302,40 +15302,102 @@ const DECADE_RADIOS = [
   { id: '2020', label: 'Années 2020', short: '2020', color: '#1ed760' }
 ];
 
-async function startDecadeRadio(decadeId) {
-  const decade = DECADE_RADIOS.find(d => d.id === decadeId);
-  if (!decade) return;
+// Radios par genre : sélections d'éditeurs dosées selon les goûts (server/discovery/
+// genres.js). Les identifiants sont ceux du serveur ; photo d'un artiste du genre.
+const _dzArtistPic = h => `https://cdn-images.dzcdn.net/images/artist/${h}/500x500-000000-80-0-0.jpg`;
+const GENRE_RADIOS = [
+  { id: 'rap-fr', label: 'Rap français', color: '#7ee0d0', pic: _dzArtistPic('9277fdce45b79945918c24f69cb6e8e3') }, // PNL
+  { id: 'rap-us', label: 'Rap US', color: '#f59ccf', pic: _dzArtistPic('be0a7c550567f4af0ed202d7235b74d6') }, // Kendrick Lamar
+  { id: 'pop', label: 'Pop', color: '#f4d35e', pic: _dzArtistPic('877872aaf75694f11d53c318700ab2b5') }, // Dua Lipa
+  { id: 'rnb', label: 'R&B', color: '#9db7f5', pic: _dzArtistPic('581693b4724a7fcfa754455101e13a44') }, // The Weeknd
+  { id: 'chanson', label: 'Chanson', color: '#f7a072', pic: _dzArtistPic('3634186855460543a9476870a912a31a') }, // Stromae
+  { id: 'afro', label: 'Afro', color: '#b9e37a', pic: _dzArtistPic('ad15b7f03325752d60db9e4d39c079ae') }, // Burna Boy
+  { id: 'rock', label: 'Rock', color: '#c9a7f2', pic: _dzArtistPic('6c03e4c7c36800897fd468633286db24') }, // Arctic Monkeys
+  { id: 'electro', label: 'Électro', color: '#7ee0d0', pic: _dzArtistPic('638e69b9caaf9f9f3f8826febea7b543') }, // Daft Punk
+  { id: 'soul-funk', label: 'Soul & funk', color: '#f59ccf', pic: _dzArtistPic('149cf44d269d34d3277b97ea1b907366') }, // Marvin Gaye
+  { id: 'jazz', label: 'Jazz', color: '#f4d35e', pic: _dzArtistPic('b165a74366ee734abd789180099e129d') }, // Nina Simone
+  { id: 'indie', label: 'Indie', color: '#9db7f5', pic: _dzArtistPic('879015e713cc6ad6ffaeec154c027505') }, // Tame Impala
+  { id: 'latino', label: 'Latino', color: '#f7a072', pic: _dzArtistPic('96636156440182f1e7db3f77d39e6545') }, // Rosalía
+  { id: 'reggae', label: 'Reggae', color: '#b9e37a', pic: _dzArtistPic('c8241e15efdefa9465c7b470643efb3b') }, // Bob Marley
+  { id: 'zouk', label: 'Zouk', color: '#c9a7f2', pic: _dzArtistPic('9bfd59b38b9d174b00e2bc166d80f933') }, // Kassav’
+  { id: 'house', label: 'House', color: '#7ee0d0', pic: _dzArtistPic('5a7ecd46b78038fbc212012fca631cc8') }, // Peggy Gou
+  { id: 'techno', label: 'Techno', color: '#f59ccf', pic: _dzArtistPic('e9fa1d3d578c32f2a5786f0d6d932649') }, // Charlotte de Witte
+  { id: 'disco', label: 'Disco', color: '#f4d35e', pic: _dzArtistPic('b3271556a1d2663709d30a16265eb4da') }, // Donna Summer
+  { id: 'metal', label: 'Metal', color: '#9db7f5', pic: _dzArtistPic('056578a9c2007f69ce198c81875eca41') }, // Metallica
+  { id: 'k-pop', label: 'K-pop', color: '#f7a072', pic: _dzArtistPic('89675729453893a91be35bde691050ff') }, // BLACKPINK
+  { id: 'blues', label: 'Blues', color: '#b9e37a', pic: _dzArtistPic('973c19d3b87d4f253c0df8f1808f3705') }, // B.B. King
+  { id: 'classique', label: 'Classique', color: '#c9a7f2', pic: _dzArtistPic('d6c3c9acff9831837def8e7c04b56f94') }  // Lang Lang
+];
+
+// Station sans titre ni artiste de départ (décennie ou genre) ; null pour les autres radios.
+function radioStation(seed = S.radioSeed) {
+  return DECADE_RADIOS.find(d => d.id === seed?.decade) || GENRE_RADIOS.find(g => g.id === seed?.genre) || null;
+}
+
+// Un lot de titres d'une station. Sans état serveur : la file part avec la demande,
+// dans l'ordre, et le serveur choisit parmi les autres titres. Source épuisée : il
+// en rejoue d'anciens, jamais les 20 derniers.
+function fetchStationBatch(seed, queue = []) {
+  const excludeKeys = queue.map(radioTrackKey);
+  let route = 'decades', body = { decade: seed.decade, excludeKeys };
+  if (seed.genre) {
+    const { recentKeys, dislikedKeys } = getRadioPersonalization();
+    route = 'genres';
+    // 50 titres au départ, comme une radio Spotify, puis des lots de 20.
+    body = { genre: seed.genre, excludeKeys, artists: moodTaste(), recentKeys, dislikedKeys, limit: queue.length ? 20 : 50 };
+  }
+  return fetchWithRetry(`${PROXY_URL}/${route}/next`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+}
+
+const startDecadeRadio = id => startStation({ decade: id });
+const startGenreRadio = id => startStation({ genre: id });
+async function startStation(ref) {
+  const station = radioStation(ref);
+  if (!station) return;
   const requestId = ++_radioStartRequestId;
   const playbackRequestId = _playRequestId;
   const isCurrent = () => requestId === _radioStartRequestId && playbackRequestId === _playRequestId;
-  showToast(`Radio ${decade.label}…`, 'info');
+  showToast(`Radio ${station.label}…`, 'info');
   try {
-    const res = await fetchWithRetry(`${PROXY_URL}/decades/next`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ decade: decade.id })
-    });
-    if (!res.ok) throw new Error('decade start failed');
+    const res = await fetchStationBatch(ref);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     if (!isCurrent()) return;
-    if (!data.tracks?.length) throw new Error('empty decade radio');
+    if (!data.tracks?.length) throw new Error('station vide');
 
     S.queue = data.tracks.map(mapRadioTrack);
     S.currentIndex = 0;
     S.radioMode = true;
-    S.radioSeed = { artist: decade.label, decade: decade.id };
+    S.radioSeed = { artist: station.label, ...ref };
     S.radioId = null;
     S._radioQueueRef = S.queue;
     playTrack(0);
     if (document.querySelector('.main')?.dataset.view === 'radio') applyView('radio');
     else navigateTo('radio');
-    markDecadeSeen(decade.id);
-    showToast(`Radio ${decade.label} lancée`);
+    if (ref.decade) markDecadeSeen(ref.decade);
+    showToast(`Radio ${station.label} lancée`);
   } catch (e) {
     if (!isCurrent()) return;
-    console.warn('[radio] décennie indisponible', e.message);
+    console.warn('[radio] station indisponible', station.id, e.message);
     showToast('Radio indisponible — réessaie dans un instant', 'error');
   }
+}
+
+function homeGenreCard(g) {
+  return `
+    <div class="home-radio-card" role="button" tabindex="0" aria-label="Radio ${esc(g.label)}" onclick="startGenreRadio('${g.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();startGenreRadio('${g.id}')}">
+      <div class="rc-cover" style="--rc-color:${g.color}">
+        <img class="rc-logo" src="sevenz-icone-192.png" alt="">
+        <span class="rc-tag">Radio</span>
+        <span class="rc-photo"><img src="${esc(dzImg(g.pic, 250))}" alt="" loading="lazy" onerror="this.remove()"></span>
+        <span class="rc-name">${esc(g.label)}</span>
+      </div>
+      <div class="hrc-name">Radio ${esc(g.label)}</div>
+    </div>`;
 }
 
 // Goal-Gradient : le compteur « n/7 » donne envie de finir la collection.
@@ -15377,7 +15439,7 @@ function homeDecadeCard(d) {
 // ouvertures et reste lisible si le serveur ne répond pas. Les identifiants sont
 // ceux du serveur. Photo par défaut : un artiste du vivier ; elle est remplacée par
 // un artiste aimé dès que la sélection existe.
-const _moodPic = h => `https://cdn-images.dzcdn.net/images/artist/${h}/500x500-000000-80-0-0.jpg`;
+const _moodPic = _dzArtistPic;
 const MOODS = [
   { id: 'studieux', label: 'Studieux', sub: 'Piano, lo-fi, jazz', color: '#9db7f5', pic: _moodPic('5cd46fdd199f50d43d39a9cb2e873fad') },
   { id: 'anti-stress', label: 'Anti-stress', sub: 'Piano, ambient, zen', color: '#7ee0d0', pic: _moodPic('39c599372c3484a872a160243da08f09') },
@@ -15403,22 +15465,23 @@ const _moodLive = new Map();        // titres déjà préparés (« id:jour »),
 // Le code web peut arriver sur les téléphones avant la mise à jour du serveur : tant
 // que la route n'a pas répondu une fois, ni rangée sur l'accueil ni tuiles dans
 // Recherche. Ensuite la réponse est retenue pour de bon.
-const MOODS_READY_KEY = 'sevenz_moods_ready';
-let _moodsCheck = null;
-function moodsReady() {
-  if (localStorage.getItem(MOODS_READY_KEY)) return true;
-  _moodsCheck = _moodsCheck || fetch(`${PROXY_URL}/moods`, { signal: proxySignal() }).then(async res => {
+const _routeChecks = {};
+function serverHas(route) {
+  const key = `sevenz_${route}_ready`;
+  if (localStorage.getItem(key)) return true;
+  _routeChecks[route] = _routeChecks[route] || fetch(`${PROXY_URL}/${route}`, { signal: proxySignal() }).then(async res => {
     if (res.status === 404) return;   // serveur pas encore à jour : on redemandera au prochain démarrage
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    localStorage.setItem(MOODS_READY_KEY, '1');
+    localStorage.setItem(key, '1');
     // La réponse peut précéder la lecture des scripts du bas de page, dont l'accueil a besoin.
     if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r, { once: true }));
     if (_currentView() === 'home') loadHomeExtras();
     const grid = document.getElementById('searchGenreGrid');
     if (grid?.children.length) { grid.innerHTML = ''; if (_currentView() === 'search') renderSearchExplore(); }
-  }).catch(() => { _moodsCheck = null; });   // réseau coupé, serveur endormi ou saturé : nouvel essai au prochain passage
+  }).catch(() => { _routeChecks[route] = null; });   // réseau coupé, serveur endormi ou saturé : nouvel essai au prochain passage
   return false;
 }
+function moodsReady() { return serverHas('moods'); }
 
 function moodToday() {
   const d = new Date();
@@ -15702,17 +15765,12 @@ async function maybeExtendRadio() {
       const disliked = new Set(lsParse('sevenz_disliked', []));
       let more = [];
       let restart = Boolean(stationSeed.title && !S.radioId);
+      const station = radioStation(stationSeed);
 
-      if (stationSeed.decade) {
-        // Sans état serveur : on renvoie les titres déjà en file, le serveur
-        // choisit parmi les autres (et rejoue d'anciens si la source est épuisée).
-        const res = await fetchWithRetry(`${PROXY_URL}/decades/next`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ decade: stationSeed.decade, excludeKeys: [...existing] })
-        });
+      if (station) {
+        const res = await fetchStationBatch(stationSeed, queue);
         if (!isCurrent()) return;
-        if (!res.ok) throw new Error('decade next failed');
+        if (!res.ok) throw new Error('station next failed');
         const data = await res.json();
         if (!isCurrent()) return;
         more = (data.tracks || []).map(mapRadioTrack);
@@ -15763,11 +15821,12 @@ async function maybeExtendRadio() {
         more = (data.tracks || []).map(mapRadioTrack);
       }
 
-      if (!more.length && !stationSeed.title && !stationSeed.decade) {
+      if (!more.length && !stationSeed.title && !station) {
         more = await fetchDeezerRadio(stationSeed.artist).catch(() => []);
       }
       if (!isCurrent()) return;
-      more = more.filter(t => !existing.has(radioTrackKey(t)) && !(t.id && disliked.has(t.id)));
+      // Station : le serveur a déjà écarté la file, sauf quand sa source est épuisée.
+      more = more.filter(t => (station || !existing.has(radioTrackKey(t))) && !(t.id && disliked.has(t.id)));
       // push() conserve la référence ; la purge ne retire que les titres précédents.
       if (more.length) {
         queue.push(...more);
@@ -15888,6 +15947,11 @@ function loadHomeExtras() {
   if (moodsReady()) html += `<section class="home-section">
       <h2 class="section-title">Playlists d’ambiance</h2>
       <div class="home-card-row">${MOODS.map(homeMoodCard).join('')}</div>
+    </section>`;
+
+  if (serverHas('genres')) html += `<section class="home-section">
+      <h2 class="section-title">Radios par genre</h2>
+      <div class="home-card-row">${GENRE_RADIOS.map(homeGenreCard).join('')}</div>
     </section>`;
 
   html += `<section class="home-section">

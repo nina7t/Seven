@@ -214,6 +214,9 @@ app.use('/api/decades', rateLimit, require('./discovery/routes/decades'));
 // Playlists d'ambiance (sources éditoriales Deezer, dosées selon les goûts)
 app.use('/api/moods', rateLimit, require('./discovery/routes/moods'));
 
+// Radios par genre (sources éditoriales Deezer, dosées selon les goûts)
+app.use('/api/genres', rateLimit, require('./discovery/routes/genres'));
+
 // Route de santé avec monitoring quota
 app.get('/api/health', (req, res) => {
   // Reset quota si nouveau jour

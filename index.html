@@ -4192,6 +4192,8 @@ body.kb-open .player { display: none !important; }
            actions sur une ligne, en-tête collant qui apparaît au défilement. -->
       <!-- Playlist d'ambiance : contenu écrit par renderMoodPage() -->
       <div class="playlist-detail radio-page" id="moodView"></div>
+      <!-- Page d'un genre : contenu écrit par renderGenrePage() -->
+      <div class="playlist-detail radio-page" id="genreView"></div>
 
       <div class="playlist-detail radio-page" id="radioView">
         <div class="rp-sticky" id="radioSticky">
@@ -5608,7 +5610,28 @@ document.addEventListener('keydown', e => {
   min-height: 44px; margin-top: 16px; padding: 0 24px; border: 0; border-radius: var(--r-pill);
   background: var(--text-primary); color: var(--c-bg); font: 700 var(--fs-body)/1 var(--font);
 }
-@media (max-width: 768px) { .main[data-view="mood"] .topbar { display: none; } }
+/* Page d'un genre : en-tête en dégradé de la couleur de la tuile, puis rangées de
+   cartes de 168 px (page « Rock » relevée sur Spotify Android le 22/12/2026). */
+#genreView { background: linear-gradient(180deg, var(--rp-color), var(--bg-primary) calc(180px + var(--safe-top))); }
+#genreView .rp-hero { height: calc(180px + var(--safe-top)); padding: 0 16px 16px; display: flex; align-items: flex-end; }
+#genreView .rp-hero .rp-back-top { background: transparent; left: 8px; top: calc(8px + var(--safe-top)); }
+#genreView .rp-title { margin: 0; font-size: 32px; line-height: 1.1; letter-spacing: -.02em; }
+#genreView .rp-sticky { background: color-mix(in srgb, var(--rp-color) 60%, var(--c-bg)); padding-right: 56px; }
+#genreView .rp-sticky-title { text-align: center; }
+.gp-section { margin: 16px 0 32px; }
+.gp-title { margin: 0 16px 12px; font: 700 22px/1.15 var(--font); letter-spacing: -.01em; color: var(--text-primary); }
+#genreView .home-card-row { gap: 16px; padding: 0 16px 4px; scroll-padding: 0 16px; }
+#genreView .home-radio-card { flex: 0 0 168px; width: 168px; text-align: left; }
+.gp-album { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--r-object); background: var(--bg-secondary); }
+.gp-name { margin-top: 8px; font: 500 var(--fs-small)/1.35 var(--font); color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#genreView .hrc-name {
+  margin-top: 8px; font: 500 var(--fs-small)/1.35 var(--font); color: var(--c-text-subdued);
+  white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+#genreView .gp-name + .hrc-name { margin-top: 2px; }
+/* Les noms des éditeurs sont plus longs que ceux des ambiances : deux lignes au besoin. */
+#genreView .mood-cover-name, #moodView .mood-cover-name { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+@media (max-width: 768px) { .main:is([data-view="mood"], [data-view="genre"]) .topbar { display: none; } }
 </style>
 <script>
 // Barre de puces de l'accueil : fond plein dès 8 px de défilement.
@@ -10362,7 +10385,7 @@ let _currentTab = 'home';
 const _tabStacks = {};
 let spaNavigating = false; // évite les boucles lors de back/forward
 
-const ALL_VIEWS = ['playlistsView','playlistDetail','radioView','moodView','mixView','likedView','artistsView','albumsView','searchResults','searchExplore','artistView','albumView','libraryView','statsView','profileView','profilePlView'];
+const ALL_VIEWS = ['playlistsView','playlistDetail','radioView','moodView','genreView','mixView','likedView','artistsView','albumsView','searchResults','searchExplore','artistView','albumView','libraryView','statsView','profileView','profilePlView'];
 const HOME_SECTIONS = ['catsSection','bubbleSection','homeExtras','discoverySection'];
 
 function hideAllViews() {
@@ -10432,6 +10455,11 @@ function applyView(view, params={}) {
       _openMoodDirect(params.id);
       break;
     case 'mix': if (typeof showMixView === 'function') showMixView(params); break;
+    case 'genre':
+      document.getElementById('genreView').style.display='block';
+      document.getElementById('genreView').classList.add('active');
+      _openGenreDirect(params.id);
+      break;
     case 'radio':
       document.getElementById('radioView').style.display='block';
       document.getElementById('radioView').classList.add('active');
@@ -10996,9 +11024,12 @@ function renderSearchExplore(){
   updateRecentSearchesVisibility();
   const grid=document.getElementById('searchGenreGrid');
   if(!grid.children.length){
-    grid.innerHTML=SEARCH_GENRES.map(([name,query,artist],i)=>`<button class="explore-genre-card" style="--tile:${SEARCH_GENRE_COLORS[i%SEARCH_GENRE_COLORS.length]}" data-artist="${esc(artist)}" onclick="runExploreSearch(decodeURIComponent('${encodeURIComponent(query)}'))"><span>${esc(name)}</span><img class="egc-art" alt="" hidden></button>`).join('')
+    // Tuile de genre → page du genre ; serveur pas encore à jour : recherche du nom, comme avant.
+    const tile=(i,open,label,pic)=>`<button class="explore-genre-card" style="--tile:${SEARCH_GENRE_COLORS[i%SEARCH_GENRE_COLORS.length]}" onclick="${open}"><span>${esc(label)}</span><img class="egc-art" src="${esc(dzImg(pic,250))}" alt="" loading="lazy" onerror="this.remove()"></button>`;
+    grid.innerHTML=(serverHas('genres/pages')?GENRE_RADIOS.map((g,i)=>tile(i,`openGenre('${g.id}')`,g.label,g.pic)).join('')
+      :SEARCH_GENRES.map(([name,query,artist],i)=>`<button class="explore-genre-card" style="--tile:${SEARCH_GENRE_COLORS[i%SEARCH_GENRE_COLORS.length]}" data-artist="${esc(artist)}" onclick="runExploreSearch(decodeURIComponent('${encodeURIComponent(query)}'))"><span>${esc(name)}</span><img class="egc-art" alt="" hidden></button>`).join(''))
       // Les ambiances suivent les genres, dans la même palette d'aplats.
-      +(moodsReady()?MOODS:[]).map((m,i)=>`<button class="explore-genre-card" style="--tile:${SEARCH_GENRE_COLORS[(i+3)%SEARCH_GENRE_COLORS.length]}" onclick="openMood('${m.id}')"><span>${esc(m.label)}</span><img class="egc-art" src="${esc(dzImg(m.pic,250))}" alt="" loading="lazy" onerror="this.remove()"></button>`).join('');
+      +(moodsReady()?MOODS:[]).map((m,i)=>tile(i+3,`openMood('${m.id}')`,m.label,m.pic)).join('');
     hydrateGenrePhotos(grid);
   }
 }
@@ -15262,6 +15293,11 @@ function serverHas(route) {
 }
 function moodsReady() { return serverHas('moods'); }
 
+// Playlists d'éditeurs ouvertes depuis une page de genre : même page que les ambiances,
+// sans personnalisation ni date, et rien n'est gardé sur le téléphone.
+const _editorLists = new Map();   // id « dz-… » → { id, playlistId, label, name, sub, color, pic, list }
+function findMood(id) { return MOODS.find(m => m.id === id) || _editorLists.get(id) || null; }
+
 function moodToday() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -15273,7 +15309,7 @@ function moodCoverHtml(mood, size) {
   return `<div class="mood-cover" style="--mood-color:${mood.color}">
       <img class="mood-cover-photo" src="${esc(moodCover(mood, size))}" alt="" loading="lazy" onerror="this.remove()">
       <img class="mood-cover-logo" src="sevenz-icone-192.png" alt="">
-      <span class="mood-cover-name">${esc(mood.label)}</span>
+      <span class="mood-cover-name">${esc(mood.name || mood.label)}</span>
     </div>`;
 }
 function openMood(id) { navigateTo('mood', { id }); }
@@ -15305,12 +15341,13 @@ function mapMoodTrack(t) {
 }
 
 function _openMoodDirect(id) {
-  const mood = MOODS.find(m => m.id === id);
+  const mood = findMood(id);
   const view = document.getElementById('moodView');
   if (!mood || !view) { navigateTo('home'); return; }
   _moodId = id;
   view.classList.remove('rp-scrolled');
   bindMoodStickyHeader();
+  if (mood.list && _moodLive.has(`${id}:`)) { showMoodSelection(mood, { day: '' }); return; }
   const saved = lsParse(MOODS_KEY, {})[id];
   if (saved?.day === moodToday() && saved.tracks?.length) { showMoodSelection(mood, saved); return; }
   _moodTracks = [];
@@ -15334,6 +15371,16 @@ async function loadMood(mood) {
   const previous = lsParse(MOODS_KEY, {})[mood.id];
   const isShown = () => _moodId === mood.id && _currentView() === 'mood';
   try {
+    if (mood.list) {
+      const { tracks } = await fetchDeezerPlaylist(mood.playlistId);
+      if (!tracks?.length) throw new Error('playlist vide');
+      _moodLive.set(`${mood.id}:`, tracks.map(meta => ({
+        id: null, title: meta.title || '', channel: meta.artist || '', thumb: meta.coverUrl || '',
+        duration: meta.durationSec || null, album: meta.album || '', meta
+      })));
+      if (isShown()) showMoodSelection(mood, { day: '' });
+      return;
+    }
     const res = await fetchWithRetry(`${PROXY_URL}/moods/build`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -15364,7 +15411,7 @@ async function loadMood(mood) {
   }
 }
 function retryMood() {
-  const mood = MOODS.find(m => m.id === _moodId);
+  const mood = findMood(_moodId);
   if (!mood) return;
   renderMoodPage(mood, 'loading');
   loadMood(mood);
@@ -15390,8 +15437,8 @@ function renderMoodPage(mood, state) {
       ${trackMenuBtn(t, { context: 'mood', index: i })}
     </div>`).join('');
   const body = ready ? rows
-    : state === 'loading' ? '<div class="rp-empty" role="status">Préparation de ta sélection…</div>'
-    : '<div class="rp-empty" role="alert">Impossible de préparer cette playlist pour le moment.<br><button class="mood-retry" onclick="retryMood()">Réessayer</button></div>';
+    : state === 'loading' ? `<div class="rp-empty" role="status">${mood.list ? 'Chargement des titres…' : 'Préparation de ta sélection…'}</div>`
+    : '<div class="rp-empty" role="alert">Impossible de charger cette playlist pour le moment.<br><button class="mood-retry" onclick="retryMood()">Réessayer</button></div>';
 
   view.innerHTML = `
     <div class="rp-sticky">
@@ -15406,8 +15453,8 @@ function renderMoodPage(mood, state) {
     <div class="rp-meta">
       <h1 class="rp-title">${esc(mood.label)}</h1>
       <p class="rp-desc">${esc(desc)}</p>
-      <div class="rp-owner"><img src="sevenz-icone-192.png" alt=""><span>Conçue pour toi</span></div>
-      <div class="rp-info">${ready ? [`${_moodTracks.length} titres`, radioDuration(_moodTracks), 'renouvelée chaque jour'].filter(Boolean).join(' · ') : 'Renouvelée chaque jour'}</div>
+      <div class="rp-owner">${mood.list ? '<span>Sélection des éditeurs de Deezer</span>' : '<img src="sevenz-icone-192.png" alt=""><span>Conçue pour toi</span>'}</div>
+      <div class="rp-info">${ready ? [`${_moodTracks.length} titres`, radioDuration(_moodTracks), mood.list ? '' : 'renouvelée chaque jour'].filter(Boolean).join(' · ') : mood.list ? '' : 'Renouvelée chaque jour'}</div>
     </div>
     ${ready ? `<div class="rp-actions">
       <div class="rp-actions-left">
@@ -15480,13 +15527,13 @@ function syncMoodSaveButton() {
   btn.setAttribute('aria-label', saved ? 'Ouvrir la playlist enregistrée' : 'Enregistrer cette sélection en playlist');
 }
 function createMoodPlaylist() {
-  const mood = MOODS.find(m => m.id === _moodId);
+  const mood = findMood(_moodId);
   if (!mood || !_moodTracks.length) return null;
   // Deux sélections de la même ambiance : la date les distingue.
   const [, month, day] = _moodDay.split('-').map(Number);
-  const name = S.playlists.some(p => p.name === mood.label) ? `${mood.label} · ${day} ${MOIS_FR[month - 1].toLowerCase()}` : mood.label;
+  const name = !mood.list && S.playlists.some(p => p.name === mood.label) ? `${mood.label} · ${day} ${MOIS_FR[month - 1].toLowerCase()}` : mood.label;
   const pl = createPlaylistFromTracks(_moodTracks, {
-    name, description: 'Ambiance · Conçue pour toi', cover: moodCover(mood),
+    name, description: mood.list ? 'Sélection des éditeurs de Deezer' : 'Ambiance · Conçue pour toi', cover: moodCover(mood),
     extra: { mood: { id: mood.id, day: _moodDay } }
   });
   syncMoodSaveButton();
@@ -15519,6 +15566,115 @@ function bindMoodStickyHeader() {
     const view = document.getElementById('moodView');
     const cover = view.querySelector('.mood-cover');
     if (cover) view.classList.toggle('rp-scrolled', cover.getBoundingClientRect().bottom < 80);
+  }, { passive: true });
+}
+
+// ── PAGE D'UN GENRE ──────────────────────────────────────────────
+// Rangées relevées sur Spotify (22/12/2026) ; contenu : server/discovery/genre-pages.js.
+// La carte Radio en tête est un ajout de SEVENZ : Spotify n'en met pas ici.
+const GENRE_PAGE_MS = 10 * 60 * 1000;   // le serveur garde la page plusieurs heures, la relire coûte peu
+const _genrePages = new Map();          // id → { at, data }
+let _genreId = null;
+
+function openGenre(id) { navigateTo('genre', { id }); }
+
+function _openGenreDirect(id) {
+  const genre = GENRE_RADIOS.find(g => g.id === id);
+  const view = document.getElementById('genreView');
+  if (!genre || !view) { navigateTo('home'); return; }
+  _genreId = id;
+  view.classList.remove('rp-scrolled');
+  bindGenreStickyHeader();
+  const saved = _genrePages.get(id);
+  if (saved && Date.now() - saved.at < GENRE_PAGE_MS) { renderGenrePage(genre, 'ready', saved.data); return; }
+  renderGenrePage(genre, 'loading');
+  loadGenrePage(genre);
+}
+
+async function loadGenrePage(genre) {
+  const isShown = () => _genreId === genre.id && _currentView() === 'genre';
+  try {
+    const res = await fetchWithRetry(`${PROXY_URL}/genres/pages/${genre.id}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!data.playlists?.length) throw new Error('page vide');
+    _genrePages.set(genre.id, { at: Date.now(), data });
+    if (isShown()) renderGenrePage(genre, 'ready', data);
+  } catch (e) {
+    console.warn('[genre]', genre.id, e.message);
+    if (isShown()) renderGenrePage(genre, 'error');
+  }
+}
+function retryGenre() {
+  const genre = GENRE_RADIOS.find(g => g.id === _genreId);
+  if (!genre) return;
+  renderGenrePage(genre, 'loading');
+  loadGenrePage(genre);
+}
+
+// Pochette SEVENZ (photo et bande de couleur) : celles de Deezer portent son logo.
+function genreListCard(p, i, icon) {
+  const artists = (p.artists || []).join(', ');
+  const list = {
+    id: `dz-${p.id}`, playlistId: p.id, list: true, pic: p.photo || '', color: RADIO_COLORS[i % RADIO_COLORS.length],
+    label: icon ? `100 % ${p.title}` : p.title, name: p.title,
+    sub: icon ? 'Ses titres incontournables' : artists
+  };
+  _editorLists.set(list.id, list);
+  return genreCard(`openMood('${attrEnc(list.id)}')`, `${list.label}, playlist`, `${moodCoverHtml(list, 500)}
+      <div class="hrc-name">${esc(list.sub)}</div>`);
+}
+function genreAlbumCard(a) {
+  return genreCard(`openAlbum('${attrEnc(a.id)}')`, `${a.title}, album de ${a.artist}`, `
+      <img class="gp-album" src="${esc(dzImg(a.cover, 500))}" alt="" loading="lazy">
+      <div class="gp-name">${esc(a.title)}</div>
+      <div class="hrc-name">${esc(a.artist)}</div>`);
+}
+function genreCard(open, label, inner) {
+  return `
+    <div class="home-radio-card" role="button" tabindex="0" aria-label="${esc(label)}" onclick="${open}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}">${inner}
+    </div>`;
+}
+
+function renderGenrePage(genre, state, data) {
+  const view = document.getElementById('genreView');
+  view.style.setProperty('--rp-color', SEARCH_GENRE_COLORS[GENRE_RADIOS.indexOf(genre) % SEARCH_GENRE_COLORS.length]);
+  const chevron = '<svg class="back-chev" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg>';
+  const row = (title, cards) => cards.length ? `
+    <section class="gp-section">
+      <h2 class="gp-title">${esc(title)}</h2>
+      <div class="home-card-row">${cards.join('')}</div>
+    </section>` : '';
+  const body = state === 'ready' ? [
+    row(`${genre.label} : playlists recommandées`, [homeGenreCard(genre), ...data.playlists.map((p, i) => genreListCard(p, i + 1))]),
+    row(`${genre.label} : les nouveautés`, (data.albums || []).map(genreAlbumCard)),
+    row(`${genre.label} : ambiances et moments`, (data.moments || []).map((p, i) => genreListCard(p, i + 3))),
+    row(`Les icônes ${data.genre.of}`, (data.icons || []).map((p, i) => genreListCard(p, i, true)))
+  ].join('')
+    : state === 'loading' ? '<div class="rp-empty" role="status">Chargement…</div>'
+    : '<div class="rp-empty" role="alert">Impossible de charger cette page pour le moment.<br><button class="mood-retry" onclick="retryGenre()">Réessayer</button></div>';
+  view.innerHTML = `
+    <div class="rp-sticky">
+      <button class="rp-back" onclick="spaBack()" aria-label="Retour">${chevron}</button>
+      <span class="rp-sticky-title">${esc(genre.label)}</span>
+    </div>
+    <div class="rp-hero">
+      <button class="rp-back rp-back-top" onclick="spaBack()" aria-label="Retour">${chevron}</button>
+      <h1 class="rp-title">${esc(genre.label)}</h1>
+    </div>
+    ${body}`;
+}
+
+let _genreStickyBound = false;
+function bindGenreStickyHeader() {
+  const scroller = document.getElementById('mainContent');
+  if (_genreStickyBound || !scroller) return;
+  _genreStickyBound = true;
+  scroller.addEventListener('scroll', () => {
+    if (_currentView() !== 'genre') return;
+    const view = document.getElementById('genreView');
+    const hero = view.querySelector('.rp-hero');
+    if (hero) view.classList.toggle('rp-scrolled', hero.getBoundingClientRect().bottom < 80);
   }, { passive: true });
 }
 

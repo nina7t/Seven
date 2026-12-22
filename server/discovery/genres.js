@@ -20,7 +20,9 @@ const GENRES = [
   { id: 'rock', label: 'Rock', sources: [1306931615, 752286631, 1728093421, 1419215845, 847814561] },
   { id: 'electro', label: 'Électro', sources: [6423436964, 962293895, 3801761042, 1902101402] },
   { id: 'soul-funk', label: 'Soul & funk', sources: [1257789321, 3798795702, 8374111862, 8462280522, 7365666824, 8374115062] },
-  { id: 'jazz', label: 'Jazz', sources: [1615514485, 1721215521, 2138566342, 3530284002] },
+  // Jazz : Essentials, Women of Jazz, Bebop, Cool Jazz, années 50 à 90, Made in France, Jazz 2025.
+  // « Jazz Crooners » (17 titres de jazz sur 50) et « Jazz Now » (de la pop) restent sur la page du genre.
+  { id: 'jazz', label: 'Jazz', sources: [1615514485, 1721215521, 1168843891, 5917932764, 5958115324, 6030306984, 9010389102, 9010235522, 9010394402, 4021110462, 14478937083] },
   { id: 'indie', label: 'Indie', sources: [8716319082, 668126235, 5714797982, 1924111242, 9341070582] },
   { id: 'latino', label: 'Latino', sources: [178699142, 1273315391, 2045665684, 13288040963] },
   { id: 'reggae', label: 'Reggae', sources: [2448918882, 1503415633, 8929743342, 2221494902, 1384051925, 2448916642] },

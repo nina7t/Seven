@@ -7569,6 +7569,7 @@ function seekPlayer(seconds) {
 let _nativePosAt = 0;        // horodatage de la dernière tentative de synchro
 let _nativePosBusy = false;  // un appel est déjà en vol : ne pas les empiler
 async function refreshNativePosition() {
+  if (S._resumePending) return;   // rien de chargé : le natif répondrait 0 et effacerait la position restaurée
   if (_nativePosBusy || Date.now() - _nativePosAt < 1000) return;
   _nativePosBusy = true;
   try {

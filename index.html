@@ -1975,7 +1975,6 @@ body.kb-open .player { display: none !important; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .album-year { font-size: 11px; color: var(--dark-gray); margin-top: 2px; }
-.release-type-badge { display:inline-block; padding:1px 6px; border-radius:var(--r-pill); background:rgba(255,255,255,0.1); color:var(--gray); font-size:10px; font-weight:var(--fw-bold); text-transform:uppercase; }
 
 /* ── Liens artiste : partout où un nom d'artiste s'affiche, il mène à sa page ── */
 .artist-link { cursor: pointer; }
@@ -2014,6 +2013,8 @@ body.kb-open .player { display: none !important; }
   cursor: pointer; letter-spacing: 0.04em; text-transform: uppercase;
 }
 @media (hover: hover) { .artist-see-all:hover { color: var(--white); } }
+.artist-tracks:not(.all) .artist-track:nth-child(n+6) { display: none; }
+.artist-more { display: block; min-height: 44px; margin: 4px auto 0; padding: 0 12px; }
 .artist-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 
 /* ── Discovery : Artistes proches ── */
@@ -5790,8 +5791,15 @@ document.addEventListener('keydown', e => {
     margin-right: -16px; padding-right: 16px; grid-template-columns: none;
   }
   #artistView .artist-disco-grid::-webkit-scrollbar { display: none; }
+  /* « Tout afficher » : 100 sorties ne se parcourent pas de côté. */
+  #artistView .artist-disco-grid.all {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px 16px;
+    overflow: visible; margin-right: 0; padding-right: 0;
+  }
   #artistView .album-card { flex: 0 0 150px; width: 150px; }
   #artistView .album-cover { width: 150px; height: 150px; border-radius: var(--r-object); }
+  #artistView .artist-disco-grid.all .album-card { width: auto; }
+  #artistView .artist-disco-grid.all .album-cover { width: 100%; height: auto; }
   #artistView .album-name { font-size: var(--fs-body); font-weight: var(--fw-medium); margin-top: 8px; }
   #artistView .album-year { font-size: var(--fs-small); color: var(--text-secondary); }
   #artistView .discovery-row { gap: 16px; margin-right: -16px; padding-right: 16px; }
@@ -12181,7 +12189,7 @@ function metaToTrack(m) {
 // Deezer d'abord : vraie photo, vrais titres populaires, vraie discographie.
 // Repli sur l'ancien flux YouTube/MusicBrainz si l'artiste n'y est pas.
 async function fetchArtistData(name) {
-  const out = { name, tracks: [], deezer: null, mbArtist: null, albums: [], singles: [], releases: [], related: [] };
+  const out = { name, tracks: [], deezer: null, mbArtist: null, albums: [], singles: [], related: [] };
 
   try {
     const r = await fetch(`${PROXY_URL}/artist?q=${encodeURIComponent(name)}`, { signal: proxySignal() });
@@ -12192,30 +12200,12 @@ async function fetchArtistData(name) {
       out.name    = d.artist?.name || name;
       out.tracks  = (d.topTracks || []).map(metaToTrack);
       out.related = d.related || [];
+      out.partial = !!d.partial;
       (d.albums || []).forEach(al => {
         (al.type === 'single' ? out.singles : out.albums).push(al);
       });
     }
   } catch (e) { out.error = e; /* repli ci-dessous */ }
-
-  // Endpoint optionnel : un ancien serveur peut ne pas encore le proposer.
-  if (out.deezer) {
-    try {
-      const r = await fetchWithRetry(`${PROXY_URL}/new-releases?artist=${encodeURIComponent(out.name)}`);
-      if (r.ok) {
-        const d = await r.json();
-        out.releases = (d.releases || []).map(al => ({
-          id: al.id,
-          title: al.title,
-          cover: al.cover,
-          year: (al.release_date || '').substring(0, 4),
-          type: al.record_type || 'album',
-          tracksCount: al.tracks_count,
-          isNewRelease: true
-        })).filter(al => al.id && al.title);
-      }
-    } catch (e) { /* nouveautés masquées silencieusement */ }
-  }
 
   if (out.tracks.length) return out;
 
@@ -12262,7 +12252,8 @@ function artistStoreGet(name) {
 
 function artistStorePut(name, data) {
   // Seul le résultat Deezer est stable ; le repli YouTube ne mérite pas d'être gardé.
-  if (!data || !data.deezer || !data.tracks?.length) return;
+  // Une page incomplète (Deezer saturé) non plus : ses albums manqueraient encore demain.
+  if (!data || !data.deezer || !data.tracks?.length || data.partial) return;
   const all = lsParse(ARTIST_STORE_KEY, {});
   all[name] = { data, ts: Date.now() };
   let keys = Object.keys(all).sort((a, b) => all[b].ts - all[a].ts);
@@ -12279,7 +12270,7 @@ function artistStorePut(name, data) {
 function artistSignature(d) {
   return JSON.stringify([
     (d.tracks || []).map(t => t.title),
-    (d.albums || []).map(a => a.id), (d.singles || []).map(a => a.id), (d.releases || []).map(a => a.id),
+    (d.albums || []).map(a => a.id), (d.singles || []).map(a => a.id),
     d.deezer?.nbFan
   ]);
 }
@@ -12287,7 +12278,7 @@ function artistSignature(d) {
 async function refreshArtistInBackground(name) {
   const fresh = await fetchArtistData(name).catch(() => null);
   // Réseau en panne ou repli YouTube : on garde la version affichée.
-  if (!fresh || !fresh.deezer || !fresh.tracks.length) return;
+  if (!fresh || !fresh.deezer || !fresh.tracks.length || fresh.partial) return;
   const old = _artistCache[name];
   _artistCache[name] = fresh;
   artistStorePut(name, fresh);
@@ -12325,7 +12316,7 @@ async function _openArtistDirect(params) {
             `_openArtistDirect({name: decodeURIComponent('${attrEnc(name)}')})`);
       return;
     }
-    _artistCache[name] = data;
+    if (!data.partial) _artistCache[name] = data;
     const _arKs = Object.keys(_artistCache); if (_arKs.length > 200) delete _artistCache[_arKs[0]];
     artistStorePut(name, data);
   }
@@ -12368,38 +12359,28 @@ function albumCardHtml(artistName, al) {
         <div class="album-hover-overlay"><i class="ti ti-player-play-filled"></i></div>
       </div>
       <div class="album-name">${esc(al.title)}</div>
-      <div class="album-year">${al.year || ''}${al.isNewRelease ? `${al.year ? ' · ' : ''}<span class="release-type-badge">${kind}</span>` : `${al.year ? ' · ' : ''}${kind}`}</div>
-    </div>`;
-}
-
-function renderDiscoSection(artistName, list, title, id) {
-  if (!list || !list.length) return '';
-  const shown = list.slice(0, 8);
-  const more  = list.length > shown.length;
-  return `
-    <div class="artist-section">
-      <div class="artist-section-head">
-        <h2 class="artist-section-title">${title}</h2>
-        ${more ? `<button class="artist-see-all" onclick="expandDisco('${id}')">Tout afficher</button>` : ''}
-      </div>
-      <div class="artist-disco-grid" id="${id}">${shown.map(al => albumCardHtml(artistName, al)).join('')}</div>
+      <div class="album-year">${al.isLatest ? 'Dernière sortie' : al.year || ''}${al.isLatest || al.year ? ' · ' : ''}${kind}</div>
     </div>`;
 }
 
 // Discographie façon Spotify : une seule section, des puces pour changer de liste.
+const DISCO_SHORT = 8;
 let _discoTab = 'popular';
-function discoTabList(key) {
-  if (key === 'albums') return _artistDisco.albums || [];
-  if (key === 'singles') return _artistDisco.singles || [];
-  // « Sorties populaires » : nouveautés d'abord, sinon albums puis singles.
-  const rel = _artistDisco.releases || [];
-  return rel.length ? rel : [...(_artistDisco.albums || []), ...(_artistDisco.singles || [])];
-}
+let _discoAll = false;        // « Tout afficher » touché : vaut pour toutes les puces
+let _artistTracksAll = false; // « Afficher plus » touché sous les titres populaires
 let _discoTabArtist = null;
-function renderDiscoTabs(data) {
-  _artistDisco.releases = data.releases || [];
-  // Nouvel artiste : on repart sur « Sorties populaires ».
-  if (_discoTabArtist !== data.name) { _discoTabArtist = data.name; _discoTab = 'popular'; }
+function discoTabList(key) {
+  const { albums, singles } = _artistDisco;
+  if (key === 'albums') return albums;
+  if (key === 'singles') return singles;
+  // « Sorties populaires » comme chez Spotify : la dernière sortie, puis les plus aimées.
+  const today = new Date().toISOString().slice(0, 10);   // Deezer annonce aussi les sorties à venir
+  const rest = [...albums, ...singles].sort((a, b) => (b.fans || 0) - (a.fans || 0));
+  const latest = rest.filter(al => al.releaseDate && al.releaseDate <= today)
+    .reduce((a, b) => (a && a.releaseDate >= b.releaseDate ? a : b), null);
+  return latest ? [{ ...latest, isLatest: true }, ...rest.filter(al => al !== latest)] : rest;
+}
+function renderDiscoTabs() {
   const tabs = [['popular', 'Sorties populaires'], ['albums', 'Albums'], ['singles', 'Singles et EP']]
     .filter(([k]) => discoTabList(k).length);
   if (!tabs.length) return '';
@@ -12408,21 +12389,43 @@ function renderDiscoTabs(data) {
     <div class="artist-section" id="artistDiscoSection">
       <div class="artist-section-head">
         <h2 class="artist-section-title">Discographie</h2>
-        <button class="artist-see-all" onclick="expandDisco('discoTab')">Tout afficher</button>
+        <button class="artist-see-all" id="discoAllBtn" type="button" aria-controls="discoTab" onclick="toggleDiscoAll()"></button>
       </div>
       <div class="sp-chips">${tabs.map(([k, label]) =>
         `<button class="sp-chip${k === _discoTab ? ' active' : ''}" onclick="setArtistDiscoTab('${k}')">${label}</button>`).join('')}</div>
-      <div class="artist-disco-grid" id="discoTab">${discoTabList(_discoTab).slice(0, 8).map(al => albumCardHtml(data.name, al)).join('')}</div>
+      <div class="artist-disco-grid" id="discoTab"></div>
     </div>`;
+}
+function fillDiscoGrid() {
+  const grid = document.getElementById('discoTab');
+  const btn = document.getElementById('discoAllBtn');
+  if (!grid || !btn) return;
+  const list = discoTabList(_discoTab);
+  grid.classList.toggle('all', _discoAll);
+  grid.innerHTML = (_discoAll ? list : list.slice(0, DISCO_SHORT)).map(al => albumCardHtml(_currentArtistName, al)).join('');
+  btn.hidden = list.length <= DISCO_SHORT;
+  btn.textContent = _discoAll ? 'Réduire' : 'Tout afficher';
+  btn.setAttribute('aria-expanded', String(_discoAll));
+}
+function toggleDiscoAll() {
+  _discoAll = !_discoAll;
+  fillDiscoGrid();
 }
 function setArtistDiscoTab(key) {
   _discoTab = key;
+  fillDiscoGrid();
   const grid = document.getElementById('discoTab');
-  if (!grid) return;
-  grid.innerHTML = discoTabList(key).slice(0, 8).map(al => albumCardHtml(_currentArtistName, al)).join('');
-  grid.scrollLeft = 0;
+  if (grid) grid.scrollLeft = 0;
   document.querySelectorAll('#artistDiscoSection .sp-chip').forEach(b =>
     b.classList.toggle('active', b.getAttribute('onclick') === `setArtistDiscoTab('${key}')`));
+}
+function toggleArtistTracks(btn) {
+  _artistTracksAll = !_artistTracksAll;
+  document.getElementById('artistTopTracks')?.classList.toggle('all', _artistTracksAll);
+  btn.textContent = _artistTracksAll ? 'Afficher moins' : 'Afficher plus';
+  btn.setAttribute('aria-expanded', String(_artistTracksAll));
+  // La liste raccourcie remonte au-dessus de l'écran : on y revient.
+  if (!_artistTracksAll) btn.scrollIntoView({ block: 'nearest' });
 }
 
 // Aléatoire depuis une page (artiste, album) : active le mode puis lance un titre au hasard.
@@ -12450,16 +12453,6 @@ function bindSpStickyHeader() {
     const th = v === 'album' ? (view.querySelector('.sp-sticky')?.offsetHeight || 90) + 40 : 90;
     view.classList.toggle('sp-scrolled', hero.getBoundingClientRect().bottom < th);
   }, { passive: true });
-}
-
-function expandDisco(id) {
-  const grid = document.getElementById(id);
-  if (!grid) return;
-  const list = id === 'discoTab' ? discoTabList(_discoTab)
-    : id === 'discoAlbums' ? _artistDisco.albums : _artistDisco.singles;
-  grid.innerHTML = list.map(al => albumCardHtml(_currentArtistName, al)).join('');
-  const btn = grid.parentElement?.querySelector('.artist-see-all');
-  if (btn) btn.remove();
 }
 
 function renderRelatedSection(related) {
@@ -12493,10 +12486,14 @@ function renderArtistPage(view, data, opts = {}) {
   prewarmTracks(_artistTracks);
   _artistDisco      = { albums: data.albums || [], singles: data.singles || [] };
 
-  const top = data.tracks.slice(0, 5).map((t, i) => `
+  // Nouvel artiste : on repart sur « Sorties populaires », listes repliées.
+  if (_discoTabArtist !== data.name) { _discoTabArtist = data.name; _discoTab = 'popular'; _discoAll = _artistTracksAll = false; }
+
+  // Cinq titres, puis « Afficher plus », comme Spotify. Les suivants sont masqués en CSS.
+  const top = data.tracks.map((t, i) => `
     <div class="artist-track" onclick="playArtistTrack(${i})">
       <div class="artist-track-rank">${i + 1}</div>
-      <div class="artist-track-thumb">${t.thumb ? `<img src="${esc(dzImg(t.thumb, 250))}" alt="">` : ''}<i class="ti ti-player-play-filled artist-track-play"></i></div>
+      <div class="artist-track-thumb">${t.thumb ? `<img src="${esc(dzImg(t.thumb, 250))}" alt="" loading="lazy">` : ''}<i class="ti ti-player-play-filled artist-track-play"></i></div>
       <div class="artist-track-info">
         <div class="artist-track-title">${esc(t.title)}</div>
         ${t.album ? `<div class="album-track-sub">${esc(t.album)}</div>` : ''}
@@ -12532,14 +12529,17 @@ function renderArtistPage(view, data, opts = {}) {
         <button class="play-big sp-play" onclick="playArtistTrack(0)" title="Lecture"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" style="display:block;width:1em;height:1em"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86a1 1 0 0 0-1.5.86Z"/></svg></button>
       </div>
     </div>
-    ${top ? `<div class="artist-section"><h2 class="artist-section-title">Populaires</h2><div class="artist-tracks">${top}</div></div>` : ''}
-    ${renderDiscoTabs(data)}
+    ${top ? `<div class="artist-section"><h2 class="artist-section-title">Populaires</h2>
+      <div class="artist-tracks${_artistTracksAll ? ' all' : ''}" id="artistTopTracks">${top}</div>
+      ${data.tracks.length > 5 ? `<button class="artist-see-all artist-more" type="button" aria-controls="artistTopTracks" aria-expanded="${_artistTracksAll}" onclick="toggleArtistTracks(this)">${_artistTracksAll ? 'Afficher moins' : 'Afficher plus'}</button>` : ''}</div>` : ''}
+    ${renderDiscoTabs()}
     <div id="artistSimilarSection" class="artist-section">
       <h2 class="artist-section-title">Les fans aiment aussi</h2>
       <div id="artistSimilarRow">${renderSimilarSkeleton()}</div>
     </div>
   `;
 
+  fillDiscoGrid();
   loadArtistSimilar(data.name);
   bindSpStickyHeader();
   syncPlayingMarkers();   // le titre en cours peut figurer parmi les populaires

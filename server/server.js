@@ -274,6 +274,7 @@ function durationSecToMs(sec) { return (sec || 0) * 1000; }
 // mapDeezerTrackToResult (et ses helpers) vit dans search-suggest.js :
 // utilisé aussi bien par les suggestions que par les routes.
 const { mapDeezerTrackToResult, rankSuggestions, phoneticVariant, mergePayloads } = require('./search-suggest');
+const { ALBUMS_LIMIT, dedupeReleases } = require('./artist-albums');
 
 // PROXY: Recherche de métadonnées sur Deezer (pas de clé API requise)
 app.get('/api/search', rateLimit, async (req, res) => {
@@ -395,27 +396,6 @@ function mapDeezerAlbumSummary(al) {
   };
 }
 
-// Deezer liste chaque édition/réédition d'un album séparément : sans ce filtre,
-// « Nonante-Cinq La Suite » apparaît deux fois dans la discographie. On garde
-// l'édition la plus écoutée, puis la plus ancienne — celle que l'on considère
-// comme la sortie de référence.
-function dedupeReleases(list) {
-  const byTitle = new Map();
-  const norm = t => String(t || '').toLowerCase().normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-
-  for (const rel of list) {
-    const key = norm(rel.title);
-    const kept = byTitle.get(key);
-    if (!kept) { byTitle.set(key, rel); continue; }
-    const better = rel.fans !== kept.fans
-      ? rel.fans > kept.fans
-      : (rel.releaseDate || '9999') < (kept.releaseDate || '9999');
-    if (better) byTitle.set(key, rel);
-  }
-  return [...byTitle.values()];
-}
-
 async function deezerGetRaw(path) {
   const { data } = await axios.get(`https://api.deezer.com${path}`, { timeout: 8000 });
   return data;
@@ -474,11 +454,16 @@ app.get('/api/artist', rateLimit, async (req, res) => {
     if (!found) return res.status(404).json({ error: 'Artiste introuvable', name });
 
     const id = found.id;
-    // Les trois volets sont indépendants : un échec ne doit pas vider la page.
+    // Les trois volets sont indépendants : un échec ne doit pas vider la page. Le quota
+    // Deezer (50 appels par 5 s) se libère vite : on réessaie une fois.
+    let partial = false;
+    const part = path => deezerGet(path)
+      .catch(() => new Promise(r => setTimeout(r, 1500)).then(() => deezerGet(path)))
+      .catch(e => { partial = true; console.warn('[DEEZER ARTIST]', path, e.message); return { data: [] }; });
     const [top, albums, related] = await Promise.all([
-      deezerGet(`/artist/${id}/top?limit=10`).catch(() => ({ data: [] })),
-      deezerGet(`/artist/${id}/albums?limit=40`).catch(() => ({ data: [] })),
-      deezerGet(`/artist/${id}/related?limit=8`).catch(() => ({ data: [] }))
+      part(`/artist/${id}/top?limit=20`),
+      part(`/artist/${id}/albums?limit=${ALBUMS_LIMIT}`),
+      part(`/artist/${id}/related?limit=8`)
     ]);
 
     const payload = {
@@ -489,6 +474,8 @@ app.get('/api/artist', rateLimit, async (req, res) => {
       related: (related.data || []).map(mapDeezerArtist)
     };
 
+    // Une page incomplète n'est pas gardée : l'artiste resterait 24 h sans ses albums.
+    if (partial) return res.json({ ...payload, partial });
     artistCache.set(cacheKey, payload);
     res.json(payload);
   } catch (error) {

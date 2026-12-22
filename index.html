@@ -9484,6 +9484,7 @@ function sendUpcoming(plugin, tracks) {
 // renvoyer, et annuler un fondu déjà préparé : écran verrouillé, le natif
 // suivrait sinon l'ancienne file.
 function nativeQueueChanged() {
+  if (typeof syncQueueSheet === 'function') syncQueueSheet();   // la file ouverte suit
   if (!window.Capacitor?.isNativePlatform()) return;
   cancelNativeCrossfade();
   pushUpcomingToNative();
@@ -24209,8 +24210,7 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
       S.queue.splice(up[from], 1);
       S.queue.splice(up[to], 0, track);
     }
-    nativeQueueChanged();
-    renderQueue();
+    nativeQueueChanged();                              // redessine aussi la feuille
   }
 
   Object.assign(window, {
@@ -24221,5 +24221,6 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
   syncPlayerExtras();
 })();
 </script>
+<!-- fin sp-lecteur -->
 </body>
 </html>

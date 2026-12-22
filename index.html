@@ -12957,7 +12957,7 @@ function _openPlaylistDirect(id) {
           <div class="t-idx"><span class="t-num">${i+1}</span><i class="ti ti-player-play-filled t-play-icon"></i></div>
           <div class="t-main">
             <div class="t-thumb" data-thumb-id="${t.id||''}" style="${t.thumb?`background-image:url('`+cssUrl(t.thumb)+`')`:''}"></div>
-            <div class="t-text"><div class="t-name">${esc(t.title)}</div><div class="t-artist">${dlMark(t)}${artistLinkInline(t.channel, t.title)}${t.addedBy?.name?` · ajouté par ${esc(t.addedBy.name)}`:''}</div></div>
+            <div class="t-text"><div class="t-name">${esc(t.title)}</div><div class="t-artist">${dlMark(t)}${artistLinkInline(t.channel, t.title)}${t.addedBy?.name?` · ajouté par ${esc(t.addedBy.name.split('@')[0])}`:''}</div></div>
           </div>
           <div class="t-dur${t.duration?'':' dur-pending'}" data-dur-id="${t.id||''}">${t.duration?formatTime(t.duration):''}</div>
           ${trackMenuBtn(t, { context: 'playlist', playlistId: id, index: i })}
@@ -13546,7 +13546,7 @@ function cplRowHtml(t, i, plId, src) {
 function cplAddTrack(plId, src, i, btn) {
   const pl = S.playlists.find(p => p.id === plId), t = _cplRows[src]?.[i];
   if (!pl || !t || pl.tracks.some(x => x.id === t.id)) return;
-  pl.tracks.push({id:t.id,title:t.title,channel:t.channel,thumb:t.thumb,duration:t.duration||null,addedBy:_currentUser?{uid:_currentUser.uid,name:_currentUser.displayName||_currentUser.email||'Membre'}:null,addedAt:Date.now()});
+  pl.tracks.push({id:t.id,title:t.title,channel:t.channel,thumb:t.thumb,duration:t.duration||null,addedBy:_currentUser?{uid:_currentUser.uid,name:profileDisplayName()}:null,addedAt:Date.now()});
   pl.updatedAt = Date.now();
   savePlaylists(); renderSidebarPlaylists();
   // Vibration légère : ressentie sur Spotify iPhone lors des tests à l'ajout (type et instant
@@ -13774,7 +13774,7 @@ function doAddToPlaylist(plId) {
     if (pl.tracks.some(t => t.id === pendingTrack.id)) {
       showToast('Déjà dans cette playlist', 'info');
     } else {
-      pl.tracks.push({...pendingTrack,addedBy:_currentUser?{uid:_currentUser.uid,name:_currentUser.displayName||_currentUser.email||'Membre'}:null,addedAt:Date.now()});
+      pl.tracks.push({...pendingTrack,addedBy:_currentUser?{uid:_currentUser.uid,name:profileDisplayName()}:null,addedAt:Date.now()});
       pl.updatedAt=Date.now();
       savePlaylists();
       showToast(`Ajouté à « ${pl.name} »`);
@@ -21848,7 +21848,7 @@ function openTrackMenu(track, opts = {}) {
         { icon: 'ti-adjustments-horizontal', label: 'Égaliseur', run: () => openEqualizer() },
       ] : [])];
   _openSheet({ cls: inPl ? 'sz-float' : '', label: `Options pour ${title}`, cover, icon: 'ti-music', title,
-    sub: artist + (inPl && track.addedBy?.name ? ` • Ajouté par ${track.addedBy.name}` : ''), items });
+    sub: artist + (inPl && track.addedBy?.name ? ` • Ajouté par ${track.addedBy.name.split('@')[0]}` : ''), items });
 }
 
 // ── MENU D'UN ARTISTE ───────────────────────────────────────────────
@@ -21876,7 +21876,7 @@ function addTracksToPlaylistSheet(tracks, { exceptId, name } = {}) {
   const put = pl => {
     const fresh = list.filter(t => !pl.tracks.some(x => _sameTrack(x, t)));
     if (!fresh.length) { showToast(`Déjà dans « ${pl.name} »`, 'info'); return; }
-    const by = _currentUser ? { uid: _currentUser.uid, name: _currentUser.displayName || _currentUser.email || 'Membre' } : null;
+    const by = _currentUser ? { uid: _currentUser.uid, name: profileDisplayName() } : null;
     pl.tracks.push(...fresh.map(t => ({ ...t, addedBy: by, addedAt: Date.now() })));
     pl.updatedAt = Date.now();
     savePlaylists(); renderSidebarPlaylists();

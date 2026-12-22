@@ -5913,6 +5913,15 @@ document.addEventListener('keydown', e => {
   content: ''; position: absolute; inset: 45% 0 0; z-index: 3;
   background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--rp-color) 55%, var(--c-bg)));
 }
+/* Radio : la description est posée sur le bandeau. Teinte plus sombre, pleine avant le
+   texte, et texte blanc : lisible sur les sept couleurs, le jaune compris. */
+#radioView {
+  --rp-deep: color-mix(in srgb, var(--rp-color) 40%, var(--c-bg));
+  background: linear-gradient(180deg, var(--rp-deep) calc(300px + var(--safe-top)), color-mix(in srgb, var(--rp-color) 18%, var(--bg-primary)) calc(420px + var(--safe-top)), var(--bg-primary) calc(530px + var(--safe-top)));
+}
+#radioView .rp-cover::after { background: linear-gradient(180deg, transparent, var(--rp-deep) 65%); }
+#radioView .rp-desc { color: var(--text-primary); }
+#radioView .rp-info { color: color-mix(in srgb, var(--text-primary) 85%, transparent); }
 .rp-cover-logo, .rp-cover-tag, .rp-cover-name { display: none; }
 .rp-cover-photo, .rp-cover-side {
   position: absolute; aspect-ratio: 1; border-radius: var(--r-round);

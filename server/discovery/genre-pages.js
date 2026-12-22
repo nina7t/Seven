@@ -67,6 +67,7 @@ const PAGES = {
   },
   'jazz': {
     of: 'du jazz', fresh: 2138566342,
+    lists: [1615514485, 1721215521, 2138566342, 3530284002],   // la radio a ses propres sources, plus strictes
     moments: [7391033164, 1914526462, 1311336155, 1675392701, 5314690902, 11052544142],
     icons: [[4138398822, 'Nina Simone', 'b165a74366ee734abd789180099e129d'], [4834118284, 'Miles Davis', '8d13c0527064ba50cf0d0873f4f574dc'], [5894051404, 'John Coltrane', '118a6e466d06d005b3356d697e7e1c0b'], [4862838504, 'Louis Armstrong', '4183bdf530dc33a0c3d82af440bb6f8d'], [4353962406, 'Ella Fitzgerald', '0250af414d882062b1a77aa9521b7331'], [5890906664, 'Billie Holiday', '6ef0c8b38d744ab219951165cd52e595'], [11836281821, 'Chet Baker', '1db6e0b95901b33157683a092b3ab247'], [5898775564, 'Duke Ellington', '4cfcffb287a0571512c69a923df31dbd'], [5052765908, 'Herbie Hancock', 'afa7dfde3e193b870dd79bd4cedb5e03'], [4986743024, 'Frank Sinatra', 'e2d560415c3a2f695a8a04af20d313a0']]
   },
@@ -218,11 +219,12 @@ async function fetchNewAlbums(playlistId) {
 
 async function buildPage(genre) {
   const page = PAGES[genre.id];
-  const ids = [...genre.sources, ...page.moments];
+  const main = page.lists || genre.sources;
+  const ids = [...main, ...page.moments];
   const lists = await mapLimited(ids, fetchPlaylist);
   const cards = await addPhotos(lists.filter(Boolean));
   const albums = await fetchNewAlbums(page.fresh).catch(() => []);
-  const isSource = new Set(genre.sources.map(String));
+  const isSource = new Set(main.map(String));
   return {
     complete: lists.every(Boolean) && albums.length > 0,
     payload: {

@@ -55,11 +55,22 @@ function uniqueSongs(tracks) {
   });
 }
 
+/**
+ * Artiste Deezer portant bien ce nom. La recherche renvoie toujours quelqu'un, même pour
+ * une chaîne YouTube ou un label : sans ce contrôle, le mix porterait un autre nom.
+ */
+async function resolveArtist(name) {
+  const found = await patient(() => deezer.findArtist(name));
+  if (!found) return null;
+  const same = artistKey(name) ? artistKey(found.name) === artistKey(name) : found.name.trim().toLowerCase() === name.trim().toLowerCase();
+  return same ? found : null;
+}
+
 /** Artiste, sa photo et ses voisins Deezer, gardés un jour. null = introuvable. */
 async function neighbours(name) {
   const cached = cache.get('similar', name, 'mix-near');
   if (cached) return cached;
-  const found = await patient(() => deezer.findArtist(name));
+  const found = await resolveArtist(name);
   if (!found) return null;
   const near = await patient(() => deezer.fetchSimilarArtistsById(found.id));
   return cache.set('similar', name, 'mix-near', {
@@ -68,12 +79,16 @@ async function neighbours(name) {
   }, { ttl: NEAR_TTL_MS });
 }
 
-/** Artistes proches de plusieurs artistes, pour regrouper les Daily Mix et remplir les sous-titres. */
+/**
+ * Artistes proches de plusieurs artistes, pour regrouper les Daily Mix et remplir les
+ * sous-titres. Introuvable : { query, name: null } ; en panne : absent, l'app redemandera.
+ */
 async function relatedOf(names) {
   const list = await inBatches(names, 3, async query => {
     try {
       const a = await neighbours(query);
-      return a && { query, name: a.name, picture: a.picture, related: a.related.map(({ name, picture }) => ({ name, picture })) };
+      if (!a) return { query, name: null, picture: null, related: [] };
+      return { query, name: a.name, picture: a.picture, related: a.related.map(({ name, picture }) => ({ name, picture })) };
     } catch (e) {
       console.warn('[mixes] voisins', e.message);
       return null;
@@ -142,14 +157,14 @@ function pickMixTracks(lists, { kind = 'artist', recentKeys = new Set(), limit =
       }
     }
   }
-  return arrange(picked, rand);
+  return arrange(picked, rand, lists[0]?.name);   // l'artiste du mix ouvre la liste
 }
 
 /**
  * Mélange sans deux titres de suite du même artiste, tant que c'est possible : dès qu'un
  * artiste occupe plus de la moitié du reste, il passe tout de suite.
  */
-function arrange(tracks, rand = Math.random) {
+function arrange(tracks, rand = Math.random, first = null) {
   const byArtist = new Map();
   tracks.forEach(t => {
     const k = artistKey(t.artist);
@@ -160,7 +175,7 @@ function arrange(tracks, rand = Math.random) {
   for (let rest = tracks.length; rest > 0; rest--) {
     const open = [...byArtist].filter(([k, l]) => l.length && k !== last);
     const all = open.length ? open : [...byArtist].filter(([, l]) => l.length);
-    let choice = all.find(([, l]) => l.length * 2 > rest);
+    let choice = all.find(([, l]) => l.length * 2 > rest) || (!out.length && all.find(([k]) => k === artistKey(first)));
     if (!choice) {
       // Au hasard, au prorata des titres restants.
       let draw = rand() * all.reduce((n, [, l]) => n + l.length, 0);
@@ -181,7 +196,7 @@ function likedTracksOf(name, liked) {
 }
 
 async function buildThisIs(name, blocked, disliked) {
-  const artist = await patient(() => deezer.findArtist(name));
+  const artist = await resolveArtist(name);
   if (!artist || blocked.has(artistKey(artist.name))) return null;
   const tracks = uniqueSongs((await topTracks(artist, 100)).map(popularTrack).filter(Boolean))
     .filter(t => !disliked.has(t.normalizedKey) && !blocked.has(artistKey(t.artist)))

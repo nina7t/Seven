@@ -55,6 +55,7 @@ describe('mix personnels', () => {
       assert.equal(out.length, 50);
       assert.equal(new Set(out.map(t => t.normalizedKey)).size, 50);
       assert.ok(count(out, 'Moi') >= 6 && count(out, 'Moi') <= 8);
+      assert.equal(out[0].artist, 'Moi');
       assert.ok(lists.every(l => count(out, l.name) >= 1));
       assert.ok(noNeighbours(out));
     }
@@ -125,10 +126,17 @@ describe('mix personnels', () => {
     assert.equal(await buildMix('daily', {}), null);
   });
 
-  test('voisins : mis en cache, sans photo factice, artiste introuvable ignoré', async () => {
+  test('un nom qui n’est pas celui trouvé par Deezer ne donne pas de mix', async () => {
+    fakeDeezer('Eta');
+    mock.method(deezer, 'findArtist', async () => ({ id: '1', name: 'Quelqu’un d’autre', picture: null }));
+    assert.equal(await buildMix('artist', { artists: ['Eta Records'] }), null);
+    assert.equal(await buildMix('thisis', { artists: ['Eta Records'] }), null);
+  });
+
+  test('voisins : mis en cache, sans photo factice, artiste introuvable signalé', async () => {
     const { calls } = fakeDeezer('Zeta');
     const first = await relatedOf(['Zeta', 'Zeta voisin 1', 'Personne']);
-    assert.deepEqual(first.map(a => a.query), ['Zeta', 'Zeta voisin 1']);
+    assert.deepEqual(first.map(a => a.name), ['Zeta', 'Zeta voisin 1', null]);
     assert.equal(first[1].picture, null);
     assert.equal(first[0].related.length, 15);
     const before = calls.length;

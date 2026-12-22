@@ -94,6 +94,10 @@ final class AudioEngine: NSObject {
     private var lastPosSec: Double = 0
     private var lastDurSec: Double = 0
     private var lastIsPlaying = false
+    /// Dernier état réellement envoyé au JS. Distinct de lastIsPlaying, que getPosition()
+    /// passe à vrai dès la mise en mémoire tampon : comparé à lui, « ça joue » n'était
+    /// jamais envoyé, et le JS ne remettait pas à zéro son compteur de titres en échec.
+    private var announcedPlaying = false
 
     private lazy var proxyBase: String = AudioEngine.loadProxyBase()
 
@@ -346,6 +350,7 @@ final class AudioEngine: NSObject {
             return
         }
         player = p
+        announcedPlaying = false   // nouveau titre : son premier son doit être annoncé
         p.volume = 1.0
         pendingFadeIn = false
 
@@ -741,10 +746,8 @@ final class AudioEngine: NSObject {
             return
         }
         if p === player { cancelStallWatchdog() }
-        if playing != lastIsPlaying {
-            lastIsPlaying = playing
-            emit("playbackStateChanged", ["isPlaying": playing])
-        }
+        lastIsPlaying = playing
+        if playing != announcedPlaying { emit("playbackStateChanged", ["isPlaying": playing]) }
         updateNowPlayingRate()
     }
 
@@ -851,9 +854,13 @@ final class AudioEngine: NSObject {
         Task { [weak self] in
             guard let self = self else { return }
             if let local = await AudioEngine.extractLocallyWithRetry(videoId: videoId) {
+                // YouTube refuse (403) toute lecture avant availableAt, ~5 s après l'extraction,
+                // et l'adresse peut alors rester morte : on attend ici, hors du plafond d'extraction.
+                let wait = local.availableAt.timeIntervalSinceNow
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64((min(wait, 15) + 0.3) * 1_000_000_000)) }
                 DispatchQueue.main.async {
-                    self.storeUrl(local, for: videoId)
-                    completion(local, proxyFallback, nil)
+                    self.storeUrl(local.url, for: videoId)
+                    completion(local.url, proxyFallback, nil)
                 }
             } else {
                 DispatchQueue.main.async {
@@ -864,20 +871,23 @@ final class AudioEngine: NSObject {
         }
     }
 
-    /// Extraction plafonnée à 8 s ; un échec rapide (erreur, pas lenteur) est retenté une fois.
-    private static func extractLocallyWithRetry(videoId: String) async -> String? {
+    private struct Extracted { let url: String; let availableAt: Date }
+
+    /// Extraction plafonnée à 12 s (la première après un lancement est la plus lente) ;
+    /// un échec rapide (erreur, pas lenteur) est retenté une fois.
+    private static func extractLocallyWithRetry(videoId: String) async -> Extracted? {
         let start = Date()
-        if let url = await extractLocally(videoId: videoId, timeoutSec: 8) { return url }
+        if let found = await extractLocally(videoId: videoId, timeoutSec: 12) { return found }
         guard Date().timeIntervalSince(start) < 4 else { return nil }
         return await extractLocally(videoId: videoId, timeoutSec: 6)
     }
 
     /// Course entre l'extraction et un minuteur : YouTubeKit peut rester pendu sur un réseau lent.
-    private static func extractLocally(videoId: String, timeoutSec: Double) async -> String? {
-        await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
+    private static func extractLocally(videoId: String, timeoutSec: Double) async -> Extracted? {
+        await withCheckedContinuation { (cont: CheckedContinuation<Extracted?, Never>) in
             let lock = NSLock()
             var done = false
-            let finish: (String?) -> Bool = { value in
+            let finish: (Extracted?) -> Bool = { value in
                 lock.lock(); defer { lock.unlock() }
                 if done { return false }
                 done = true
@@ -895,14 +905,14 @@ final class AudioEngine: NSObject {
     }
 
     /// Meilleur flux audio seul en m4a (AAC) : AVPlayer ne lit ni opus ni webm.
-    private static func extractLocally(videoId: String) async -> String? {
+    private static func extractLocally(videoId: String) async -> Extracted? {
         do {
             let streams = try await YouTube(videoID: videoId, methods: [.local]).streams
             let best = streams.filterAudioOnly()
                 .filter { $0.fileExtension == .m4a }
                 .highestAudioBitrateStream()
             if best == nil { NSLog("[sevenz-audio] aucun flux m4a pour %@ (%d flux au total)", videoId, streams.count) }
-            return best?.url.absoluteString
+            return best.map { Extracted(url: $0.url.absoluteString, availableAt: $0.availableAt) }
         } catch {
             NSLog("[sevenz-audio] extraction locale KO pour %@ : %@", videoId, String(describing: error))
             return nil
@@ -1064,6 +1074,7 @@ final class AudioEngine: NSObject {
     // MARK: - Events / helpers
 
     private func emit(_ name: String, _ data: [String: Any]) {
+        if name == "playbackStateChanged" { announcedPlaying = data["isPlaying"] as? Bool ?? false }
         DispatchQueue.main.async { self.eventSink?(name, data) }
     }
 

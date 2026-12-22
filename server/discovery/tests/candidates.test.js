@@ -135,6 +135,14 @@ describe('similarArtistsTopTracks Deezer artistId', () => {
     }
   });
 
+  test('l’artiste du titre prime sur celui trouvé par nom (« SadeVEVO » → « Sadeedo »)', async t => {
+    const asked = [];
+    t.mock.method(lastfm, 'isConfigured', () => false);
+    t.mock.method(deezer, 'fetchSimilarArtistsById', async id => { asked.push(id); return []; });
+    await similarArtistsTopTracks({ title: 'Smooth Operator', artist: 'Sade', ids: { artistDeezer: '202' }, artistMeta: { id: '193680837', name: 'Sadeedo' } });
+    assert.deepEqual(asked, ['202']);
+  });
+
   test('utilise ids.artistDeezer quand artistMeta.id est absent', async () => {
     const calledIds = [];
     const originals = {

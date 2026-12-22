@@ -129,7 +129,9 @@ async function similarArtistsTopTracks(seed) {
   const tasks = [];
 
   // Deezer related artists + top tracks
-  const deezerArtistId = seed.artistMeta?.id || seed.ids?.artistDeezer;
+  // L'artiste du titre trouvé d'abord : la recherche par nom se trompe sur les noms de
+  // chaînes YouTube (« SadeVEVO » → « Sadeedo », sans voisins : radio vide).
+  const deezerArtistId = seed.ids?.artistDeezer || seed.artistMeta?.id;
   if (deezerArtistId) {
     tasks.push((async () => {
       const related = await safeCall(() => deezer.fetchSimilarArtistsById(deezerArtistId), 'deezer/similar');

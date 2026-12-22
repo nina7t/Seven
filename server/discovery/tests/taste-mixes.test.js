@@ -27,14 +27,14 @@ function fakePlaylists(prefix) {
 describe('genres et décennies selon les goûts', () => {
   const pool = (kind, key, ...names) => ({ kind, key, tracks: names.flatMap(n => [mk(n, 'a'), mk(n, 'b')]) });
   const index = indexPools([
-    pool('genre', 'jazz', 'Nina', 'Etta', 'Miles'), pool('genre', 'soul-funk', 'Etta', 'Marvin'),
-    pool('genre', 'rock', 'Radio', 'Miles'), pool('decade', '1990', 'Radio', 'Nina', 'Etta', 'Biggie'), pool('decade', '1960', 'Nina', 'Etta')
+    pool('genre', 'jazz', 'Billie', 'Etta', 'Miles'), pool('genre', 'soul-funk', 'Etta', 'Marvin'),
+    pool('genre', 'rock', 'Radio', 'Miles'), pool('decade', '1990', 'Radio', 'Billie', 'Etta', 'Biggie'), pool('decade', '1960', 'Billie', 'Etta')
   ]);
 
   test('il faut deux artistes aimés pour un genre, trois pour une décennie', () => {
-    const ranked = rankTastes(index, [{ name: 'Nina', weight: 9 }, { name: 'etta', weight: 4 }, { name: 'Radio', weight: 1 }, { name: 'Inconnu', weight: 50 }]);
+    const ranked = rankTastes(index, [{ name: 'Billie', weight: 9 }, { name: 'etta', weight: 4 }, { name: 'Radio', weight: 1 }, { name: 'Inconnu', weight: 50 }]);
     assert.deepEqual(ranked.map(g => `${g.kind}:${g.key}`), ['genre:jazz', 'decade:1990']);
-    assert.deepEqual(ranked[0].fans.map(f => f.name), ['Nina', 'etta']);
+    assert.deepEqual(ranked[0].fans.map(f => f.name), ['Billie', 'etta']);
   });
 
   test('photo : un artiste bien présent dans le genre, dont le mix n’est pas juste à côté', async () => {

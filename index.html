@@ -7445,6 +7445,7 @@ async function restorePlayerState() {
     let idx = S.queue.findIndex(t => t && t.id === st.track.id);
     if (idx < 0) { S.queue.unshift(st.track); idx = 0; }
     S.currentIndex = (S.queue[st.index]?.id === st.track.id) ? st.index : idx;
+    syncPlayingMarkers();
     document.getElementById('playerTitle').textContent = decodeEntities(st.track.title);
     setArtistField('playerArtist', st.track.channel, '-', st.track.title);
     document.getElementById('playerCover').innerHTML = thumbOf(st.track)
@@ -7853,6 +7854,7 @@ async function resolveAndPlay(index) {
   S.currentIndex = index;
   notePlayed(track);
   try {
+    syncPlayingMarkers();   // la ligne touchée passe en vert tout de suite, pas après la résolution
     syncPlayerVisibility();
     document.getElementById('playerTitle').textContent = decodeEntities(track.title);
     setArtistField('playerArtist', track.channel, '-', track.title);
@@ -8626,21 +8628,32 @@ function syncPlayingMarkers() {
   const artist = norm(String(t?.channel || '').split(/[,&]/)[0]);
   const ROWS = '.pl-track-row, .track, .album-track, .result-item, .artist-track';
   const wasPlaying = new Set(document.querySelectorAll(ROWS.split(',').map(s => s.trim() + '.playing').join(',')));
+  // Le nom affiché peut différer de la chaîne (« Titre - Remastered » : artistFromTitle
+  // prend ce qui précède le tiret) : on accepte les deux.
+  const shown = norm(artistFromTitle(t?.channel, t?.title));
+  const sameText = (name, by) => !!title && name === title && (!artist || by.includes(artist) || (!!shown && by.includes(shown)));
+  // Playlists et likés : UNE seule ligne verte par liste. D'abord le titre exact lancé
+  // (row._track, posé par bindTrackRows : départage un titre présent deux fois), puis
+  // l'identifiant, puis titre + artiste pour une ligne affichée avant sa résolution.
+  const lists = new Map();
   document.querySelectorAll('.pl-track-row, .track').forEach(row => {
-    const tid = row.querySelector('[data-thumb-id]')?.dataset.thumbId;
-    if (tid) { row.classList.toggle('playing', !!id && tid === id); return; }
-    // Ligne affichée avant que l'identifiant YouTube soit résolu (titres Deezer, likés) :
-    // data-thumb-id est vide, on compare titre + artiste. Avant, ces lignes n'étaient
-    // jamais mises à jour : ni passées en vert, ni éteintes.
-    const name = norm(row.querySelector('.t-name, .pl-track-name')?.textContent);
-    const by = norm(row.querySelector('.t-artist, .pl-track-artist')?.textContent);
-    row.classList.toggle('playing', !!title && name === title && (!artist || by.includes(artist)));
+    if (!lists.has(row.parentElement)) lists.set(row.parentElement, []);
+    lists.get(row.parentElement).push(row);
+  });
+  const shownId = row => row.querySelector('[data-thumb-id]')?.dataset.thumbId;
+  lists.forEach(rows => {
+    const on = t && (rows.find(row => row._track === t)
+      || (id && rows.find(row => (row._track?.id || shownId(row)) === id))
+      || rows.find(row => !shownId(row) && sameText(
+        norm(row.querySelector('.t-name, .pl-track-name')?.textContent),
+        norm(row.querySelector('.t-artist, .pl-track-artist')?.textContent))));
+    rows.forEach(row => row.classList.toggle('playing', row === on));
   });
   if (typeof syncMoodPage === 'function') syncMoodPage();
   document.querySelectorAll('.album-track, .result-item').forEach(row => {
     const name = norm(row.querySelector('.album-track-title, .result-title')?.textContent);
     const by = norm(row.querySelector('.album-track-sub, .result-artist')?.textContent);
-    row.classList.toggle('playing', !!title && name === title && (!artist || by.includes(artist)));
+    row.classList.toggle('playing', sameText(name, by));
   });
   // Titres populaires d'une page artiste : jamais marqués jusqu'ici. Leur sous-titre
   // est l'album, l'artiste est celui de la page.
@@ -8664,6 +8677,13 @@ function syncPlayingMarkers() {
       el?.animate?.([{ transform: 'translateX(17px)' }, { transform: 'none' }], { duration: 250, delay: 30, easing: 'ease-in-out', fill: 'backwards' });
     });
   }
+}
+
+// À appeler après chaque rendu d'une liste : relie les lignes à leurs titres (dans
+// l'ordre affiché) et marque celui qui joue.
+function bindTrackRows(list, tracks) {
+  list?.querySelectorAll('.pl-track-row, .track').forEach((row, n) => { row._track = tracks[n]; });
+  syncPlayingMarkers();
 }
 
 // Appui sur une ligne de titre sans clignotement au défilement : le fond ne fonce
@@ -9587,9 +9607,11 @@ function commitCrossfadeAdvance(videoId) {
     syncToNativeTrack(videoId);
     return;
   }
-  // Le natif a promu autre chose que ce qu'on avait armé : on ne devine pas.
+  // Le natif a promu autre chose que ce qu'on avait armé : on affiche ce qu'il joue
+  // vraiment (sans effet si la piste n'est pas dans la file).
   if (videoId && snap.id && videoId !== snap.id) {
-    console.warn('[Crossfade] trackChanged pour une autre piste -> ignoré', videoId);
+    console.warn('[Crossfade] trackChanged pour une autre piste que prévu', videoId);
+    syncToNativeTrack(videoId);
     return;
   }
 
@@ -9879,7 +9901,7 @@ function openPlaylistDetail(id) {
         Playlist vide — <a href="#" onclick="showPlaylistsView();return false" style="color:var(--accent)">ajouter des titres</a>
        </div>`
     : pl.tracks.map((t, i) => `
-      <div class="pl-track-row${S.currentTrack?.id === t.id ? ' playing' : ''}" onclick="if(this.classList.contains('swiped')){event.stopPropagation();this.classList.remove('swiped');return;}playPlaylistTrack('${id}', ${i})">
+      <div class="pl-track-row" onclick="if(this.classList.contains('swiped')){event.stopPropagation();this.classList.remove('swiped');return;}playPlaylistTrack('${id}', ${i})">
         <div class="pl-track-num">${i + 1}</div>
         <div class="pl-track-thumb" data-thumb-id="${t.id || ''}">
           <img src="${esc(dzImg(t.thumb, 250))}" alt="" onerror="this.parentElement.style.background='var(--card)'">
@@ -9929,6 +9951,7 @@ function openPlaylistDetail(id) {
       </div>
       ${trackRows}
     </div>`);
+  bindTrackRows(document.querySelector('.pl-tracklist'), pl.tracks);
 
   hydrateDurations(pl.tracks, savePlaylists);
 }
@@ -9949,10 +9972,6 @@ function playPlaylistTrack(id, index) {
   S.queue = [...pl.tracks];
   S.currentIndex = index;
   playTrack(index);
-  // Rafraîchit le surlignage "playing"
-  document.querySelectorAll('.pl-track-row').forEach((row, i) => {
-    row.classList.toggle('playing', i === index);
-  });
 }
 
 function removeFromPlaylistHome(id, index, quiet) {
@@ -12942,7 +12961,7 @@ function _openPlaylistDirect(id) {
     ${pl.tracks.length === 0
       ? `<div class="cpl-empty"><h3>Commençons à créer votre playlist</h3><button class="cpl-pill light" onclick="openAddToPlaylistScreen('${id}')">Ajouter à cette playlist</button></div>`
       : plOrder(pl).map(i => { const t = pl.tracks[i]; return `
-        <div class="track${S.currentTrack?.id===t.id?' playing':''}" onclick="if(this.classList.contains('swiped')){event.stopPropagation();this.classList.remove('swiped');return;}playFromPlaylist('${id}',${i})">
+        <div class="track" onclick="if(this.classList.contains('swiped')){event.stopPropagation();this.classList.remove('swiped');return;}playFromPlaylist('${id}',${i})">
           <div class="t-idx"><span class="t-num">${i+1}</span><i class="ti ti-player-play-filled t-play-icon"></i></div>
           <div class="t-main">
             <div class="t-thumb" data-thumb-id="${t.id||''}" style="${t.thumb?`background-image:url('`+cssUrl(t.thumb)+`')`:''}"></div>
@@ -12952,6 +12971,7 @@ function _openPlaylistDirect(id) {
           ${trackMenuBtn(t, { context: 'playlist', playlistId: id, index: i })}
         </div>`; }).join('')}
     ${pl.smart ? '' : '<div id="cplRecos"></div>'}`;
+  bindTrackRows(document.getElementById('detailTracklist'), plOrder(pl).map(i => pl.tracks[i]));
   if (!pl.smart) cplLoadRecos(id, document.getElementById('cplRecos'));
 
   document.getElementById('detailPlay').onclick = () => playPlaylist(id);
@@ -13246,7 +13266,7 @@ function renderLikedView() {
 
   tl.innerHTML = `<div class="list-head liked-head"><span>#</span><span>Titre</span><span class="r">Durée</span><span></span><span></span></div>`
     + favs.map((t,i) => `
-      <div class="track liked-track${S.currentTrack?.id===t.id?' playing':''}" onclick="if(this.classList.contains('swiped')){event.stopPropagation();this.classList.remove('swiped');return;}playLibraryFavorite(${i})">
+      <div class="track liked-track" onclick="if(this.classList.contains('swiped')){event.stopPropagation();this.classList.remove('swiped');return;}playLibraryFavorite(${i})">
         <div class="t-idx"><span class="t-num">${i+1}</span><i class="ti ti-player-play-filled t-play-icon"></i></div>
         <div class="t-main">
           <div class="t-thumb" data-thumb-id="${t.id||''}" style="${t.thumb?`background-image:url('`+cssUrl(t.thumb)+`')`:''}"></div>
@@ -13256,6 +13276,7 @@ function renderLikedView() {
         ${trackMenuBtn(t, { context: 'liked', index: i })}
         <button type="button" class="liked-grip" aria-label="Déplacer ${esc(t.title)}" title="Maintenir et glisser pour déplacer" onpointerdown="likedGripDown(event, ${i})" onclick="event.stopPropagation()" onkeydown="likedGripKey(event, ${i})"><i class="ti ti-menu-2"></i></button>
       </div>`).join('');
+  bindTrackRows(tl, favs);
 
   hydrateDurations(favs, () => {
     saveFavorites();

@@ -21891,6 +21891,13 @@ spPaintOff();   // lignes déjà affichées avant ce script
 .spa-mix-tag, .spa-mix-num { position: absolute; z-index: 1; background: var(--mix-color); font-family: var(--font); letter-spacing: -.02em; white-space: nowrap; }
 .spa-mix-tag { left: 2.4%; bottom: 5.6%; padding: 0 2%; font-weight: 650; font-size: 7.9cqw; line-height: 12.2cqw; }
 .spa-mix-num { right: 2.4%; bottom: 3.4%; padding: 0 3.5%; font-weight: 700; font-size: 14.5cqw; line-height: 16.4cqw; letter-spacing: 0; }
+/* Playlist du moment : le ciel de l'heure, soleil au tiers supérieur l'après-midi. Le bas reste assez foncé pour le nom en blanc. */
+.spa-moment { background: linear-gradient(#3f86e8, #1d5fc4); }
+.spa-moment.matin { background: radial-gradient(circle at 50% 44%, #ffe9a8 0, #ffd08a 15%, rgba(255, 176, 140, .75) 29%, transparent 46%), linear-gradient(#8cc4f2, #5b9be0 50%, #2a62ad 80%); }
+.spa-moment.apres-midi { background: radial-gradient(circle at 50% 20%, #ffa62b 0, #ffc93c 16%, #fbe45e 36%, rgba(214, 222, 130, .7) 52%, transparent 72%), linear-gradient(#6fa8e8, #2f7df0 70%, #1f66d6); }
+.spa-moment.soir { background: radial-gradient(circle at 50% 50%, #ffb14a 0, #ff7a45 16%, rgba(226, 74, 98, .8) 30%, transparent 46%), linear-gradient(#3a2a6e, #7a3a86 55%, #4a1f5c 84%); }
+.spa-moment.nuit { background: radial-gradient(circle at 68% 26%, #f3efd9 0 9%, rgba(190, 200, 240, .45) 10%, rgba(110, 130, 210, .28) 26%, transparent 48%), linear-gradient(#0d1540, #26357f 75%, #1c2766); }
+.spa-moment-n { position: absolute; left: 9.5%; right: 4%; bottom: 8.5%; color: #fff; font: 700 11cqw/1.1 var(--font); letter-spacing: -.03em; text-align: left; white-space: nowrap; }
 /* This Is : aplat, titre en haut, portrait au centre, nom en bas. */
 .spa-this { background: var(--mix-color); }
 .spa-cover.spa-this > img:not(.spa-mix-logo) { inset: 24% 21% auto; width: 58%; height: 58%; }
@@ -21980,8 +21987,20 @@ spPaintOff();   // lignes déjà affichées avant ce script
   const DAILY_KEY = 'sevenz_daily';          // { day, groups: [[artistes]] }
   const NEWS_KEY = 'sevenz_news';            // { day, items }
   const MIXES_KEY = 'sevenz_mixes';          // { "kind:key": { day, at, name, cover, artists, tracks } }
-  const NEAR_DAYS = 7, NEAR_MAX = 40, RECENTS_MAX = 30, MIXES_MAX = 8, NEWS_DAYS = 60, NEWS_ARTISTS = 8;
+  const KINDS_KEY = 'sevenz_mix_kinds';      // [types] : mix que le serveur sait construire, relu à chaque lancement
+  const TASTES_KEY = 'sevenz_mix_tastes';    // { at, items: [{ kind, key, artists, picture }] } : genres et décennies retenus
+  const RADAR_KEY = 'sevenz_radar';          // { none: jour } : dernier jour sans assez de sorties
+  const NEAR_DAYS = 7, NEAR_MAX = 40, RECENTS_MAX = 30, MIXES_MAX = 10, TASTES_DAYS = 7, NEWS_DAYS = 60, NEWS_ARTISTS = 8;
   const DAILY_COLORS = ['#7ee0d0', '#f4d35e', '#f59ccf', '#f7a072'];
+  // Moments de la journée : ambiances proposées à côté de la playlist du moment (`weekend` : samedi et dimanche).
+  const MOMENTS = {
+    matin: { label: 'matin', color: '#5aa7e8', moods: ['bonne-humeur', 'studieux', 'sur-la-route', 'anti-stress', 'bossa-nova'], weekend: ['dimanche-matin', 'bonne-humeur', 'bossa-nova', 'coin-du-feu', 'soul-douce'] },
+    'apres-midi': { label: 'après-midi', color: '#2f7df0', moods: ['bonne-humeur', 'jazz-hip-hop', 'studieux', 'lo-fi', 'sur-la-route'], weekend: ['bonne-humeur', 'sur-la-route', 'jazz-hip-hop', 'bossa-nova', 'soul-douce'] },
+    soir: { label: 'soir', color: '#a14a8c', moods: ['jazz-du-soir', 'soul-douce', 'coin-du-feu', 'jazz-hip-hop', 'bossa-nova'] },
+    nuit: { label: 'nuit', color: '#3b4a9c', moods: ['lo-fi', 'jazz-du-soir', 'dormir', 'soul-douce', 'anti-stress'] }
+  };
+  const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+  const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
   const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch (_) { return false; } };
   const nameKey = n => radioKeyPart(n) || String(n || '').trim().toLowerCase();
@@ -22029,25 +22048,80 @@ spPaintOff();   // lignes déjà affichées avant ce script
   const bestPic = name => artistPic(name) || anyThumb(name);
   const neighbours = name => (near[name]?.rel || []).map(([n, pic]) => ({ name: n, pic })).filter(a => !blocked(a.name));
 
+  // ── Types de mix ───────────────────────────────────────────────────
+  // Le code web peut arriver avant le serveur : un mix par genre, du moment ou un radar
+  // n'est proposé que si le serveur a annoncé ce type (GET /api/mixes).
+  let kinds = lsParse(KINDS_KEY, []);
+  const supports = kind => kinds.includes(kind);
+  const ofArtist = kind => kind === 'artist' || kind === 'thisis';
+
+  /** Moment en cours. La nuit appartient au jour où elle a commencé : rien ne change à minuit. */
+  function moment(now = new Date()) {
+    const h = now.getHours(), d = new Date(now);
+    if (h < 5) d.setDate(d.getDate() - 1);
+    const slot = h < 5 || h >= 22 ? 'nuit' : h < 12 ? 'matin' : h < 18 ? 'apres-midi' : 'soir', m = MOMENTS[slot];
+    return { slot, day: isoDay(d), label: `${JOURS[d.getDay()]} ${m.label}`, color: m.color, moods: (d.getDay() % 6 === 0 && m.weekend) || m.moods };
+  }
+  /** Durée de vie d'une sélection : un jour, un moment de la journée, ou d'un vendredi à l'autre. */
+  function period(kind) {
+    if (kind === 'moment') { const m = moment(); return `${m.day}-${m.slot}`; }
+    if (kind !== 'radar') return moodToday();
+    const d = new Date();
+    d.setDate(d.getDate() - (d.getDay() + 2) % 7);
+    return isoDay(d);
+  }
+  const tasteMixes = () => lsParse(TASTES_KEY, {}).items?.filter(m => supports(m.kind) && mixExists(m.kind, m.key) && m.artists.some(n => !blocked(n))) || [];
+  const tasteMix = (kind, key) => lsParse(TASTES_KEY, {}).items?.find(m => m.kind === kind && m.key === String(key));
+  const station = (kind, key) => (kind === 'genre' ? GENRE_RADIOS : kind === 'decade' ? DECADE_RADIOS : []).find(x => x.id === String(key));
+  const radarReady = () => supports('radar') && lsParse(RADAR_KEY, {}).none !== moodToday() && !!savedMix('radar', 'semaine', true);
+
+  function mixExists(kind, key) {
+    if (ofArtist(kind)) return !!key && !blocked(key);
+    if (kind === 'daily') return mixArtists(kind, key).length > 0;
+    if (kind === 'radar') return radarReady();
+    return supports(kind) && (kind === 'moment' || !!station(kind, key));
+  }
   function mixArtists(kind, key) {
-    if (kind !== 'daily') return [key];
-    return (dailyGroups()[key - 1] || []).filter(n => !blocked(n));
+    const names = ofArtist(kind) ? [key]
+      : kind === 'daily' ? dailyGroups()[key - 1]
+      : kind === 'genre' || kind === 'decade' ? tasteMix(kind, key)?.artists
+      : savedMix(kind, key, true)?.artists;
+    return ofArtist(kind) ? names : (names || []).filter(n => !blocked(n));
+  }
+  function mixColor(kind, key) {
+    if (kind === 'daily') return DAILY_COLORS[(Number(key) - 1) % DAILY_COLORS.length] || DAILY_COLORS[0];
+    return kind === 'moment' ? moment().color : kind === 'radar' ? '#b9e37a' : station(kind, key)?.color || radioColor(key);
+  }
+  function mixPic(kind, key) {
+    if (kind === 'moment') return '';
+    const names = mixArtists(kind, key);
+    if (ofArtist(kind) || kind === 'daily') return names.map(bestPic).find(Boolean) || '';
+    // La photo reçue est celle du premier artiste : bloqué depuis, elle ne sert plus.
+    const m = kind === 'radar' ? savedMix(kind, key, true) : tasteMix(kind, key);
+    return (m && !blocked(m.artists[0]) && (m.picture || m.cover)) || names.map(bestPic).find(Boolean) || station(kind, key)?.pic || '';
   }
   /** Artistes annoncés : ceux du mix déjà construit, sinon ceux que le serveur y mettra d'office. */
   function mixNames(kind, key) {
     const saved = savedMix(kind, key);
     if (saved) return saved.artists.filter(n => !blocked(n)).slice(0, 3);
     const base = mixArtists(kind, key);
+    if (!ofArtist(kind) && kind !== 'daily') return base.slice(0, 3);
     const out = [...base];
     neighbours(base[0]).forEach(a => { if (out.length < 3 && !out.some(n => nameKey(n) === nameKey(a.name))) out.push(a.name); });
     return out.slice(0, 3);
   }
   function mixSub(kind, key) {
     if (kind === 'thisis') return `Les titres populaires de ${key}, réunis dans une playlist.`;
+    if (kind === 'moment') return 'Ta journée dans une playlist.';
+    if (kind === 'radar') return 'Découvrez l’actu musicale de vos artistes et des singles sélectionnés pour vous.';
     const names = mixNames(kind, key);
+    if (!names.length) return 'Choisie d’après tes écoutes.';
     return names.length > 2 ? `${names.join(', ')} et bien plus` : `${list3(names)} et des artistes proches`;
   }
-  function mixTitle(kind, key) { return kind === 'daily' ? `Daily Mix ${key}` : kind === 'thisis' ? `This Is ${key}` : `Mix ${key}`; }
+  function mixTitle(kind, key) {
+    return kind === 'daily' ? `Daily Mix ${key}` : kind === 'thisis' ? `This Is ${key}` : kind === 'moment' ? 'Au fil du jour' : kind === 'radar' ? 'Radar des sorties'
+      : `Mix ${kind === 'decade' ? `Années ${key}` : station(kind, key)?.label || key}`;
+  }
 
   // Daily Mix : jusqu'à 4 groupes d'artistes proches, choisis une fois par jour.
   let _daily = null;
@@ -22114,7 +22188,7 @@ spPaintOff();   // lignes déjà affichées avant ce script
     if (e.t === 'track') return { ...e, name: decodeEntities(e.track.title), line: `Titre • ${cleanArtistName(e.track.channel)}` };
     if (e.t === 'mix') {
       const i = e.k.indexOf(':'), kind = e.k.slice(0, i), key = e.k.slice(i + 1);
-      if (!mixArtists(kind, key).length || blocked(key)) return null;
+      if (!mixExists(kind, key)) return null;
       return { ...e, kind, key, name: mixTitle(kind, key), line: 'Playlist • SEVENZ' };
     }
     return null;
@@ -22144,14 +22218,15 @@ spPaintOff();   // lignes déjà affichées avant ce script
   const fit = (name, max, min, room, unit) => `${Math.max(min, Math.min(max, Math.round(room / Math.max(1, String(name).length) * 10) / 10))}${unit}`;
 
   window.mixCoverHtml = (kind, key, label, picture) => {
-    const pic = picture || (kind === 'daily' ? mixArtists(kind, key).map(bestPic).find(Boolean) : bestPic(key)) || '';
-    const color = kind === 'daily' ? DAILY_COLORS[(Number(key) - 1) % DAILY_COLORS.length] || DAILY_COLORS[0] : radioColor(key);
+    const pic = picture || mixPic(kind, key);
+    const color = mixColor(kind, key);
     const logo = '<img class="spa-mix-logo" src="sevenz-icone-192.png" alt="">';
+    if (kind === 'moment') return `<span class="spa-cover spa-mix spa-moment ${moment().slot}" aria-hidden="true">${logo}<span class="spa-moment-n">${esc(label || mixTitle(kind, key))}</span></span>`;
     const inner = kind === 'thisis'
       ? `<span class="spa-this-k">This Is</span>${img(pic, 500)}<span class="spa-this-n" style="font-size:${fit(label || key, 13, 5.5, 165, 'cqw')}">${esc(label || key)}</span>`
       : kind === 'daily'
         ? `${img(pic, 500)}${logo}<span class="spa-mix-tag">${esc(label || 'Daily Mix')}</span><span class="spa-mix-num">${esc(String(key).padStart(2, '0'))}</span>`
-        : `${img(pic, 500)}${logo}<span class="spa-mix-tick"></span><span class="spa-mix-band">${esc(label || `Mix ${key}`)}</span>`;
+        : `${img(pic, 500)}${logo}<span class="spa-mix-tick"></span><span class="spa-mix-band">${esc(label || mixTitle(kind, key))}</span>`;
     return `<span class="spa-cover spa-mix${kind === 'thisis' ? ' spa-this' : ''}" style="--mix-color:${color}" aria-hidden="true">${inner}</span>`;
   };
   /** Pochette de radio : photo ronde de l'artiste entre deux voisins, nom en gros. */
@@ -22245,11 +22320,23 @@ spPaintOff();   // lignes déjà affichées avant ce script
     grid: () => `<div class="mobile-quick-grid">${gridItems().map(e => `<button type="button" class="mobile-quick-card spa-quick" data-spa="${reg(e)}">
         <span class="mobile-quick-cover">${e.t === 'playlists' ? '<span class="spa-cover"><i class="ti ti-playlist"></i></span>' : cover(e)}</span>
         <span class="mobile-quick-label">${esc(e.name)}</span><span class="spa-dots" aria-hidden="true"><i></i><i></i><i></i></span></button>`).join('')}</div>`,
-    mixes: () => (mixesReady() ? section('Vos mix préférés', taste().slice(0, 8).map(n => card(mixItem('artist', n), mixSub('artist', n)))) : ''),
+    mixes: () => {
+      if (!mixesReady()) return '';
+      const list = taste().slice(0, 8).map(n => mixItem('artist', n));
+      tasteMixes().forEach((m, i) => list.splice(1 + i * 2, 0, mixItem(m.kind, m.key)));   // mêlés aux mix d'artiste
+      return section('Vos mix préférés', list.map(e => card(e, mixSub(e.kind, e.key))));
+    },
     recents: () => section('Récents', recentItems(12).map(e => namedCard(e, e.line, 'spa-small')), '<button type="button" class="spa-more-link" onclick="openMix(\'recents\')">Tout afficher</button>', 'small'),
     radios: () => section('Radios recommandées', played().length >= 5 ? S._radios.map((r, i) => homeRadioCard(r, i)) : []),
     old: () => { const l = S._oldFavs || []; return section('Réécoutez vos anciens favoris', l.length < 3 ? [] : l.map((t, i) => (blocked(t.channel) ? '' : homeTrackCard(t, i, 'old'))), '', 'tracks'); },
-    daily: () => (mixesReady() ? section('Conçu pour toi', dailyGroups().map((_, i) => card(mixItem('daily', i + 1), mixSub('daily', i + 1)))) : ''),
+    daily: () => (mixesReady() ? section('Conçu pour toi', [...dailyGroups().map((_, i) => mixItem('daily', i + 1)), ...(radarReady() ? [mixItem('radar', 'semaine')] : [])]
+      .map(e => card(e, mixSub(e.kind, e.key)))) : ''),
+    moment: () => {
+      if (!supports('moment')) return '';
+      const now = moment();
+      return section(`Bande-son de votre ${now.label}`, [card(mixItem('moment', 'jour'), mixSub('moment')),
+        ...(moodsReady() ? now.moods : []).map(id => resolve({ t: 'mood', k: id })).filter(Boolean).map(e => card(e, e.mood.sub))]);
+    },
     fans: () => {
       const names = taste().slice(0, 6), n = names[dayIndex() % names.length];
       if (!n || !mixesReady()) return '';
@@ -22288,7 +22375,7 @@ spPaintOff();   // lignes déjà affichées avant ce script
   };
   const GROUPS = {
     grid: ['grid'],
-    top: ['mixes', 'recents', 'radios', 'old', 'daily', 'news', 'fans', 'big'],
+    top: ['mixes', 'recents', 'radios', 'old', 'daily', 'moment', 'news', 'fans', 'big'],
     bottom: ['albums', 'playlists', 'best']
   };
   const build = name => { try { return rows[name](); } catch (e) { console.warn('[accueil]', name, e); return ''; } };
@@ -22354,16 +22441,55 @@ spPaintOff();   // lignes déjà affichées avant ce script
   };
   async function updateAll() {
     forget();
-    if (!mixesReady() && !_checked) {
-      // Serveur pas encore à jour (404) : pas de mix aujourd'hui, le reste vit sans.
+    if (!_checked) {
+      // Une fois par lancement : ce que le serveur sait construire. Pas encore à jour (404) :
+      // pas de mix aujourd'hui, le reste vit sans.
       const res = await fetch(`${PROXY_URL}/mixes`, { signal: proxySignal() });
       _checked = res.ok || res.status === 404;
-      if (res.ok) { store('sevenz_mixes_ready', 1); refresh('grid', 'mixes', 'fans', 'big', 'best'); }
+      if (_checked) {
+        const known = res.ok && (await res.json()).kinds, first = res.ok && !mixesReady();
+        kinds = Array.isArray(known) ? known : [];
+        store(KINDS_KEY, kinds);
+        if (first) { store('sevenz_mixes_ready', 1); refresh('grid', 'mixes', 'fans', 'big', 'best'); }
+        refresh('moment');
+      }
     }
     if (mixesReady()) await updateNear();
     await updatePics();
     await updateNews();
+    await updateTastes();
+    await updateRadar();
   }
+  /** Goûts envoyés au serveur, artistes bloqués exclus. */
+  const weights = () => moodTaste().filter(a => !blocked(a.name));
+  /** Genres et décennies qui méritent un mix, revus une fois par semaine. */
+  async function updateTastes() {
+    if (!supports('genre') || lsParse(TASTES_KEY, {}).at > Date.now() - TASTES_DAYS * DAY) return;
+    const artists = weights();
+    if (artists.length < 2) return;
+    const res = await fetch(`${PROXY_URL}/mixes/picks`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: proxySignal(),
+      body: JSON.stringify({ artists, shown: taste().slice(0, 8) })
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const items = (await res.json()).mixes || [];
+    // Rien trouvé : les goûts sont encore minces, on redemandera demain.
+    store(TASTES_KEY, { at: Date.now() - (items.length ? 0 : TASTES_DAYS - 1) * DAY, items });
+    refresh('mixes');
+  }
+  /** Le Radar est le seul mix préparé d'avance : sans lui, on ne sait pas s'il y a assez de sorties. */
+  async function updateRadar() {
+    if (!supports('radar') || savedMix('radar', 'semaine') || lsParse(RADAR_KEY, {}).none === moodToday()) return;
+    try { await buildMix('radar', 'semaine'); } catch (e) { console.warn('[accueil] radar', e.message); }
+    refresh('daily');
+  }
+  // App rouverte à un autre moment de la journée : la bande-son suit.
+  let _slot = period('moment');
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || _slot === period('moment')) return;
+    _slot = period('moment');
+    refresh('moment');
+  });
   async function updateNear() {
     const old = Date.now() - NEAR_DAYS * DAY;
     const names = taste().slice(0, 16).filter(n => !(near[n]?.at > old)).slice(0, 12);
@@ -22420,12 +22546,13 @@ spPaintOff();   // lignes déjà affichées avant ce script
   const mixes = () => (_saved = _saved || lsParse(MIXES_KEY, {}));
   function savedMix(kind, key, anyDay) {
     const m = mixes()[`${kind}:${key}`];
-    return m?.tracks?.length && (anyDay || m.day === moodToday()) ? m : null;
+    return m?.tracks?.length && (anyDay || m.day === period(kind)) ? m : null;
   }
   function saveMixes() {
-    // Les plus récents seulement ; stockage plein : on en garde de moins en moins.
+    // Les plus récents seulement, et le Radar, qui sert toute la semaine ; stockage plein : on en garde de moins en moins.
+    const kept1st = ([id]) => (id.startsWith('radar:') ? 1 : 0);
     for (let n = MIXES_MAX; n > 0; n = Math.floor(n / 2)) {
-      const kept = Object.fromEntries(Object.entries(mixes()).sort((a, b) => b[1].at - a[1].at).slice(0, n));
+      const kept = Object.fromEntries(Object.entries(mixes()).sort((a, b) => kept1st(b) - kept1st(a) || b[1].at - a[1].at).slice(0, n));
       if (store(MIXES_KEY, kept)) { if (n === MIXES_MAX) _saved = kept; return; }
     }
   }
@@ -22440,20 +22567,23 @@ spPaintOff();   // lignes déjà affichées avant ce script
   }
   const _building = new Map();
   function buildMix(kind, key) {
-    const id = `${kind}:${key}`;
+    const id = `${kind}:${key}:${period(kind)}`;
     if (savedMix(kind, key)) return Promise.resolve(savedMix(kind, key));
     if (!_building.has(id)) _building.set(id, fetchMix(kind, key).finally(() => _building.delete(id)));
     return _building.get(id);
   }
   async function fetchMix(kind, key) {
-    const artists = mixArtists(kind, key);
-    if (!artists.length) throw new Error('mix inconnu');
+    if (kind !== 'radar' && !mixExists(kind, key)) throw new Error('mix inconnu');
+    const byTaste = !ofArtist(kind) && kind !== 'daily', day = period(kind);
+    const followed = new Set(lsParse('sevenz_followed_artists', []).map(nameKey)), isFollowed = n => followed.has(nameKey(n));
+    const artists = kind === 'radar' ? [...taste().filter(isFollowed), ...taste().filter(n => !isFollowed(n))].slice(0, 20)
+      : kind === 'moment' ? [] : mixArtists(kind, key);
     const hidden = lsParse('sevenz_blocked_artists', []);
     const res = await fetchWithRetry(`${PROXY_URL}/mixes/build`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        kind, artists,
-        likedTracks: kind === 'thisis' ? [] : S.favorites.slice(-250).map(t => ({
+        kind, artists, ...(byTaste ? { key: kind === 'moment' ? moment().slot : key, taste: weights(), until: kind === 'radar' ? day : undefined } : {}),
+        likedTracks: kind === 'thisis' || kind === 'radar' ? [] : S.favorites.slice(-250).map(t => ({
           title: decodeEntities(t.title), artist: cleanArtistName(t.channel), album: t.album || '', duration: t.duration || null, image: t.thumb || ''
         })).filter(t => !blocked(t.artist)),
         blockedArtists: Array.isArray(hidden) ? hidden.map(a => a?.name || a).filter(a => typeof a === 'string') : [],
@@ -22461,10 +22591,11 @@ spPaintOff();   // lignes déjà affichées avant ce script
         recentKeys: (savedMix(kind, key, true)?.tracks || []).map(t => t.normalizedKey)
       })
     });
+    if (kind === 'radar' && res.status === 404) store(RADAR_KEY, { none: moodToday() });   // semaine creuse : pas de carte
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const d = await res.json();
     if (!d.tracks?.length) throw new Error('sélection vide');
-    const saved = { day: moodToday(), at: Date.now(), cover: d.cover || '', artists: d.artists || [], tracks: d.tracks };
+    const saved = { day, at: Date.now(), cover: d.cover || '', artists: d.artists || [], tracks: d.tracks };
     mixes()[`${kind}:${key}`] = saved;
     saveMixes();
     return saved;
@@ -22518,8 +22649,9 @@ spPaintOff();   // lignes déjà affichées avant ce script
   }
   function renderMix(state) {
     const { kind, key, tracks, cover: pic } = _mix;
-    const ready = state === 'ready', title = mixTitle(kind, key), artists = mixArtists(kind, key);
-    view.style.setProperty('--rp-color', kind === 'daily' ? DAILY_COLORS[(key - 1) % 4] || DAILY_COLORS[0] : radioColor(key));
+    const ready = state === 'ready', title = mixTitle(kind, key), names = kind === 'moment' && ready ? mixNames(kind, key) : [];
+    const desc = names.length ? `Pour ton ${moment().label} : ${names.join(', ')} et bien plus` : mixSub(kind, key);
+    view.style.setProperty('--rp-color', mixColor(kind, key));
     const body = ready ? tracks.map((t, i) => `
       <div class="rp-row" data-mix-row="${i}" role="button" tabindex="0">
         <div class="rp-row-thumb"><img src="${esc(dzImg(t.thumb, 250))}" alt="" loading="lazy" onerror="this.remove()"></div>
@@ -22534,10 +22666,10 @@ spPaintOff();   // lignes déjà affichées avant ce script
         <span class="rp-sticky-title">${esc(title)}</span>
         ${ready ? '<button class="rp-play rp-play-sm" data-mix-act="play"></button>' : ''}
       </div>
-      <div class="rp-hero"><button class="rp-back rp-back-top" onclick="spaBack()" aria-label="Retour">${CHEVRON}</button>${mixCoverHtml(kind, key, '', artistPic(artists[0]) || pic)}</div>
+      <div class="rp-hero"><button class="rp-back rp-back-top" onclick="spaBack()" aria-label="Retour">${CHEVRON}</button>${mixCoverHtml(kind, key, '', (ofArtist(kind) || kind === 'daily') && (artistPic(mixArtists(kind, key)[0]) || pic))}</div>
       <div class="rp-meta">
         <h1 class="rp-title">${esc(title)}</h1>
-        <p class="rp-desc">${esc(mixSub(kind, key))}</p>
+        <p class="rp-desc">${esc(desc)}</p>
         <div class="rp-owner"><img src="sevenz-icone-192.png" alt=""><span>${kind === 'thisis' ? 'SEVENZ' : 'Conçue pour toi'}</span></div>
         <div class="rp-info">${ready ? [plural(tracks.length, 'titre'), radioDuration(tracks)].filter(Boolean).join(' · ') : '&nbsp;'}</div>
       </div>
@@ -22556,24 +22688,25 @@ spPaintOff();   // lignes déjà affichées avant ce script
   }
 
   // Lecture. Même garde par référence que la radio : toute autre lecture remplace S.queue.
-  const isQueue = (kind, key) => !!S._mixQueue && S.queue === S._mixQueue.queue && S._mixQueue.id === `${kind}:${key}`;
+  // `day` : la sélection affichée, qui peut avoir changé depuis (moment suivant, lendemain).
+  const isQueue = (kind, key, day) => !!S._mixQueue && S.queue === S._mixQueue.queue && S._mixQueue.id === `${kind}:${key}` && (!day || S._mixQueue.day === day);
   function play(m, i) {
     if (!m?.tracks[i]) return;
     S.radioMode = false;
     S.queue = m.tracks.slice();
-    S._mixQueue = { id: `${m.kind}:${m.key}`, queue: S.queue };
+    S._mixQueue = { id: `${m.kind}:${m.key}`, day: m.day, queue: S.queue };
     setQueueSource('mix', mixTitle(m.kind, m.key), [m.kind, m.key]);
     if (S.queue[i].id) playTrack(i); else resolveAndPlay(i);
   }
   /** Premier titre que la lecture ne sauterait pas (injouable, non diffusé). */
   const firstPlayable = m => Math.max(0, m.tracks.findIndex(t => !(typeof trackSkipped === 'function' ? trackSkipped(t) : t.dead)));
   function togglePlayMix(m) {
-    if (isQueue(m.kind, m.key) && S.currentTrack) togglePlay(); else play(m, firstPlayable(m));
+    if (isQueue(m.kind, m.key, m.day) && S.currentTrack) togglePlay(); else play(m, firstPlayable(m));
   }
 
   // ⊕ : la sélection du jour devient une playlist ordinaire, qui ne bougera plus.
   function savedPlaylist(kind, key) {
-    const day = savedMix(kind, key)?.day || moodToday();
+    const day = savedMix(kind, key)?.day || period(kind);
     return S.playlists.find(p => p.mix?.id === `${kind}:${key}` && p.mix.day === day) || null;
   }
   function syncSave() {
@@ -22586,13 +22719,14 @@ spPaintOff();   // lignes déjà affichées avant ce script
   }
   function createPlaylist(m) {
     let name = mixTitle(m.kind, m.key);
+    if (m.kind === 'moment') name += ` · ${JOURS[new Date(`${m.day.slice(0, 10)}T12:00`).getDay()]} ${MOMENTS[m.day.slice(11)].label}`;
     if (S.playlists.some(p => p.name === name)) {   // la date distingue deux sélections du même mix
       const [, month, day] = m.day.split('-').map(Number);
       name += ` · ${day} ${MOIS_FR[month - 1].toLowerCase()}`;
     }
     const pl = createPlaylistFromTracks(m.tracks, {
       name, description: m.kind === 'thisis' ? 'This Is · SEVENZ' : 'Mix · Conçue pour toi',
-      cover: dzImg(artistPic(mixArtists(m.kind, m.key)[0]) || m.cover, 500), extra: { mix: { id: `${m.kind}:${m.key}`, day: m.day } }
+      cover: dzImg((ofArtist(m.kind) || m.kind === 'daily' ? artistPic(mixArtists(m.kind, m.key)[0]) || m.cover : mixPic(m.kind, m.key)) || '', 500), extra: { mix: { id: `${m.kind}:${m.key}`, day: m.day } }
     });
     syncSave();
     return pl;
@@ -22624,19 +22758,19 @@ spPaintOff();   // lignes déjà affichées avant ce script
     }
   }
   function openMixMenu(kind, key) {
-    const artists = mixArtists(kind, key), who = artists[0];
+    const who = mixArtists(kind, key)[0];
     const run = fn => async () => { const m = await ready(kind, key); if (m) fn(m); };
     const saved = savedPlaylist(kind, key);
     _openSheet({
-      label: `Options pour ${mixTitle(kind, key)}`, cover: dzImg(artistPic(who), 250), icon: 'ti-music',
+      label: `Options pour ${mixTitle(kind, key)}`, cover: dzImg(ofArtist(kind) || kind === 'daily' ? artistPic(who) : mixPic(kind, key), 250), icon: kind === 'moment' ? 'ti-sun' : 'ti-music',
       title: mixTitle(kind, key), sub: 'Playlist • SEVENZ',
       items: [
         saved ? { icon: 'ti-circle-check-filled', label: 'Ouvrir la playlist enregistrée', on: true, run: () => openPlaylist(saved.id) }
           : { icon: 'ti-circle-plus', label: 'Ajouter à Bibliothèque', run: run(m => { saveMix(m); refresh('big'); }) },
         { icon: 'ti-circle-arrow-down', label: 'Télécharger', run: run(downloadMix) },
         { icon: 'ti-arrows-shuffle', label: 'Lecture aléatoire', run: run(m => playListShuffled(m.tracks, i => play(m, i))) },
-        kind !== 'daily' && { icon: 'ti-user', label: 'Accéder à l’artiste', run: () => openArtistPage(who) },
-        kind !== 'daily' && { icon: 'ti-broadcast', label: 'Accéder à la radio de l’artiste', run: () => startRadio(who, radioSeedTitleForArtist(who), { kind: 'artist' }) }
+        ofArtist(kind) && { icon: 'ti-user', label: 'Accéder à l’artiste', run: () => openArtistPage(who) },
+        ofArtist(kind) && { icon: 'ti-broadcast', label: 'Accéder à la radio de l’artiste', run: () => startRadio(who, radioSeedTitleForArtist(who), { kind: 'artist' }) }
       ]
     });
   }
@@ -22757,7 +22891,7 @@ spPaintOff();   // lignes déjà affichées avant ce script
       if (on) title.insertAdjacentHTML('afterbegin', '<span class="rp-eq" aria-hidden="true"><i></i><i></i><i></i></span>');
       else title.querySelector('.rp-eq')?.remove();
     });
-    const now = isQueue(_mix.kind, _mix.key) && !!S.currentTrack && S.isPlaying;
+    const now = isQueue(_mix.kind, _mix.key, _mix.day) && !!S.currentTrack && S.isPlaying;
     view.querySelectorAll('[data-mix-act="play"]').forEach(btn => {
       const state = now ? 'pause' : 'play';
       if (btn.dataset.state === state) return;

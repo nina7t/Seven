@@ -5441,7 +5441,7 @@ document.addEventListener('keydown', e => {
       <span id="offlineBadge" style="display:none;margin-left:8px;font-size:10px;background:#4CAF50;color:#fff;padding:2px 6px;border-radius:4px"><i class="ti ti-wifi-off"></i> Offline</span>
     </div>
     <button class="player-device" onclick="event.stopPropagation();openAudioOutputPicker()" title="Appareils disponibles" aria-label="Appareils disponibles"><i class="ti ti-device-speaker"></i></button>
-    <button class="player-like" id="playerLike" onclick="event.stopPropagation()"><i class="ti ti-heart"></i></button>
+    <button class="player-like" id="playerLike" onclick="event.stopPropagation()" aria-label="Ajouter aux titres likés"><i class="ti ti-circle-plus"></i></button>
   </div>
 
   <div class="player-center">
@@ -6102,10 +6102,6 @@ body:not(.audio-playing) .artist-track.playing .artist-track-title::before,
     flex: 1; min-width: 0; max-width: none; text-align: center;
     font: 700 13px/1.25 var(--font); color: #fff;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  :root .np-context::before {
-    content: 'En lecture depuis'; display: block;
-    font-size: 11px; font-weight: var(--fw-medium); letter-spacing: 0; color: #ffffffb3;
   }
 
   :root .np-artwork-wrap {
@@ -7074,6 +7070,14 @@ button, input, textarea, select { font: inherit; color: inherit; letter-spacing:
 <div id="now-playing-overlay">
   <div class="np-drag-handle" onclick="closeNowPlaying()"></div>
 
+  <!-- Barre collante : titre, ⊕ et lecture quand on défile sous les commandes. -->
+  <div class="np-stick" id="npStick"><div class="np-stick-in">
+    <div class="np-stick-text"><span id="npStickTitle"></span> <span class="np-stick-by" id="npStickArtist"></span></div>
+    <button type="button" class="np-stick-btn np-stick-like" id="npStickLike" onclick="toggleLike()" aria-label="Ajouter aux titres likés"><i class="ti ti-circle-plus"></i></button>
+    <button type="button" class="np-stick-btn" id="npStickPlay" onclick="togglePlay()" aria-label="Lecture ou pause"><i class="ti ti-player-play-filled"></i></button>
+    <div class="np-stick-bar"><div id="npStickFill"></div></div>
+  </div></div>
+
   <div class="np-artwork-wrap">
     <img id="np-artwork" class="np-artwork" style="display:none" alt="">
     <div id="np-artwork-placeholder" class="np-artwork-placeholder"><i class="ti ti-music"></i></div>
@@ -7081,7 +7085,7 @@ button, input, textarea, select { font: inherit; color: inherit; letter-spacing:
 
   <div class="np-top-actions">
     <button class="icon-btn" onclick="closeNowPlaying()" title="Réduire" aria-label="Réduire le lecteur"><i class="ti ti-chevron-down"></i></button>
-    <span class="np-context" id="np-context">Lecture en cours</span>
+    <button type="button" class="np-context" id="np-context"><small id="np-context-from">Lecture en cours</small><b id="np-context-name"></b></button>
     <button class="icon-btn" onclick="openNowPlayingOptions()" title="Plus d’options" aria-label="Plus d’options"><i class="ti ti-dots"></i></button>
   </div>
 
@@ -7093,8 +7097,8 @@ button, input, textarea, select { font: inherit; color: inherit; letter-spacing:
         <p class="np-artist" id="np-artist">—</p>
       </div>
       <div class="np-feedback">
-        <button class="np-feedback-btn" onclick="dislikeCurrentTrack()" title="Ne plus recommander" aria-label="Ne plus recommander ce titre"><i class="ti ti-x"></i></button>
-        <button class="np-feedback-btn add" id="np-like-btn" onclick="toggleLike()" title="Ajouter aux favoris" aria-label="Ajouter aux favoris"><i class="ti ti-heart"></i></button>
+        <button class="np-feedback-btn" id="npHideBtn" onclick="hideCurrentTrack()" aria-label="Ne plus recommander ce titre"><i class="ti ti-x"></i></button>
+        <button class="np-feedback-btn add" id="np-like-btn" onclick="toggleLike()" aria-label="Ajouter aux titres likés"><i class="ti ti-circle-plus"></i></button>
       </div>
     </div>
 
@@ -7118,11 +7122,15 @@ button, input, textarea, select { font: inherit; color: inherit; letter-spacing:
 
     <div class="np-bottom-bar">
       <button class="np-bottom-btn" onclick="openAudioOutputPicker()" title="Appareils disponibles" aria-label="Appareils disponibles"><i class="ti ti-device-speaker"></i></button>
-      <button class="np-bottom-btn" onclick="shareCurrentTrack()" title="Partager" aria-label="Partager"><i class="ti ti-share-3"></i></button>
+      <button class="np-bottom-btn np-timer" id="npTimerBtn" onclick="openSleepTimer()" title="Minuteur" aria-label="Minuteur"><svg class="sp-timer" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 2h5M12 9v5"/><circle cx="12" cy="14" r="7.6"/></svg></button>
+      <button class="np-bottom-btn" onclick="shareCurrentTrack()" title="Partager" aria-label="Partager"><i class="ti ti-share-2"></i></button>
       <button class="np-bottom-btn" onclick="openQueueManager()" title="File d’attente" aria-label="File d’attente"><i class="ti ti-list"></i></button>
     </div>
 
-    <button class="np-lyrics-card" onclick="openLyricsPanel()" aria-label="Afficher les paroles"><span class="np-lyrics-head">Paroles <i class="ti ti-arrows-maximize"></i></span><span class="np-lyrics-preview" id="npLyricsPreview" aria-hidden="true"></span></button>
+    <section class="np-card np-about" id="npAbout" aria-label="À propos de l’artiste" hidden></section>
+    <section class="np-lyrics-card" id="npLyricsCard" aria-label="Aperçu des paroles"><h3 class="np-lyrics-head">Aperçu des paroles</h3><div class="np-lyrics-preview" id="npLyricsPreview"></div><button type="button" class="np-lyrics-open" onclick="event.stopPropagation();openLyricsPanel()">Afficher les paroles</button></section>
+    <section class="np-card np-discover" id="npDiscover" hidden></section>
+    <section class="np-card np-credits" id="npCredits" aria-label="Crédits" hidden></section>
   </div>
 </div>
 
@@ -7437,6 +7445,7 @@ function savePlayerState() {
     position: getPlayerTime() || 0,
     duration: getPlayerDuration() || 0,
     playing: S.isPlaying,
+    ...(typeof queueMemo === 'function' ? queueMemo() : {}),   // source de la file, titres ajoutés à la main
     ts: Date.now()
   })); } catch (e) { console.warn('[Player] état non sauvegardé :', e?.name || e); }
 }
@@ -7469,6 +7478,10 @@ async function restorePlayerState() {
     if (idx < 0) { S.queue.unshift(st.track); idx = 0; }
     if (st.playlistId) S._queuePl = { id: st.playlistId, queue: S.queue };
     S.currentIndex = (S.queue[st.index]?.id === st.track.id) ? st.index : idx;
+    // Source de la file et titres ajoutés à la main (queueMemo, bloc sp-lecteur-js).
+    const decale = S.queue.length - (st.queue?.length || 0);
+    S._userQueued = new WeakSet((st.userQueued || []).map(i => S.queue[i + decale]).filter(Boolean));
+    S._queueSource = st.source ? { ...st.source, queue: S.queue } : null;
     syncPlayingMarkers();
     document.getElementById('playerTitle').textContent = decodeEntities(st.track.title);
     setArtistField('playerArtist', st.track.channel, '-', st.track.title);
@@ -8008,6 +8021,7 @@ async function doSearch(query) {
 
     // File de lecture : id (videoId) volontairement null, résolu au clic.
     S.queue = results.map(metaToQueueItem);
+    setQueueSource('search', query);
 
     resultsEl.innerHTML = searchResultsHead(query) + `
       <div class="search-results-list" id="srList">
@@ -8681,6 +8695,7 @@ function syncPlayingMarkers() {
   });
   if (typeof syncMoodPage === 'function') syncMoodPage();
   if (typeof syncMixPlaying === 'function') syncMixPlaying();
+  if (typeof syncQueueSheet === 'function') syncQueueSheet();
   document.querySelectorAll('.album-track, .result-item').forEach(row => {
     const name = norm(row.querySelector('.album-track-title, .result-title')?.textContent);
     const by = norm(row.querySelector('.album-track-sub, .result-artist')?.textContent);
@@ -8751,7 +8766,7 @@ function updatePlayButton() {
   // partout évite qu'un des deux reste figé sur la mauvaise icône.
   const state = S.isPlaying ? 'pause' : 'play';
   document.body.classList.toggle('audio-playing', !!S.isPlaying);   // anime / fige les barres des listes
-  ['playBtn', 'np-play-btn'].forEach(id => {
+  ['playBtn', 'np-play-btn', 'npStickPlay'].forEach(id => {
     const btn = document.getElementById(id);
     if (!btn || btn.dataset.playState === state) return; // pas de réécriture inutile
     btn.dataset.playState = state;
@@ -8760,6 +8775,7 @@ function updatePlayButton() {
   if (typeof syncRadioPlayButtons === 'function') syncRadioPlayButtons();
   if (typeof syncMoodPage === 'function') syncMoodPage();
   if (typeof syncMixPlaying === 'function') syncMixPlaying();
+  if (typeof syncPlayerExtras === 'function') syncPlayerExtras();
 }
 
 // Fin de parcours : rien ne joue et rien ne pourra jouer. Sans ce point de
@@ -8992,6 +9008,7 @@ async function loadRecommendedTracks(videoId) {
         const queue = tracks.filter(t => !t.id || !disliked.has(t.id));
         if (queue.length) {
           S.queue = queue;
+          setQueueSource('radio', `Radio ${cleanArtistName(seed.channel)}`);
           S.currentIndex = 0;
           playTrack(0);
           showToast(`Radio ${cleanArtistName(seed.channel)}`);
@@ -9382,6 +9399,7 @@ async function extendQueueAhead() {
     S.queue = [...q, ...more];
     if (typeof spQueueMoved === 'function') spQueueMoved(q);
     console.log('[Queue] suite ajoutée d\'avance :', more.length, 'titres');
+    extendQueueSource(q, more, `Radio ${cleanArtistName(seed.channel)}`);
     return true;
   } catch (e) {
     console.warn('[Queue] suite indisponible', e?.message || e);
@@ -9412,9 +9430,10 @@ async function pushUpcomingToNative() {
     for (let n = 0; n < NATIVE_UPCOMING_COUNT; n++) {
       let next;
       if (S.shuffle) {
-        const libres = shuffleCandidates(vus).filter(i => S.queue[i].id);
-        if (!libres.length) break;
-        next = libres[Math.floor(Math.random() * libres.length)];
+        // Même ordre que la file affichée ; un titre pas encore résolu l'est juste après,
+        // comme en lecture dans l'ordre.
+        next = shuffleCandidates(vus)[0];
+        if (next == null) break;
       } else {
         next = nextLiveIndex(idx);
         if (next === null && S.repeat === 1) next = S.queue.findIndex(t => !trackSkipped(t));
@@ -9485,6 +9504,15 @@ function resetShuffleSeen() {
   S._shuffleSeen = new WeakSet();
   if (S.currentTrack) S._shuffleSeen.add(S.currentTrack);
 }
+// L'ordre d'aléatoire est tiré une fois par titre (une clé au hasard) au lieu d'être
+// retiré au sort à chaque passage : la file montre le vrai ordre à venir, et on peut le
+// changer à la main. Les titres ajoutés à la main passent d'abord (clés négatives).
+S._shuffleKey = new WeakMap();
+function shuffleKeyOf(t) {
+  let k = S._shuffleKey.get(t);
+  if (k == null) S._shuffleKey.set(t, k = S._userQueued?.has(t) && S.queue.indexOf(t) > S.currentIndex ? S.queue.indexOf(t) - 1e6 : Math.random());
+  return k;
+}
 // Index jouables pas encore entendus dans ce tour d'aléatoire, hors `exclude`.
 // Tour fini : on recommence si « répéter tout », sinon liste vide.
 function shuffleCandidates(exclude = new Set()) {
@@ -9492,7 +9520,13 @@ function shuffleCandidates(exclude = new Set()) {
     .map((t, i) => (!trackSkipped(t) && i !== S.currentIndex && !exclude.has(i) && !S._shuffleSeen.has(t)) ? i : -1)
     .filter(i => i >= 0);
   let libres = pick();
-  if (!libres.length && S.repeat === 1) { resetShuffleSeen(); libres = pick(); }
+  if (!libres.length && S.repeat === 1) {
+    // Nouveau tour : nouvel ordre pour les titres entendus, après ceux qui restent.
+    const tour = S._shuffleTour = (S._shuffleTour || 0) + 1;
+    S.queue.forEach(t => { if (t && S._shuffleSeen.has(t)) S._shuffleKey.set(t, tour + Math.random()); });
+    resetShuffleSeen(); libres = pick();
+  }
+  libres.sort((a, b) => shuffleKeyOf(S.queue[a]) - shuffleKeyOf(S.queue[b]));
   return libres;
 }
 
@@ -9503,8 +9537,7 @@ function computeAutoNextIndex(force = false) {
   if (S.repeat === 2 && !force) return null;       // repeat one : playNext rejoue la même
   if (S.queue.length === 0) return null;
   if (S.shuffle) {
-    const libres = shuffleCandidates();
-    return libres.length ? libres[Math.floor(Math.random() * libres.length)] : -1;
+    return shuffleCandidates()[0] ?? -1;
   }
   const next = nextLiveIndex(S.currentIndex);
   if (next !== null) return next;
@@ -9618,8 +9651,12 @@ function syncToNativeTrack(videoId) {
   if (S.currentIndex === idx && S.currentTrack?.id === videoId) return;  // déjà à jour
 
   console.log('[Native] resynchronisation sur la piste avancée sans JS :', videoId);
+  // Titres joués sans le JS (écran verrouillé) : entendus eux aussi, sinon l'aléatoire les rejouerait.
+  const joues = S.shuffle ? shuffleCandidates().filter(i => S.queue[i].id) : [];
+  joues.slice(0, joues.indexOf(idx) + 1).forEach(i => notePlayed(S.queue[i]));
   S.currentIndex = idx;
   S.currentTrack = S.queue[idx];
+  notePlayed(S.currentTrack);
   S._autoNextIndex = null;
   refreshNowPlayingUI();              // titre, artiste, pochette, favori, MediaSession, historique
   if (document.getElementById('now-playing-overlay')?.classList.contains('open')) syncNowPlaying();
@@ -9735,9 +9772,11 @@ async function loadRecommendedTracksForCrossfade(videoId) {
 
 function toggleShuffle() {
   S.shuffle = !S.shuffle;
+  S._shuffleKey = new WeakMap();
   resetShuffleSeen();
   ['shufBtn', 'np-shuf-btn', 'detailShuffle'].forEach(id => document.getElementById(id)?.classList.toggle('active', S.shuffle));
   nativeQueueChanged();
+  if (typeof syncQueueSheet === 'function') syncQueueSheet();
 }
 
 function toggleRepeat() {
@@ -9800,23 +9839,28 @@ function toggleLike() {
   syncToCloud();
   updateLikeButton();
   updateLikedCount();
+  showToast(idx >= 0 ? 'Retiré des titres likés' : 'Ajouté aux titres likés');
 }
+
+// ⊕ ajoute aux Titres likés, ✓ vert quand c'est fait, comme Spotify.
+const likeIconHtml = liked => `<i class="ti ti-circle-${liked ? 'check-filled' : 'plus'}"></i>`;
 
 function updateLikeButton() {
   if (!S.currentTrack) return;
   const key = radioTrackKey(S.currentTrack);
   const liked = S.favorites.some(f => radioTrackKey(f) === key);
   const btn = document.getElementById('playerLike');
-  btn.innerHTML = liked ? '<i class="ti ti-heart-filled"></i>' : '<i class="ti ti-heart"></i>';
+  btn.innerHTML = likeIconHtml(liked);
   btn.classList.toggle('liked', liked);
   const likeLabel = liked ? 'Retirer des titres likés' : 'Ajouter aux titres likés';
   btn.setAttribute('aria-pressed', liked); btn.setAttribute('aria-label', likeLabel);
-  const npBtn = document.getElementById('np-like-btn');
-  if (npBtn) {
-    npBtn.innerHTML = liked ? '<i class="ti ti-heart-filled"></i>' : '<i class="ti ti-heart"></i>';
+  ['np-like-btn', 'npStickLike'].forEach(id => {
+    const npBtn = document.getElementById(id);
+    if (!npBtn) return;
+    npBtn.innerHTML = likeIconHtml(liked);
     npBtn.classList.toggle('active', liked);
     npBtn.setAttribute('aria-pressed', liked); npBtn.setAttribute('aria-label', likeLabel);
-  }
+  });
 }
 
 function updateLikedCount() {
@@ -10962,6 +11006,7 @@ function suggestTap(i){
     saveRecentEntry(recentFromMeta(it));
     const tracks=_suggestItems.filter(x=>x.type==='track');
     S.queue=tracks.map(metaToQueueItem);
+    setQueueSource('search', exploreSearchInput?.value.trim());
     resolveAndPlay(tracks.indexOf(it));
   }
 }
@@ -11294,7 +11339,7 @@ function renderLibraryView(filter=libraryFilter){
     +(librarySub&&!real.length&&!query?`<div class="empty-state">${librarySub==='sevenz'?'Les playlists conçues par SEVENZ apparaîtront ici':'Les playlists que tu crées apparaîtront ici'}</div>`:'')
     +addRow;
 }
-function playLibraryFavorite(index){ S.queue=likedDisplayList().map(t=>({...t})); S.currentIndex=index; playTrack(index); }
+function playLibraryFavorite(index){ S.queue=likedDisplayList().map(t=>({...t})); setQueueSource('liked','Titres likés'); S.currentIndex=index; playTrack(index); }
 function openArtistEncoded(name){ openArtistPage(cleanArtistName(decodeURIComponent(name))); }
 
 // Aliases pour compatibilité
@@ -12227,6 +12272,7 @@ let _currentArtistName = null;
 // Le lecteur plein écran recouvre toute la page : y cliquer sur un artiste doit
 // le refermer, sinon la navigation se fait derrière l'overlay.
 function dismissNowPlayingOverlay() {
+  if (document.getElementById('queueManagerPanel')) closeQueueManager(true);
   if (document.getElementById('now-playing-overlay')?.classList.contains('open')) closeNowPlaying();
 }
 function openArtistPage(name) {
@@ -12400,6 +12446,7 @@ function toggleFollowArtist(name) {
 // Les pistes Deezer n'ont pas encore de videoId : resolveAndPlay s'en charge.
 function playArtistTrack(i) {
   S.queue = _artistTracks.slice();
+  setQueueSource('artist', _currentArtistName, _currentArtistName);
   if (S.queue[i] && !S.queue[i].id && S.queue[i].meta) resolveAndPlay(i);
   else playTrack(i);
 }
@@ -12638,6 +12685,7 @@ function libraryAlbums(history) {
 
 function playAlbumTrack(i) {
   S.queue = _albumTracks.slice();
+  if (_currentAlbum) setQueueSource('album', _currentAlbum.title, _currentAlbum.id);
   if (S.queue[i] && !S.queue[i].id && S.queue[i].meta) resolveAndPlay(i);
   else playTrack(i);
 }
@@ -12952,6 +13000,7 @@ function playFromPlaylist(plId, index) {
   S.queue = order.map(i => pl.tracks[i]);
   S.currentIndex = Math.max(0, order.indexOf(index));
   plMarkQueue(pl);
+  setQueueSource('playlist', pl.name, pl.id);
   playTrack(S.currentIndex);
 }
 
@@ -12963,6 +13012,7 @@ function playPlaylist(id) {
   S.queue = order.map(i => pl.tracks[i]); // ordre affiché ; copie de pl.tracks
   S.currentIndex = 0;
   plMarkQueue(pl);
+  setQueueSource('playlist', pl.name, pl.id);
   playTrack(0);
 }
 
@@ -13035,12 +13085,13 @@ function renderLikedView() {
 
   if (playBtn) {
     playBtn.disabled = favs.length === 0;
-    playBtn.onclick = () => { S.queue = [...favs]; playTrack(0); };
+    playBtn.onclick = () => { S.queue = [...favs]; setQueueSource('liked', 'Titres likés'); playTrack(0); };
   }
   if (shuffleBtn) {
     shuffleBtn.disabled = favs.length === 0;
     shuffleBtn.onclick = () => {
       S.queue = [...favs];
+      setQueueSource('liked', 'Titres likés');
       S.shuffle = true;
       playTrack(Math.floor(Math.random() * favs.length));
       showToast('Lecture aléatoire lancée');
@@ -14104,6 +14155,7 @@ function playSmartPlaylist(i) {
   const pl = smartPlaylists[i];
   if (!pl?.tracks?.length) return;
   S.queue = [...pl.tracks]; // copie : ne pas muter pl.tracks via la queue
+  setQueueSource('playlist', pl.name);
   S.currentIndex = 0;
   playTrack(0);
 }
@@ -16923,6 +16975,8 @@ function closeTopLayer() {
     // lecteur plein écran, de Transitions et du panneau de file d'attente.
     ['wrapStory',           'open',   () => closeWrapStory()],
     ['trackSheet',          'open',   () => closeTrackMenu()],
+    ['npTitleSheet',        'open',   () => closeSpSheet('npTitleSheet')],
+    ['npCreditsSheet',      'open',   () => closeSpSheet('npCreditsSheet')],
     // Parcours « Créer une playlist » (z-index 10030-10032).
     ['cplAdd',              'open',   () => closeAddToPlaylistScreen()],
     ['cplName',             'open',   () => closeNamePlaylist()],
@@ -17323,8 +17377,10 @@ function addTrackToQueue(track) {
   while (pos < S.queue.length && S._userQueued.has(S.queue[pos])) pos++;
   S.queue.splice(pos, 0, copy);
   S._userQueued.add(copy);
+  // Aléatoire : après les titres déjà ajoutés à la main, avant tout le reste.
+  S._shuffleKey.set(copy, (S._userQueuedSeq = (S._userQueuedSeq || 0) + 1) - 1e5);
   nativeQueueChanged();
-  if (document.getElementById('queueManagerPanel')) { closeQueueManager(true); openQueueManager(); }
+  if (typeof syncQueueSheet === 'function') syncQueueSheet();
   haptic('success');
   showToast('Ajouté à la file d’attente');
 }
@@ -17642,6 +17698,7 @@ function setSleepTimer(minutes) {
 
   if (minutes === 'track') {
     S._sleepAfterTrack = true;
+    syncPlayerExtras();
     nativeQueueChanged();   // vide la file native : sinon elle enchaîne écran verrouillé
     showToast('Arrêt à la fin de ce titre');
     return;
@@ -17656,11 +17713,12 @@ function setSleepTimer(minutes) {
       S.player?.pauseVideo?.();
     }
     S.isPlaying = false;
-    updatePlayButton();
     _sleepTimer = null;
     _sleepTimerEnd = null;
+    updatePlayButton();
     showToast('Lecture arrêtée par la minuterie');
   }, ms);
+  syncPlayerExtras();
   showToast(`Arrêt dans ${minutes} min`);
 }
 
@@ -17668,6 +17726,7 @@ function cancelSleepTimer() {
   if (_sleepTimer) { clearTimeout(_sleepTimer); _sleepTimer = null; _sleepTimerEnd = null; }
   if (S._sleepAfterTrack) { S._sleepAfterTrack = false; nativeQueueChanged(); }
   document.getElementById('sleepTimerModal')?.remove();
+  syncPlayerExtras();
   showToast('Minuterie annulée', 'info');
 }
 
@@ -17776,168 +17835,12 @@ function applyDominantColor(src) {
   });
 }
 
-// ── QUEUE MANAGER ────────────────────────────────────────────────────
-// Ferme le panneau ET son voile. Ils étaient retirés séparément : la croix
-// ne supprimait que le panneau, laissant un voile plein écran (inset:0,
-// z-index 3999) qui avalait tous les taps. Chaque réouverture en empilait un
-// de plus — au bout de deux ou trois allers-retours, l'app ne répondait plus
-// et il fallait la tuer. Les id sont libérés avant l'animation de sortie pour
-// qu'une réouverture immédiate ne tombe pas sur les anciens éléments.
-function closeQueueManager(immediat = false) {
-  const panel = document.getElementById('queueManagerPanel');
-  const voiles = document.querySelectorAll('#queueBackdrop');
-  if (!panel && !voiles.length) return;
-  voiles.forEach(v => { v.id = ''; v.remove(); });
-  if (!panel) return;
-  panel.id = '';
-  if (immediat) { panel.remove(); return; }
-  panel.style.transform = 'translateX(100%)';
-  setTimeout(() => panel.remove(), 300);
-}
-
-function openQueueManager() {
-  const dejaOuvert = !!document.getElementById('queueManagerPanel');
-  closeQueueManager();        // nettoie aussi un voile orphelin
-  if (dejaOuvert) return;     // simple bascule
-
-  const panel = document.createElement('div');
-  panel.id = 'queueManagerPanel';
-  panel.style.cssText = `
-    position:fixed; top:0; right:0; bottom:0; width:320px; max-width:100vw;
-    padding-top:var(--safe-top);
-    background:#111; border-left:1px solid rgba(255,255,255,0.1);
-    z-index:var(--z-layer-3); display:flex; flex-direction:column;
-    transform:translateX(100%); transition:transform 0.3s var(--ease-standard);
-  `;
-
-  const rows = S.queue.map((t, i) => `
-    <div class="queue-row${i === S.currentIndex ? ' queue-row-active' : ''}"
-      draggable="true" data-queue-index="${i}"
-      style="display:flex;align-items:center;gap:10px;padding:8px 16px;cursor:pointer;
-      border-radius:8px;transition:background 0.15s,border-color 0.15s;
-      ${i === S.currentIndex ? 'background:rgba(var(--accent-primary-rgb),0.12);' : ''}"
-      ondragstart="queueDragStart(event, ${i})" ondragover="queueDragOver(event)"
-      ondragleave="queueDragLeave(event)" ondrop="queueDrop(event, ${i})" ondragend="queueDragEnd()"
-      onmouseover="this.style.background='rgba(255,255,255,0.06)'"
-      onmouseout="this.style.background='${i === S.currentIndex ? 'rgba(var(--accent-primary-rgb),0.12)' : ''}'"
-      onclick="playFromQueue(${i})">
-      <i class="ti ti-grip-vertical" style="color:#888;font-size:20px;flex-shrink:0;cursor:grab;touch-action:none;padding:12px 6px;margin:-12px -6px" title="Réorganiser" onpointerdown="queueGripDown(event, ${i})" onclick="event.stopPropagation()"></i>
-      <div style="width:38px;height:38px;border-radius:5px;overflow:hidden;flex-shrink:0;background:#222">
-        ${t.thumb ? `<img src="${esc(dzImg(t.thumb, 250))}" style="width:100%;height:100%;object-fit:cover">` : `<i class="ti ti-music" style="display:flex;align-items:center;justify-content:center;height:100%;color:#666;font-size:16px"></i>`}
-      </div>
-      <div style="flex:1;min-width:0">
-        <div style="font-size:13px;font-weight:${i === S.currentIndex ? '600' : '400'};color:${i === S.currentIndex ? 'var(--accent-primary)' : '#fff'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.title)}</div>
-        <div style="font-size:11px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(cleanArtistName(t.channel))}</div>
-      </div>
-      ${i === S.currentIndex ? '<i class="ti ti-volume" style="color:var(--accent-primary);font-size:14px;flex-shrink:0"></i>' : ''}
-      ${trackMenuBtn(t, { context: 'queue', index: i })}
-    </div>
-  `).join('');
-
-  panel.innerHTML = `
-    <div style="display:flex;align-items:center;justify-content:space-between;padding:16px;border-bottom:1px solid rgba(255,255,255,0.08)">
-      <span style="font-size:16px;font-weight:700;color:#fff">File d'attente</span>
-      <div style="display:flex;gap:8px;align-items:center">
-        ${S.radioMode ? '<button onclick="closeQueueManager();navigateTo(\'radio\')" style="background:none;border:none;color:var(--accent-primary);font-size:12px;cursor:pointer" aria-label="Voir la playlist radio">Voir la radio</button>' : ''}
-        <span style="font-size:12px;color:var(--text-secondary)">${S.queue.length} titre${S.queue.length > 1 ? 's' : ''}</span>
-        <button onclick="closeQueueManager()" style="background:none;border:none;color:var(--text-secondary);font-size:20px;cursor:pointer;line-height:1" aria-label="Fermer la file d'attente">×</button>
-      </div>
-    </div>
-    <div style="flex:1;overflow-y:auto;padding:8px 0">
-      ${rows.length ? rows : '<div style="padding:40px;text-align:center;color:#666">File d\'attente vide</div>'}
-    </div>
-  `;
-
-  document.body.appendChild(panel);
-  requestAnimationFrame(() => { panel.style.transform = 'translateX(0)'; });
-
-  // Fermer sur clic backdrop
-  const backdrop = document.createElement('div');
-  backdrop.id = 'queueBackdrop';
-  backdrop.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:10029;';
-  backdrop.onclick = () => closeQueueManager();
-  document.body.insertBefore(backdrop, panel);
-}
-
-let queueDraggedIndex = null;
-
-function queueDragStart(event, index) {
-  queueDraggedIndex = index;
-  event.dataTransfer.effectAllowed = 'move';
-  event.dataTransfer.setData('text/plain', String(index));
-  requestAnimationFrame(() => { event.currentTarget.style.opacity = '0.45'; });
-}
-
-function queueDragOver(event) {
-  event.preventDefault();
-  event.dataTransfer.dropEffect = 'move';
-  document.querySelectorAll('#queueManagerPanel .queue-row').forEach(row => row.style.borderTop = '');
-  event.currentTarget.style.borderTop = '2px solid var(--accent-primary)';
-}
-
-function queueDragLeave(event) {
-  if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.style.borderTop = '';
-}
-
-function queueDragEnd() {
-  document.querySelectorAll('#queueManagerPanel .queue-row').forEach(row => {
-    row.style.opacity = '';
-    row.style.borderTop = '';
-  });
-  queueDraggedIndex = null;
-}
-
-function queueDrop(event, toIndex) {
-  event.preventDefault();
-  event.stopPropagation();
-  const fromIndex = queueDraggedIndex ?? Number(event.dataTransfer.getData('text/plain'));
-  if (!Number.isInteger(fromIndex) || fromIndex < 0 || fromIndex >= S.queue.length || fromIndex === toIndex) {
-    queueDragEnd();
-    return;
-  }
-  queueDraggedIndex = null;
-  queueMoveTrack(fromIndex, toIndex);
-}
-
-// Déplace une piste de la file (glisser-déposer souris ou poignée tactile) et prévient le lecteur natif.
-function queueMoveTrack(fromIndex, toIndex) {
-  const [movedTrack] = S.queue.splice(fromIndex, 1);
-  S.queue.splice(toIndex, 0, movedTrack);
-  if (S.currentIndex === fromIndex) S.currentIndex = toIndex;
-  else if (fromIndex < S.currentIndex && toIndex >= S.currentIndex) S.currentIndex--;
-  else if (fromIndex > S.currentIndex && toIndex <= S.currentIndex) S.currentIndex++;
-  nativeQueueChanged();
-  closeQueueManager(true);
-  openQueueManager();
-}
-
-// Poignée ⋮⋮ au doigt : la ligne suit le doigt, les autres s'écartent, un cran de vibration à chaque
-// changement de position. Le DnD HTML5 ne se déclenche pas au toucher sur un WebView.
-function queueGripDown(e, from) {
-  if (e.pointerType === 'mouse') return;
-  e.preventDefault(); e.stopPropagation();
-  const rows = [...document.querySelectorAll('#queueManagerPanel .queue-row')], row = rows[from]; if (!row) return;
-  const h = row.offsetHeight, y0 = e.clientY; let to = from;
-  const grip = e.currentTarget; grip.setPointerCapture?.(e.pointerId);
-  row.style.cssText += ';position:relative;z-index:2;background:#2a2a2a;box-shadow:0 6px 18px rgba(0,0,0,.5);transition:none;will-change:transform';
-  const move = ev => {
-    const dy = ev.clientY - y0; row.style.transform = `translateY(${dy}px)`;
-    const t = Math.max(0, Math.min(rows.length - 1, from + Math.round(dy / h)));
-    if (t !== to) { to = t; haptic('light'); }
-    rows.forEach((r, i) => { if (i !== from) r.style.transform = (from < to && i > from && i <= to) ? `translateY(${-h}px)` : (from > to && i < from && i >= to) ? `translateY(${h}px)` : ''; r.style.transition = 'transform .16s cubic-bezier(.3,0,0,1)'; });
-  };
-  const up = () => {
-    grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up);
-    if (to !== from) queueMoveTrack(from, to);
-    else rows.forEach(r => { r.style.transform = ''; r.style.boxShadow = ''; r.style.background = ''; r.style.zIndex = ''; });
-  };
-  grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
-}
-
+// ── FILE D'ATTENTE ───────────────────────────────────────────────────
+// La feuille (openQueueManager, closeQueueManager, syncQueueSheet) est dans le bloc
+// sp-lecteur-js, en fin de page.
 function playFromQueue(index) {
   S.currentIndex = index;
   playTrack(index);
-  closeQueueManager();
 }
 
 function removeFromQueue(index) {
@@ -17945,9 +17848,7 @@ function removeFromQueue(index) {
   const removed = S.queue.splice(index, 1)[0];
   if (index < S.currentIndex) S.currentIndex--;
   nativeQueueChanged();
-  // Re-render
-  closeQueueManager(true);
-  openQueueManager();
+  syncQueueSheet();
   haptic('medium');
   showToast('Retiré de la file d\'attente', 'info', removed ? { action: { label: 'Annuler', run: () => {
     // La file a pu bouger pendant les secondes d'attente : on remet le titre à sa place,
@@ -17956,8 +17857,7 @@ function removeFromQueue(index) {
     S.queue.splice(at, 0, removed);
     if (at <= S.currentIndex) S.currentIndex++;
     nativeQueueChanged();
-    // Ne rouvre pas le gestionnaire s'il a été fermé pendant que le message était affiché.
-    if (document.getElementById('queueManagerPanel')) { closeQueueManager(true); openQueueManager(); }
+    syncQueueSheet();
     haptic('light');
   } } } : undefined);
 }
@@ -19765,21 +19665,9 @@ function loadHqArtwork(imgEl, track, px) {
   imgEl.decode?.().catch(() => {});
 }
 
-// Ce bandeau affichait track.channel, c'est-à-dire la CHAÎNE YouTube : on y
-// lisait « CapturedTracks » ou « PassionPitVEVO », le nom du label qui a mis
-// la vidéo en ligne. Ça n'apprend rien sur ce qu'on écoute.
-//
-// L'app n'a pas d'état fiable « source de lecture » : il faudrait l'écrire aux
-// ~20 endroits qui remplissent S.queue, et un champ oublié afficherait une
-// source périmée — pire que pas de source du tout. On dérive donc le contexte
-// de ce qui est toujours vrai au moment du rendu.
-function nowPlayingContext() {
-  if (S.radioMode && S.radioSeed?.kind === 'track' && S.radioSeed?.title) return `Radio ${S.radioSeed.title}`;
-  if (S.radioMode && S.radioSeed?.artist) return `Radio ${S.radioSeed.artist}`;
-  const album = S.currentTrack?.album;
-  if (album) return decodeEntities(album);
-  return 'Lecture en cours';
-}
+// Le bandeau « Lecture à partir de … » et sa source : queueSource(), bloc sp-lecteur-js.
+// Règle inchangée : la source est attachée au tableau S.queue lui-même ; dès qu'une autre
+// lecture le remplace sans le dire, elle ne vaut plus rien et n'est pas affichée.
 
 // Fait défiler le titre du plein écran s'il ne tient pas dans sa ligne. À rappeler
 // quand le titre change ET quand le plein écran s'ouvre (fermé, il n'a aucune largeur).
@@ -19842,8 +19730,8 @@ function tickLyricsPreview() {
   _lyricsPreviewIdx = idx;
   const box = document.getElementById('npLyricsPreview'), card = box?.closest('.np-lyrics-card');
   if (!box) return;
-  const from = Math.max(idx, 0);
-  box.innerHTML = lines.slice(from, from + 3).map((l, i) => `<span class="np-lp-line${i === 0 && idx >= 0 ? ' is-now' : ''}">${esc(l.text)}</span>`).join('');
+  const from = Math.max(0, Math.min(idx, lines.length - 5));   // toujours 5 lignes : la carte garde sa hauteur
+  box.innerHTML = lines.slice(from, from + 5).map((l, i) => `<span class="np-lp-line${from + i === idx ? ' is-now' : ''}">${esc(l.text) || '♪'}</span>`).join('');
   card?.classList.add('has-preview');
   if (!_motionOff?.matches && box.animate) box.animate([{ opacity: .35 }, { opacity: 1 }], { duration: 220, easing: EASE_OUT });
 }
@@ -19873,7 +19761,12 @@ async function refreshLyricsPreview() {
   }
   const data = await fetchLyricsData(track);
   if (_lyricsPreviewKey !== key || _lyricsKeyOf(S.currentTrack) !== key) return;   // le titre a changé pendant la requête
-  if (!data || data.type !== 'synced') return;     // pas de paroles synchronisées : la carte reste simple
+  if (!data) return;                               // pas de paroles : pas de carte
+  if (data.type !== 'synced') {                    // paroles simples : les cinq premières lignes
+    box.innerHTML = data.text.split('\n').filter(l => l.trim()).slice(0, 5).map(l => `<span class="np-lp-line">${esc(l)}</span>`).join('');
+    box.closest('.np-lyrics-card')?.classList.add('has-preview');
+    return;
+  }
   _lyricsPreviewLines = data.lines;
   if (!_lyricsPreviewTimer) _lyricsPreviewTimer = setInterval(tickLyricsPreview, 400);
   tickLyricsPreview();
@@ -19888,8 +19781,7 @@ function syncNowPlaying() {
   _npT.textContent = _npT.dataset.fullText;
   if (document.getElementById('now-playing-overlay')?.classList.contains('open')) { fitNowPlayingTitle(); refreshLyricsPreview(); }
   setArtistField('np-artist', track.channel, '—', track.title);
-  const ctxEl = document.getElementById('np-context');
-  if (ctxEl) ctxEl.textContent = nowPlayingContext();
+  if (typeof syncPlayerExtras === 'function') syncPlayerExtras();
 
   const artwork = document.getElementById('np-artwork');
   const miniArtwork = document.getElementById('np-mini-artwork');
@@ -19916,13 +19808,7 @@ function syncNowPlaying() {
       : '<i class="ti ti-player-play-filled"></i>';
   }
 
-  // Update like button state
-  const likeBtn = document.getElementById('np-like-btn');
-  if (likeBtn && track.id) {
-    const liked = S.favorites.some(f => f.id === track.id);
-    likeBtn.classList.toggle('active', liked);
-    likeBtn.querySelector('i').className = liked ? 'ti ti-heart-filled' : 'ti ti-heart';
-  }
+  updateLikeButton();
 
   // "Dans la même veine" — artistes similaires à l'artiste en cours
   if (track.channel) showSimilarArtists(track.channel);
@@ -19977,6 +19863,8 @@ setInterval(async () => {
     // Partie lue en blanc : le curseur natif ne dessine pas de remplissage.
     progressEl.style.setProperty('--np-pct', (pct / 10) + '%');
   }
+  const stickFill = document.getElementById('npStickFill');
+  if (stickFill) stickFill.style.transform = `scaleX(${Math.min(1, pct / 1000)})`;
 
   // Le texte ne change qu'une fois par seconde : ne le réécrire que s'il diffère.
   const ct = document.getElementById('np-current-time'), tt = document.getElementById('np-total-time');
@@ -20107,16 +19995,6 @@ setInterval(async () => {
 <style id="sevenz-secondary">
 /* ── Écrans secondaires : même densité, mêmes surfaces et mêmes tailles de texte que les écrans principaux ── */
 @media (max-width: 768px) {
-  /* File d'attente : plein écran comme dans Spotify, lignes de 64 px, pochettes de 48 px. */
-  #queueManagerPanel { width: 100% !important; max-width: 100% !important; border-left: 0 !important; background: var(--c-bg) !important; }
-  #queueManagerPanel > div:first-child { padding: 8px 4px 8px 16px !important; min-height: 56px; border-bottom: 0 !important; }
-  #queueManagerPanel > div:first-child > span { font-size: var(--fs-title-m) !important; font-weight: var(--fw-bold) !important; }
-  #queueManagerPanel > div:first-child button[aria-label^="Fermer"] { width: 48px; height: 48px; font-size: 30px !important; display: grid; place-items: center; color: var(--c-text-subdued) !important; }
-  #queueManagerPanel > div:last-child { padding: 0 !important; }
-  #queueManagerPanel .queue-row { gap: 12px !important; padding: 8px 4px 8px 16px !important; min-height: 64px; border-radius: 0 !important; }
-  #queueManagerPanel .queue-row > div:nth-of-type(1) { width: 48px !important; height: 48px !important; border-radius: var(--r-object) !important; }
-  #queueManagerPanel .queue-row > div:nth-of-type(2) > div:first-child { font-size: var(--fs-title-s) !important; line-height: 1.3; }
-  #queueManagerPanel .queue-row > div:nth-of-type(2) > div:last-child { font-size: var(--fs-body) !important; margin-top: 2px; color: var(--c-text-subdued) !important; }
   /* Fenêtre « Nom et informations » : champs sur toute la largeur. */
   #playlistModal .modal-row { flex-direction: column; align-items: stretch; gap: 12px; }
   #playlistModal .modal-fields { width: 100%; flex: none; }
@@ -20415,6 +20293,7 @@ body.sz-edge-page .edge-back-ind { display: none; }
   const SHEETS = '.tsheet, .np-sheet, .cpl-sheet';
   let sg = null; const sv = new Val(0, () => {});
   function closeSheet(ovl) {
+    if (typeof ovl._close === 'function') return ovl._close(true);   // feuilles du bloc sp-lecteur
     if (ovl.id === 'lyricsOverlay') return window.closeLyricsPanel?.();
     if (ovl.id === 'npOptionsOverlay') return window.closeNowPlayingOptions?.();
     if (ovl.id === 'cplSheet') return window.closeCreateSheet?.();
@@ -20438,7 +20317,7 @@ body.sz-edge-page .edge-back-ind { display: none; }
     pushPt(sg.pts, t.clientY, e.timeStamp);
     if (!sg.on) {
       if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return;
-      if (dy < 0 || Math.abs(dx) > Math.abs(dy) || sg.sh.scrollTop > 0) { sUnbind(); sg = null; return; }
+      if (dy < 0 || Math.abs(dx) > Math.abs(dy) || (sg.sh.scrollTop > 0 && !sg.grip)) { sUnbind(); sg = null; return; }
       sg.on = true; sg.dy0 = dy; sg.sh.style.transition = 'none'; sg.ovl.style.transition = 'none';
     }
     if (e.cancelable) e.preventDefault();
@@ -20460,11 +20339,12 @@ body.sz-edge-page .edge-back-ind { display: none; }
     if (!mobile() || e.touches.length !== 1) return;
     const sh = e.target.closest(SHEETS); if (!sh) return;
     const ovl = sh.parentElement; if (!ovl || !ovl.classList.contains('open')) return;
-    if (e.target.closest('input, textarea, select, [role="slider"]')) return;
-    if (sh.scrollTop > 0) return;
+    if (e.target.closest('input, textarea, select, [role="slider"], .q-grip')) return;
+    const grip = !!e.target.closest('[data-sheet-grip]');   // en-tête collant : glisse même si la liste a défilé
+    if (sh.scrollTop > 0 && !grip) return;
     if (sg) { sUnbind(); sv.stop(); sheetReset(sg, false); }
     const t = e.touches[0];
-    sg = { sh, ovl, h: sh.offsetHeight || 400, y0: t.clientY, pts: [{ p: t.clientY, t: e.timeStamp }], on: false, d: 0, dy0: 0, crossed: false };
+    sg = { sh, ovl, grip, h: sh.offsetHeight || 400, y0: t.clientY, pts: [{ p: t.clientY, t: e.timeStamp }], on: false, d: 0, dy0: 0, crossed: false };
     sv.stop();
     document.addEventListener('touchmove', sMove, { passive: false });
     document.addEventListener('touchend', sEnd); document.addEventListener('touchcancel', sEnd);
@@ -20595,7 +20475,7 @@ body.sz-edge-page .edge-back-ind { display: none; }
   // déjà rendue dessous, revient avec un léger décalage de parallaxe.
   const EDGE = (() => {
     let mc = null, pts = [], dx = 0, on = false;
-    const layerOpen = () => !!document.querySelector('#trackSheet.open,#cplAdd.open,#cplName.open,#cplSheet.open,#radioSettings.open,#transitionsOverlay.open,#eqOverlay.open,#lyricsOverlay.open,#npOptionsOverlay.open,#now-playing-overlay.open,#mobileDrawer.active,#profileModal.active,#playlistModal.active,#authModal.active')
+    const layerOpen = () => !!document.querySelector('#trackSheet.open,#npTitleSheet.open,#npCreditsSheet.open,#cplAdd.open,#cplName.open,#cplSheet.open,#radioSettings.open,#transitionsOverlay.open,#eqOverlay.open,#lyricsOverlay.open,#npOptionsOverlay.open,#now-playing-overlay.open,#mobileDrawer.active,#profileModal.active,#playlistModal.active,#authModal.active')
       || (() => { const q = $('queueManagerPanel'); return !!(q && q.style.display && q.style.display !== 'none'); })();
     const reset = () => { if (!mc) return; mc.style.removeProperty('transform'); mc.style.removeProperty('will-change'); document.body.classList.remove('sz-edge-page'); on = false; };
     const back = new Val(0, v => { if (mc) mc.style.transform = `translateX(${v * innerWidth}px)`; });
@@ -23495,6 +23375,851 @@ function pgPaintAlbumDownload(id) {
     if (!on && mark) mark.remove();
   });
 }
+</script>
+<style id="sp-lecteur">
+/* ── Lecteur et file d'attente façon Spotify Android (captures du 22/12/2026) ── */
+:is(.np-card, .np-discover, .np-credits)[hidden] { display: none !important; }
+
+/* En-tête sur deux lignes : « Lecture à partir de … » / nom. */
+.np-context { display: block; padding: 0; border: 0; background: none; color: #fff; text-align: center; cursor: default; }
+.np-context.is-link { cursor: pointer; }
+.np-context small, .np-context b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np-context small { font-size: 11px; font-weight: var(--fw-medium); line-height: 1.45; }
+.np-context b { font-size: var(--fs-small); font-weight: var(--fw-bold); line-height: 1.3; }
+.np-context b:empty { display: none; }
+:root .np-context small:has(+ b:empty) { font-size: var(--fs-small); font-weight: var(--fw-bold); }
+
+/* ✓ vert partout, y compris dans la barre d'ordinateur (il était rose). */
+:root .player-like.liked, :root .np-feedback-btn.add.active, .np-stick-like.active { color: var(--accent-primary); }
+/* ✕ à côté du ⊕ : « Masquer dans cette playlist », ou « Ne plus recommander » dans une radio. */
+:root #now-playing-overlay.np-can-hide .np-feedback-btn:not(.add) { display: grid; font-size: 30px; color: #fff; }
+.sp-timer { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
+:root .np-timer.active { color: var(--accent-primary); }
+:root .np-title { cursor: pointer; }
+
+/* ── Cartes sous le lecteur ── */
+.np-card, .np-lyrics-card { position: relative; margin: 0 0 16px; border-radius: 16px; overflow: hidden; background: var(--c-surface-2); color: #fff; text-align: left; font-family: var(--font); }
+.np-card h3, .np-lyrics-card h3 { margin: 0; font-size: var(--fs-title-s); font-weight: var(--fw-bold); line-height: 1.25; }
+.sp-follow { flex: 0 0 auto; height: 32px; padding: 0 15px; border: 1px solid #ffffff80; border-radius: var(--r-pill); background: none; color: #fff; font-size: var(--fs-body); font-weight: var(--fw-bold); line-height: 1; cursor: pointer; position: relative; }
+.sp-follow::after { content: ''; position: absolute; inset: -7px 0; }
+.sp-follow:focus-visible, .np-card button:focus-visible, .np-lyrics-open:focus-visible, .np-stick-btn:focus-visible, .np-context:focus-visible, .np-title:focus-visible,
+.q-sheet button:focus-visible, .sp-sheet button:focus-visible, .sp-sheet a:focus-visible, .np-card a:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+.np-about { background: var(--c-surface); cursor: pointer; }
+.np-about-photo { position: relative; height: 260px; background: var(--c-skeleton); }
+.np-about-photo img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
+.np-about-photo::after { content: ''; position: absolute; inset: 0 0 auto; height: 96px; background: linear-gradient(rgba(0,0,0,.55), transparent); }
+.np-about-photo h3 { position: absolute; z-index: 1; left: 16px; top: 17px; }
+.np-about-body { padding: 18px 16px 20px; }
+.np-about-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.np-about-name { min-width: 0; padding: 0; border: 0; background: none; color: #fff; text-align: left; cursor: pointer; }
+.np-about-name b { display: block; font-size: 20px; font-weight: var(--fw-heavy); line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np-about-name span { display: block; margin-top: 3px; font-size: var(--fs-body); color: var(--c-text-subdued); }
+.np-bio { position: relative; margin-top: 14px; font-size: var(--fs-body); line-height: 18px; color: var(--c-text-subdued); }
+.np-bio p { margin: 0; white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.np-bio.is-open p { display: block; }
+.np-bio-more { position: absolute; right: 0; bottom: 0; height: 18px; padding: 0 0 0 40px; border: 0; background: linear-gradient(90deg, transparent, var(--c-surface) 32px); color: #fff; font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: 18px; cursor: pointer; }
+.np-bio-more::after { content: ''; position: absolute; inset: -14px 0 -12px; }
+.np-bio.is-open .np-bio-more { position: relative; display: block; margin: 8px 0 0; padding: 0; background: none; }
+.np-bio-src { display: none; margin-top: 10px; font-size: var(--fs-caption); }
+.np-bio.is-open .np-bio-src, .np-bio.is-short .np-bio-src { display: block; }
+.np-bio-src a { color: var(--c-text-subdued); text-decoration: underline; }
+
+:root .np-lyrics-card { display: none; width: auto; height: auto; min-height: 0; padding: 18px 16px 24px; border-radius: 16px; background: rgb(var(--np-ambient-rgb, 42, 42, 42)); cursor: pointer; }
+:root .np-lyrics-card.has-preview { display: block; }
+.np-lyrics-card .np-lyrics-head { display: block; width: auto; }
+.np-lyrics-card .np-lyrics-preview { display: block; margin: 16px 0 20px; font: 800 20px/40px var(--font); }
+.np-lyrics-card .np-lp-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgba(255,255,255,.7); }
+.np-lyrics-open { height: 32px; padding: 0 16px; border: 0; border-radius: var(--r-pill); background: #fff; color: #000; font-size: var(--fs-body); font-weight: var(--fw-bold); line-height: 1; cursor: pointer; }
+
+.np-discover { padding: 17px 16px 16px; border-radius: var(--r-control); }
+.np-discover h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 10px; }
+.np-tile { position: relative; aspect-ratio: 108 / 192; padding: 0; border: 0; border-radius: var(--r-control); overflow: hidden; background: #3a3a3a; color: #fff; text-align: left; cursor: pointer; }
+.np-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.np-tile::after { content: ''; position: absolute; inset: 45% 0 0; background: linear-gradient(transparent, rgba(0,0,0,.8)); }
+.np-tile span { position: absolute; z-index: 1; left: 8px; right: 6px; bottom: 9px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; letter-spacing: -.015em; font-weight: var(--fw-bold); line-height: 18px; overflow-wrap: anywhere; }
+
+.np-credits { padding: 17px 24px 12px; }
+.np-credits-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.np-credits-all { padding: 0; border: 0; background: none; color: var(--accent-primary); font-size: var(--fs-body); font-weight: var(--fw-bold); cursor: pointer; position: relative; }
+.np-credits-all::after { content: ''; position: absolute; inset: -13px -10px; }
+.sp-person { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 60px; padding: 6px 0; }
+.sp-person > div { min-width: 0; }
+.sp-person b { display: block; font-size: var(--fs-title-s); font-weight: var(--fw-medium); line-height: 1.35; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-person span { display: block; margin-top: 4px; font-size: var(--fs-body); line-height: 1.35; color: var(--c-text-subdued); }
+.np-credits .sp-person span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── Barre collante ── */
+.np-stick { display: none; }
+@media (max-width: 768px) {
+  .np-card, :root .np-lyrics-card { margin: 0 -8px 16px; }
+  :root .np-bottom-bar .np-bottom-btn:nth-child(3) { margin-left: 0; }
+  /* Le défileur a une marge haute (barre d'état) : Chrome la déduit du collage. */
+  .np-stick { display: block; order: 0; position: sticky; top: calc(-1 * var(--safe-top)); z-index: 6; flex: 0 0 0px; height: 0; margin: 0 calc(-24px - var(--safe-right)) 0 calc(-24px - var(--safe-left)); }
+  .np-stick-in { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; height: calc(68px + var(--safe-top)); padding: var(--safe-top) 8px 0 17px; background: rgb(var(--np-ambient-rgb, 42, 42, 42)); opacity: 0; visibility: hidden; transition: opacity .15s linear, visibility 0s .15s; }
+  .np-stick.on .np-stick-in { opacity: 1; visibility: visible; transition: opacity .15s linear; }
+  .np-stick-text { flex: 1; min-width: 0; font-size: var(--fs-title-s); color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .np-stick-by { color: #ffffffb3; }
+  .np-stick-btn { flex: 0 0 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: #fff; font-size: 24px; cursor: pointer; }
+  .np-stick-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(255,255,255,.2); }
+  #npStickFill { height: 100%; background: #fff; transform: scaleX(0); transform-origin: 0 50%; }
+}
+@media (min-width: 769px) {
+  #now-playing-overlay .np-player-sheet { width: min(100%, 480px); }
+  /* L'en-tête passe au-dessus de la pochette ; la vignette ferait doublon ; ⊕ à droite du titre. */
+  #now-playing-overlay .np-top-actions { order: -1; }
+  #now-playing-overlay .np-mini-artwork { display: none !important; }
+  #now-playing-overlay .np-info-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  #now-playing-overlay .np-info { min-width: 0; text-align: left; }
+  .np-feedback { flex: none; display: flex; }
+  .np-feedback-btn { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: #fff; font-size: 28px; cursor: pointer; }
+  #now-playing-overlay:not(.np-can-hide) .np-feedback-btn:not(.add) { display: none; }
+  .np-bottom-bar { margin-bottom: 24px; }
+}
+
+/* ── Feuilles : titre et crédits ── */
+.sp-sheet { background: var(--c-surface); outline: none; }
+.sp-sheet .tsheet-handle, .q-head .tsheet-handle { background: rgba(255,255,255,.4); margin: 2px auto 8px; }
+.sp-sheet h3 { margin: 0; padding: 18px 16px 6px; font-size: 20px; font-weight: var(--fw-heavy); line-height: 1.3; }
+.sp-sheet .sp-person { padding: 6px 16px; }
+.sp-sheet .sp-person a { color: #fff; text-decoration: none; }
+.sp-credits-head { padding: 8px 24px 16px; border-bottom: 1px solid rgba(255,255,255,.16); text-align: center; }
+.sp-credits-head b, .sp-credits-head span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-credits-head b { font-size: var(--fs-title-s); font-weight: var(--fw-bold); }
+.sp-credits-head span { margin-top: 4px; font-size: var(--fs-small); color: var(--c-text-subdued); }
+.sp-note { padding: 24px 16px 32px; font-size: var(--fs-body); color: var(--c-text-subdued); text-align: center; }
+.sp-credits { min-height: 50svh; }
+.sp-title { padding-bottom: calc(24px + var(--safe-bottom)); }
+.sp-obj { display: flex; align-items: center; min-height: 64px; padding: 0 28px; }
+.sp-obj-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 8px 0; border: 0; background: none; color: #fff; text-align: left; cursor: pointer; }
+.sp-obj-main img, .sp-obj-main .sp-noimg { flex: 0 0 48px; width: 48px; height: 48px; border-radius: var(--r-object); object-fit: cover; background: var(--c-skeleton); display: grid; place-items: center; font-size: 22px; color: var(--c-text-subdued); }
+.sp-obj-main .round { border-radius: var(--r-round); }
+.sp-obj-main div { min-width: 0; }
+.sp-obj-main b, .sp-obj-main span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-obj-main b { font-size: var(--fs-title-s); font-weight: var(--fw-medium); }
+.sp-obj-main div span { margin-top: 3px; font-size: var(--fs-body); color: var(--c-text-subdued); }
+.sp-obj-add { flex: 0 0 44px; height: 44px; display: grid; place-items: center; margin-right: 1px; padding: 0; border: 0; background: none; color: var(--c-text-subdued); font-size: 24px; cursor: pointer; }
+.sp-obj-add.active { color: var(--accent-primary); }
+
+/* ── File d'attente ── */
+#queueManagerPanel { z-index: var(--z-layer-3); background: rgba(0,0,0,.7); }
+.q-sheet { position: relative; display: flex; flex-direction: column; height: 66svh; max-height: none; padding: 0; background: var(--c-surface); outline: none; scrollbar-width: none; overflow-anchor: none; transition: transform .28s var(--ease-out), height .25s var(--ease-out); }
+.q-sheet::-webkit-scrollbar { display: none; }
+.q-sheet.q-full { height: calc(100svh - var(--safe-top) - 24px); }
+.q-head { position: sticky; top: 0; z-index: 3; flex: none; padding: 8px 16px 10px; background: var(--c-surface); border-radius: 16px 16px 0 0; }
+.q-head h2 { margin: 6px 0 0; font-size: 20px; font-weight: var(--fw-heavy); line-height: 1.3; color: #fff; }
+.q-from { display: flex; margin-top: 2px; font-size: var(--fs-body); line-height: 1.35; color: var(--c-text-subdued); white-space: nowrap; }
+.q-from b, .q-from button { min-width: 0; padding: 0; border: 0; background: none; color: #fff; font-size: inherit; font-weight: var(--fw-medium); line-height: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-from button { cursor: pointer; }
+.q-close { display: none; }
+.q-list { flex: 1 0 auto; padding-bottom: 8px; }
+.q-label { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 16px; font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--c-text-subdued); }
+.q-label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-label i { font-size: 15px; }
+.q-row, .q-now { position: relative; display: flex; align-items: center; height: 64px; background: var(--c-surface); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.q-main { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 12px; padding: 0 0 0 16px; border: 0; background: none; color: #fff; text-align: left; cursor: pointer; }
+.q-main:active { filter: none; background: rgba(255,255,255,.08); }
+.q-now .q-main, .q-now .q-main:active { cursor: default; background: none; }
+.q-cover { flex: 0 0 48px; width: 48px; height: 48px; border-radius: var(--r-object); overflow: hidden; background: var(--c-skeleton); display: grid; place-items: center; color: var(--c-text-subdued); font-size: 20px; }
+.q-cover img { width: 48px; height: 48px; object-fit: cover; display: block; }
+.q-text { min-width: 0; }
+.q-text b, .q-text span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-text b { font-size: var(--fs-title-s); font-weight: var(--fw-medium); line-height: 1.35; }
+.q-text span { margin-top: 2px; font-size: var(--fs-body); line-height: 1.35; color: var(--c-text-subdued); }
+.q-now b { color: var(--accent-primary); }
+.q-now b::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 7px; vertical-align: 0; background: linear-gradient(currentColor, currentColor) 0 100% / 3px 40% no-repeat, linear-gradient(currentColor, currentColor) 50% 100% / 3px 100% no-repeat, linear-gradient(currentColor, currentColor) 100% 100% / 3px 65% no-repeat; animation: szEq 1s ease-in-out infinite alternate; }
+/* En pause, Spotify réduit les barres à trois points. */
+body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none; background-size: 3px 3px, 3px 3px, 3px 3px; }
+.q-play { flex: 0 0 32px; width: 32px; height: 32px; margin: 0 16px 0 12px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-round); background: #fff; color: #000; font-size: 16px; cursor: pointer; position: relative; }
+.q-play::after { content: ''; position: absolute; inset: -6px; }
+.q-grip { flex: 0 0 48px; height: 64px; margin-right: 8px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: #7c7c7c; font-size: 20px; cursor: grab; touch-action: none; }
+.q-grip svg { width: 16px; height: 10px; stroke: currentColor; stroke-width: 1.3; }
+/* « ⋮ » : visible à l'ordinateur ; au téléphone l'appui long suffit, le bouton reste
+   lisible par TalkBack et au clavier. */
+.q-more { position: absolute; right: 56px; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); background: none; color: var(--c-text-subdued); font-size: 20px; cursor: pointer; }
+.q-more:focus-visible { width: 40px; height: 40px; clip-path: none; background: var(--c-surface); }
+.q-row.q-drag { z-index: 2; background: #333; will-change: transform; }
+.q-row.q-drag .q-grip { cursor: grabbing; color: #fff; outline: none; }
+.q-moving .q-row:not(.q-drag) { transition: transform .16s var(--ease-out); }
+.q-empty { padding: 32px 16px; text-align: center; font-size: var(--fs-body); color: var(--c-text-subdued); }
+.q-foot { position: sticky; bottom: 0; z-index: 3; flex: none; display: flex; justify-content: center; gap: 12px; padding: 12px 16px calc(14px + var(--safe-bottom)); background: var(--c-surface); }
+.q-foot button { width: 132px; height: 59px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0; border: 0; border-radius: var(--r-control); background: #333; color: #fff; font-size: 12px; font-weight: var(--fw-semibold); cursor: pointer; }
+.q-foot button i, .q-foot button svg { font-size: 25px; width: 25px; height: 25px; }
+.q-foot button.active { color: var(--accent-primary); }
+@media (min-width: 769px) {
+  /* Ordinateur : panneau à droite, comme avant. */
+  #queueManagerPanel { align-items: stretch; justify-content: flex-end; background: rgba(0,0,0,.5); }
+  .q-sheet, .q-sheet.q-full { width: 380px; height: auto; max-height: none; border-radius: 0; transform: translateX(100%); }
+  .q-head { padding-top: 16px; border-radius: 0; }
+  .q-head .tsheet-handle { display: none; }
+  .q-close { position: absolute; right: 10px; top: 14px; width: 40px; height: 40px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--c-text-subdued); font-size: 20px; cursor: pointer; }
+  .q-more, .q-more:focus-visible { position: static; width: 40px; height: 40px; clip-path: none; background: none; display: grid; place-items: center; }
+}
+@media (hover: hover) {
+  .q-row:hover { background: #2a2a2a; }
+  .q-more:hover, .q-close:hover, .q-grip:hover, .sp-obj-add:hover { color: #fff; }
+  .sp-follow:hover { border-color: #fff; }
+}
+</style>
+<script id="sp-lecteur-js">
+/* ==========================================================================
+   Lecteur plein écran et file d'attente façon Spotify Android.
+   Globales : setQueueSource, extendQueueSource, queueSource, queueMemo, syncPlayerExtras,
+   hideCurrentTrack, openQueueManager, closeQueueManager, syncQueueSheet, openTrackCredits,
+   closeSpSheet.
+   ========================================================================== */
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const https = u => (/^https:\/\//.test(u || '') ? u : '');
+  const img = (url, px, cls = '') => https(url) ? `<img src="${esc(dzImg(url, px))}" alt=""${cls ? ` class="${cls}"` : ''} loading="lazy">` : '';
+  const TIMER_SVG = '<svg class="sp-timer" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 2h5M12 9v5"/><circle cx="12" cy="14" r="7.6"/></svg>';
+  const sameText = (a, b) => (_normLoose(a) || _normLoose(b)) ? _normLoose(a) === _normLoose(b) : String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+  // Bloc sp-menus : titres masqués et artistes non diffusés.
+  const skipped = t => (typeof trackSkipped === 'function' ? trackSkipped(t) : !t || !!t.dead);
+  const queuePlaylist = () => (typeof currentQueuePlaylistId === 'function' ? currentQueuePlaylistId() : '');
+  let Q = null;                                        // file d'attente ouverte (section 6)
+
+  /* ════ 1. SOURCE DE LA FILE ════ */
+  // La source est attachée au tableau S.queue lui-même. Une lecture qui remplace la file
+  // sans appeler setQueueSource() la rend donc caduque : on affiche « Lecture en cours »,
+  // jamais une source périmée.
+  function setQueueSource(kind, name, ref) {
+    S._queueSource = { queue: S.queue, kind, name: String(name || ''), ref: ref || '' };
+  }
+  // File rallongée automatiquement (radio de l'artiste en fin de playlist) : les titres
+  // d'origine gardent leur source, les nouveaux ont la leur.
+  function extendQueueSource(from, added, name) {
+    const prev = S._queueSource?.queue === from ? S._queueSource : {};
+    S._queueSource = { ...prev, queue: S.queue, adds: [...(prev.adds || []), { set: new WeakSet(added), name }] };
+  }
+  const FROM = {
+    playlist: 'Lecture à partir de Playlist', liked: 'Lecture à partir de Playlist', radio: 'Lecture à partir de Playlist',
+    mood: 'Lecture à partir de Playlist', album: 'Lecture à partir de l’album', artist: 'Lecture à partir de l’artiste',
+    search: 'Lecture à partir de la recherche', queue: 'Lecture à partir de'
+  };
+  // Source de la file, sans regarder le titre en cours.
+  function baseSource() {
+    if (S.radioMode && S.queue === S._radioQueueRef && S.radioSeed) return { kind: 'radio', name: radioDisplayName(), ref: 'radio' };
+    if (S._moodQueue?.queue === S.queue) {
+      const mood = MOODS.find(m => m.id === S._moodQueue.id);
+      if (mood) return { kind: 'mood', name: mood.label, ref: mood.id };
+    }
+    const s = S._queueSource;
+    return s?.queue === S.queue && s.kind && s.name ? s : null;
+  }
+  // Source du titre en cours, ou null si elle n'est pas certaine.
+  function queueSource() {
+    const cur = S.currentTrack, inQueue = S.queue[S.currentIndex];
+    if (!cur || !_sameTrack(inQueue, cur)) return null;
+    if (S._userQueued?.has(inQueue)) return { kind: 'queue', name: 'File d’attente' };
+    const added = S._queueSource?.queue === S.queue && S._queueSource.adds?.find(a => a.set.has(inQueue));
+    if (added) return added.name ? { kind: 'radio', name: added.name } : null;
+    return baseSource();
+  }
+  // Ce que savePlayerState() garde pour la reprise de la dernière écoute.
+  function queueMemo() {
+    const s = baseSource();
+    return {
+      source: s && !s.adds ? { kind: s.kind, name: s.name, ref: s.kind === 'radio' ? '' : s.ref } : null,
+      userQueued: S.queue.map((t, i) => (t && S._userQueued?.has(t) ? i : -1)).filter(i => i >= 0)
+    };
+  }
+  // Toucher le nom de la source ouvre sa page, quand elle en a une.
+  function openerOf(s) {
+    if (s?.kind === 'liked') return () => navigateTo('liked');
+    if (!s?.ref) return null;
+    return {
+      playlist: S.playlists.some(p => p.id === s.ref) && (() => navigateTo('playlist', { id: s.ref })),
+      album: () => navigateTo('album', { id: s.ref }),
+      artist: () => navigateTo('artist', { name: s.ref }),
+      mood: () => openMood(s.ref),
+      radio: () => navigateTo('radio')
+    }[s.kind] || null;
+  }
+  function goToSource() {
+    const go = openerOf(queueSource());
+    if (!go) return;
+    dismissNowPlayingOverlay();
+    go();
+  }
+
+  /* ════ 2. LECTEUR : en-tête, ✕, minuteur, barre collante ════ */
+  const setText = (el, t) => { if (el && el.textContent !== t) el.textContent = t; };
+  const timerOn = () => !!(_sleepTimer || S._sleepAfterTrack);
+  const inRadio = () => !!S.radioMode && S.queue === S._radioQueueRef;
+  // Appelée à chaque changement de titre ou d'état de lecture : n'écrit que ce qui change.
+  function syncPlayerExtras() {
+    const track = S.currentTrack, overlay = $('now-playing-overlay');
+    if (!overlay) return;
+    const on = timerOn(), btn = $('npTimerBtn');
+    btn?.classList.toggle('active', on);
+    btn?.setAttribute('aria-label', on ? 'Minuteur, activé' : 'Minuteur');
+    if (Q) syncQueueState();
+    if (!track) return;
+    const src = queueSource(), album = track.album || track.meta?.album;
+    // Source inconnue : on le dit simplement, avec l'album du titre s'il est connu.
+    setText($('np-context-from'), src ? FROM[src.kind] : 'Lecture en cours');
+    setText($('np-context-name'), src ? src.name : decodeEntities(album || ''));
+    const linked = !!openerOf(src), ctx = $('np-context');
+    ctx.classList.toggle('is-link', linked);
+    ctx.disabled = !linked;
+    const pl = queuePlaylist();
+    overlay.classList.toggle('np-can-hide', !!pl || inRadio());
+    $('npHideBtn').setAttribute('aria-label', pl ? 'Masquer dans cette playlist' : 'Ne plus recommander ce titre');
+    setText($('npStickTitle'), decodeEntities(track.title) || '—');
+    setText($('npStickArtist'), '• ' + _trackArtist(track));
+    if (overlay.classList.contains('open')) loadCards();
+  }
+  function hideCurrentTrack() {
+    if (queuePlaylist() && typeof toggleHideTrack === 'function') toggleHideTrack(S.currentTrack);
+    else dislikeCurrentTrack();
+  }
+
+  let stickRaf = 0;
+  function onPlayerScroll() {
+    if (stickRaf) return;
+    stickRaf = requestAnimationFrame(() => {
+      stickRaf = 0;
+      const o = $('now-playing-overlay'), controls = o.querySelector('.np-controls'), stick = $('npStick');
+      const under = o.scrollTop > 0 && controls.getBoundingClientRect().bottom < stick.firstElementChild.offsetHeight;
+      stick.classList.toggle('on', under);
+      if (o.scrollTop > 40) loadCreditsCard();         // les crédits ne sont demandés que si on descend
+    });
+  }
+
+  /* ════ 3. DONNÉES ════ */
+  async function getJson(path) {
+    try {
+      const r = await fetch(PROXY_URL + path, { signal: proxySignal() });
+      return r.ok ? await r.json() : null;             // route absente (404) : section absente
+    } catch (e) { return null; }
+  }
+  const remember = (map, key, make) => {
+    if (map.has(key)) return map.get(key);
+    const p = make().then(v => { if (!v) map.delete(key); return v; });
+    map.set(key, p);
+    if (map.size > 60) map.delete(map.keys().next().value);
+    return p;
+  };
+
+  // Artiste : photo, fans, bio et artistes proches. Le nom rendu doit être celui demandé :
+  // la recherche Deezer renvoie toujours quelqu'un, parfois un homonyme approximatif.
+  const artists = new Map();
+  async function fetchArtist(name) {
+    const [base, about] = await Promise.all([
+      getJson(`/artist?q=${encodeURIComponent(name)}`),
+      getJson(`/artist-about?name=${encodeURIComponent(name)}`)
+    ]);
+    const a = base?.artist && sameText(base.artist.name, name) ? base.artist : null;
+    const b = about && sameText(about.name, name) ? about : null;
+    if (!a && !b) return null;
+    const photo = u => (/\/artist\/\//.test(u || '') ? '' : https(u));   // « /artist//… » : image par défaut de Deezer
+    return {
+      name: b?.name || a.name,
+      picture: photo(b?.picture) || photo(a?.picture),
+      nbFan: b?.nbFan || a?.nbFan || 0,
+      bio: b?.bio || '', bioSource: b?.bioSource || '', bioUrl: https(b?.bioUrl),
+      related: (a ? base.related || [] : []).map(r => ({ name: r.name, picture: photo(r.picture) }))
+    };
+  }
+  async function artistOf(track) {
+    const full = _trackArtist(track);
+    if (!full) return null;
+    const found = await remember(artists, full, () => fetchArtist(full));
+    const first = full.split(/\s*(?:,|;|\bfeat\.?\s|\bft\.?\s)\s*/i)[0];
+    return found || (first && first !== full ? remember(artists, first, () => fetchArtist(first)) : null);
+  }
+
+  // « Artiste - Titre (Official Video) » → « Titre » : une vidéo YouTube porte tout dans son titre.
+  function plainTitle(track) {
+    const title = track.meta?.title || decodeEntities(track.title || '');
+    const parts = title.split(ARTIST_SEP);
+    return parts.length > 1 && sameText(parts[0], _trackArtist(track)) ? parts.slice(1).join(' - ') : title;
+  }
+  const credits = new Map();
+  const trackKey = t => `${_trackArtist(t)}|${plainTitle(t)}`;
+  function creditsOf(track) {
+    return remember(credits, trackKey(track), () => {
+      const m = track.meta || {};
+      const q = new URLSearchParams({ artist: _trackArtist(track), title: plainTitle(track) });
+      if (/^\d+$/.test(m.sourceId || '')) q.set('id', m.sourceId);
+      if (m.isrc) q.set('isrc', m.isrc);
+      return getJson('/credits?' + q);
+    });
+  }
+  // Réponse partielle (MusicBrainz lent) : le serveur continue de chercher, on redemande une fois.
+  async function withRetry(track, show) {
+    const key = trackKey(track), c = await creditsOf(track);
+    show(c);
+    if (!c?.partial) return;
+    credits.delete(key);
+    await new Promise(r => setTimeout(r, 8000));
+    const full = await creditsOf(track);
+    if (full?.partial) credits.delete(key);            // toujours incomplet : redemandé à la prochaine ouverture
+    else if (full) show(full);
+  }
+
+  /* ════ 4. CARTES SOUS LE LECTEUR ════ */
+  const followHtml = name => {
+    const on = isFollowingArtist(name);
+    return `<button type="button" class="sp-follow" data-name="${esc(name)}" aria-pressed="${on}" aria-label="${on ? 'Abonné à' : 'S’abonner à'} ${esc(name)}">${on ? 'Abonné' : 'S’abonner'}</button>`;
+  };
+  function syncFollow() {
+    document.querySelectorAll('.sp-follow').forEach(b => {
+      const on = isFollowingArtist(b.dataset.name);
+      setText(b, on ? 'Abonné' : 'S’abonner');
+      b.setAttribute('aria-pressed', on);
+      b.setAttribute('aria-label', `${on ? 'Abonné à' : 'S’abonner à'} ${b.dataset.name}`);
+    });
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('.sp-follow');
+    if (!b) return;
+    haptic('light');
+    toggleFollowArtist(b.dataset.name);
+    syncFollow();
+  });
+
+  const compact = n => new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+
+  let shownArtist = '', shownTrack = '', cardsTimer = 0, creditsFor = '';
+  // Un léger délai : enchaîner « suivant » ne lance pas une requête par titre.
+  function loadCards() {
+    const track = S.currentTrack;
+    if (!track) return;
+    const key = trackKey(track);
+    if (key === shownTrack) { syncFollow(); return; }
+    shownTrack = key;
+    creditsFor = '';
+    $('npCredits').hidden = true;
+    $('npDiscover').hidden = true;
+    if (!sameText(shownArtist, _trackArtist(track))) { $('npAbout').hidden = true; shownArtist = ''; }
+    clearTimeout(cardsTimer);
+    cardsTimer = setTimeout(async () => {
+      if ($('now-playing-overlay').scrollTop > 40) loadCreditsCard();
+      const a = await artistOf(track);
+      if (key !== shownTrack) return;                  // le titre a changé pendant la requête
+      if (!a) { $('npAbout').hidden = true; shownArtist = ''; shownTrack = ''; creditsFor = ''; return; }
+      renderAbout(a, track);
+      renderDiscover(a, track);
+    }, 350);
+  }
+
+  function renderAbout(a, track) {
+    const box = $('npAbout');
+    if (!a.picture) { box.hidden = true; shownArtist = ''; return; }   // sans photo, pas de carte
+    if (shownArtist && box.dataset.name === a.name) { box.hidden = false; syncFollow(); return; }
+    shownArtist = _trackArtist(track);
+    box.dataset.name = a.name;
+    box.innerHTML = `
+      <div class="np-about-photo">${img(a.picture, 1000)}<h3>À propos de l’artiste</h3></div>
+      <div class="np-about-body">
+        <div class="np-about-row">
+          <button type="button" class="np-about-name" aria-label="Accéder à l’artiste ${esc(a.name)}"><b>${esc(a.name)}</b>${a.nbFan ? `<span>${esc(compact(a.nbFan))} fan${a.nbFan > 1 ? 's' : ''}</span>` : ''}</button>
+          ${followHtml(a.name)}
+        </div>
+        ${a.bio ? `<div class="np-bio"><p>${esc(a.bio)}</p><button type="button" class="np-bio-more" aria-expanded="false">afficher plus</button>
+          ${a.bioSource ? `<div class="np-bio-src">Source : ${a.bioUrl ? `<a href="${esc(a.bioUrl)}" target="_blank" rel="noopener">${esc(a.bioSource)}</a>` : esc(a.bioSource)}</div>` : ''}</div>` : ''}
+      </div>`;
+    box.hidden = false;
+    const p = box.querySelector('.np-bio p');
+    if (p && p.scrollHeight <= p.clientHeight + 2) { p.parentElement.classList.add('is-short'); p.nextElementSibling.remove(); }
+  }
+
+  function renderDiscover(a, track) {
+    const title = plainTitle(track), box = $('npDiscover');
+    const near = a.related.find(r => r.picture);
+    const tile = (act, label, url) => `<button type="button" class="np-tile" data-act="${act}">${img(url, 500)}<span>${esc(label)}</span></button>`;
+    box.innerHTML = `<h3>Découvrez ${esc(a.name)}</h3><div class="np-tiles">
+      ${tile('by', `Titres par ${a.name}`, a.picture)}
+      ${tile('near', `Titres similaires à ${a.name}`, near?.picture || a.picture)}
+      ${tile('track', `Titres similaires à ${title}`, thumbOf(track))}</div>`;
+    box.setAttribute('aria-label', `Découvrez ${a.name}`);
+    box._run = act => {
+      dismissNowPlayingOverlay();
+      if (act === 'track') startRadio(_trackArtist(track), title);
+      else if (act === 'near') startRadio(a.name, radioSeedTitleForArtist(a.name), { kind: 'artist' });
+      else if (typeof openMix === 'function') openMix('thisis', a.name);
+      else openArtistPage(a.name);
+    };
+    box.hidden = false;
+  }
+
+  const personHtml = (p, follow) => `<div class="sp-person"><div><b>${esc(p.name)}</b><span>${esc(p.roles.join(' • '))}</span></div>${follow ? followHtml(p.name) : ''}</div>`;
+  function loadCreditsCard() {
+    const track = S.currentTrack;
+    if (!track || creditsFor === shownTrack || trackKey(track) !== shownTrack) return;
+    const key = creditsFor = shownTrack;
+    withRetry(track, c => {
+      if (key !== shownTrack) return;
+      if (!c?.artists?.length) { $('npCredits').hidden = true; return; }
+      // Une ligne par personne, tous rôles réunis ; les interprètes d'abord.
+      const people = c.artists.map(p => ({ ...p, roles: [...p.roles], follow: true }));
+      [...c.writing, ...c.production].forEach(p => {
+        const known = people.find(x => sameText(x.name, p.name));
+        if (known) p.roles.forEach(r => { if (!known.roles.includes(r)) known.roles.push(r); });
+        else people.push({ ...p, roles: [...p.roles] });
+      });
+      $('npCredits').innerHTML = `<div class="np-credits-head"><h3>Crédits</h3><button type="button" class="np-credits-all" aria-label="Tout afficher, crédits">Tout afficher</button></div>
+        ${people.slice(0, 3).map(p => personHtml(p, p.follow)).join('')}`;
+      $('npCredits').hidden = false;
+    });
+  }
+
+  function bindCards() {
+    const overlay = $('now-playing-overlay');
+    if (!overlay) return;
+    overlay.addEventListener('scroll', onPlayerScroll, { passive: true });
+    $('np-context').addEventListener('click', goToSource);
+    const title = $('np-title');
+    title.tabIndex = 0;
+    title.setAttribute('role', 'button');
+    title.setAttribute('aria-haspopup', 'dialog');
+    title.addEventListener('click', openTitleSheet);
+    title.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); openTitleSheet(); } });
+    $('npLyricsCard').addEventListener('click', () => openLyricsPanel());
+    $('npAbout').addEventListener('click', e => {
+      const more = e.target.closest('.np-bio-more');
+      if (more) {
+        const open = more.parentElement.classList.toggle('is-open');
+        more.textContent = open ? 'afficher moins' : 'afficher plus';
+        more.setAttribute('aria-expanded', open);
+        return;
+      }
+      if (e.target.closest('.sp-follow, a')) return;
+      openArtistPage($('npAbout').dataset.name);
+    });
+    $('npDiscover').addEventListener('click', e => { const t = e.target.closest('.np-tile'); if (t) $('npDiscover')._run(t.dataset.act); });
+    $('npCredits').addEventListener('click', e => { if (e.target.closest('.np-credits-all')) openTrackCredits(S.currentTrack); });
+    // Le lecteur s'ouvre par plusieurs chemins (bouton, geste, animation) : on suit sa classe.
+    let was = false;
+    new MutationObserver(() => {
+      const now = overlay.classList.contains('open');
+      if (now === was) return;
+      was = now;
+      if (now) syncPlayerExtras(); else $('npStick').classList.remove('on');
+    }).observe(overlay, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  /* ════ 5. FEUILLES : titre et crédits ════ */
+  function openSpSheet(id, label, html, cls) {
+    let el = $(id);
+    if (!el) {
+      el = document.createElement('div');
+      el.id = id;
+      el.className = 'tsheet-overlay';
+      el.innerHTML = '<div role="dialog" aria-modal="true" tabindex="-1"></div>';
+      el._close = () => closeSpSheet(id);              // glisser vers le bas (bloc sevenz-motion)
+      el.addEventListener('click', e => { if (e.target === el) closeSpSheet(id); });
+      document.body.appendChild(el);
+    }
+    const sheet = el.firstElementChild;
+    sheet.className = `tsheet sp-sheet ${cls}`;
+    sheet.setAttribute('aria-label', label);
+    sheet.innerHTML = '<div class="tsheet-handle"></div>' + html;
+    if (!el.classList.contains('open')) {
+      sheet.scrollTop = 0;
+      el._from = document.activeElement;
+      void el.offsetWidth;                             // la transition part bien du bas
+      el.classList.add('open');
+      haptic('light');
+      sheet.focus({ preventScroll: true });
+    }
+    return sheet;
+  }
+  function closeSpSheet(id) {
+    const el = $(id);
+    if (!el?.classList.contains('open')) return;
+    el.classList.remove('open');
+    if (el._from && el._from !== document.body && document.contains(el._from)) el._from.focus?.({ preventScroll: true });
+  }
+
+  // Toucher le titre : l'artiste (S'abonner) et l'album (⊕).
+  let titleToken = 0;
+  async function openTitleSheet() {
+    const track = S.currentTrack;
+    if (!track) return;
+    const token = ++titleToken, name = _trackArtist(track), m = track.meta || {};
+    let artist = { name, picture: '' };
+    let album = (track.album || m.album) ? { id: String(track.albumId || m.albumId || ''), title: decodeEntities(track.album || m.album), artist: name, cover: thumbOf(track) } : null;
+    const draw = () => {
+      const saved = !!album?.id && isAlbumSaved(album.id);
+      const sheet = openSpSheet('npTitleSheet', `Artiste et album de ${decodeEntities(track.title)}`, `
+        ${artist.name ? `<div class="sp-obj"><button type="button" class="sp-obj-main" data-act="artist">${img(artist.picture, 250, 'round') || '<i class="ti ti-user sp-noimg round"></i>'}<div><b>${esc(artist.name)}</b><span>Artiste</span></div></button>${followHtml(artist.name)}</div>` : ''}
+        ${album ? `<div class="sp-obj"><button type="button" class="sp-obj-main" data-act="album">${img(album.cover, 250) || '<i class="ti ti-disc sp-noimg"></i>'}<div><b>${esc(album.title)}</b><span>${esc(album.kind || 'Album')}</span></div></button>
+          ${album.id ? `<button type="button" class="sp-obj-add${saved ? ' active' : ''}" data-act="save" aria-pressed="${saved}" aria-label="${saved ? 'Retirer de ta bibliothèque' : 'Ajouter à ta bibliothèque'}"><i class="ti ti-circle-${saved ? 'check-filled' : 'plus'}"></i></button>` : ''}</div>` : ''}`, 'sp-title');
+      sheet.onclick = e => {
+        const act = e.target.closest('[data-act]')?.dataset.act;
+        if (act === 'save') { toggleSavedAlbum({ id: album.id, title: album.title, artist: album.artist, cover: album.cover }); draw(); return; }
+        if (!act) return;
+        closeSpSheet('npTitleSheet');
+        if (act === 'artist') openArtistPage(artist.name); else openAlbumNamed(name, album.title, album.id);
+      };
+    };
+    draw();
+    const alive = () => token === titleToken && $('npTitleSheet').classList.contains('open');
+    artistOf(track).then(a => { if (a && alive()) { artist = a; draw(); } });
+    // Album inconnu (titre de radio) ou sans identifiant : même titre, même artiste chez Deezer.
+    if (!album?.id) {
+      const hit = (await searchMetadata(`${name} ${plainTitle(track)}`).catch(() => []))
+        .find(r => r.albumId && sameText(r.artist, name) && sameText(r.title, plainTitle(track)) && (!album || sameText(r.album, album.title)));
+      if (hit && alive()) { album = { id: String(hit.albumId), title: hit.album, artist: name, cover: hit.coverUrl || album?.cover || '' }; draw(); }
+    }
+    if (!album?.id) return;
+    const d = await getJson(`/album/${encodeURIComponent(album.id)}`);
+    if (d?.album && alive()) { album.kind = { single: 'Single', ep: 'EP' }[d.album.type] || 'Album'; album.cover = d.album.cover || album.cover; draw(); }
+  }
+
+  let creditsToken = 0;
+  function openTrackCredits(track) {
+    if (!track) return;
+    const token = ++creditsToken, title = decodeEntities(track.title || track.meta?.title || '');
+    const head = `<div class="sp-credits-head"><b>${esc(title)}</b><span>${esc(_trackArtist(track))}</span></div>`;
+    const section = (label, html) => (html ? `<h3>${label}</h3>${html}` : '');   // rubrique vide : absente
+    const show = c => openSpSheet('npCreditsSheet', `Crédits de ${title}`, head + (!c ? '<p class="sp-note" role="status">Crédits indisponibles pour ce titre.</p>' : [
+      section('Artiste', c.artists.map(p => personHtml(p, true)).join('') + c.performers.map(p => personHtml(p)).join('')),
+      section('Composition et paroles', c.writing.map(p => personHtml(p)).join('')),
+      section('Production et ingénierie', c.production.map(p => personHtml(p)).join('')),
+      section('Sources', (c.label ? personHtml({ name: c.label, roles: ['Label'] }) : '') + c.sources.map(s =>
+        `<div class="sp-person"><div><b>${https(s.url) ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a>` : esc(s.name)}</b><span>${esc(s.detail)}</span></div></div>`).join(''))
+    ].join('')), 'sp-credits');
+    openSpSheet('npCreditsSheet', `Crédits de ${title}`, head + '<p class="sp-note" role="status">Chargement des crédits…</p>', 'sp-credits');
+    withRetry(track, c => { if (token === creditsToken && $('npCreditsSheet').classList.contains('open')) show(c); });
+  }
+
+  /* ════ 6. FILE D'ATTENTE ════ */
+  // Q.up : index (dans S.queue) des titres à venir, dans l'ordre réel de lecture ;
+  // Q.manual : combien, au début, ont été ajoutés à la main.
+  const CHUNK = 60;                                    // lignes dessinées d'avance : une file de 800 titres reste fluide
+
+  function upcoming() {
+    const q = S.queue, cur = S.currentIndex, out = [];
+    for (let i = S.shuffle ? 0 : cur + 1; i < q.length; i++) {
+      if (i !== cur && !skipped(q[i]) && !(S.shuffle && S._shuffleSeen.has(q[i]))) out.push(i);
+    }
+    return S.shuffle ? out.sort((a, b) => shuffleKeyOf(q[a]) - shuffleKeyOf(q[b])) : out;
+  }
+  const isManual = t => !!S._userQueued?.has(t) && (!S.shuffle || shuffleKeyOf(t) < 0);
+  const textHtml = t => `<span class="q-cover">${img(thumbOf(t), 250) || '<i class="ti ti-music"></i>'}</span><span class="q-text"><b>${esc(t.title || t.meta?.title || '')}</b><span>${esc(_trackArtist(t))}</span></span>`;
+  const rowHtml = (t, n) => `<div class="q-row" data-n="${n}"><button type="button" class="q-main">${textHtml(t)}</button><button type="button" class="q-more" aria-label="Plus d’options pour ${esc(t.title || '')}"><i class="ti ti-dots-vertical"></i></button><button type="button" class="q-grip" aria-label="Déplacer ${esc(t.title || '')}, flèches haut et bas"><svg viewBox="0 0 16 10" aria-hidden="true"><path d="M0 1h16M0 5h16M0 9h16"/></svg></button></div>`;
+
+  function rowsHtml(from, to) {
+    const src = baseSource();
+    let html = '';
+    for (let n = from; n < to; n++) {
+      if (n === 0 && Q.manual) html += '<div class="q-label"><span>Suivant dans la file d’attente</span></div>';
+      if (n === Q.manual) {
+        html += S.shuffle
+          ? `<div class="q-label"><i class="ti ti-arrows-shuffle"></i><span>${src ? `Lecture aléatoire à partir de : ${esc(src.name)}` : 'Lecture aléatoire'}</span></div>`
+          : `<div class="q-label"><span>${src ? `Suivant : ${esc(src.name)}` : 'Suivant'}</span></div>`;
+      }
+      html += rowHtml(S.queue[Q.up[n]], n);
+    }
+    return html;
+  }
+  function renderQueue() {
+    const src = queueSource(), cur = S.currentTrack;
+    Q.queue = S.queue; Q.len = S.queue.length;
+    Q.up = upcoming();
+    Q.manual = Q.up.findIndex(i => !isManual(S.queue[i]));
+    if (Q.manual < 0) Q.manual = Q.up.length;
+    Q.shown = Math.min(Math.max(CHUNK, Q.shown), Q.up.length);
+    const name = src && esc(src.name);
+    Q.sheet.querySelector('.q-from').innerHTML = src
+      ? `Lecture en cours :&nbsp;${openerOf(src) ? `<button type="button" data-act="source">${name}</button>` : `<b>${name}</b>`}` : 'Lecture en cours';
+    Q.sheet.querySelector('.q-list').innerHTML = (cur
+      ? `<div class="q-now"><div class="q-main">${textHtml(cur)}</div><button type="button" class="q-play" data-act="play"></button></div>` : '')
+      + (Q.up.length ? rowsHtml(0, Q.shown) : `<div class="q-empty">${cur ? 'Aucun titre à suivre' : 'File d’attente vide'}</div>`);
+    syncQueueState();
+  }
+  function syncQueueState() {
+    const play = Q.sheet.querySelector('.q-play'), shuf = Q.sheet.querySelector('[data-act="shuffle"]'), timer = Q.sheet.querySelector('[data-act="timer"]');
+    if (play && play.dataset.on !== String(!!S.isPlaying)) {
+      play.dataset.on = !!S.isPlaying;
+      play.innerHTML = `<i class="ti ti-player-${S.isPlaying ? 'pause' : 'play'}-filled"></i>`;
+      play.setAttribute('aria-label', S.isPlaying ? 'Pause' : 'Lecture');
+    }
+    shuf.classList.toggle('active', S.shuffle); shuf.setAttribute('aria-pressed', S.shuffle);
+    timer.classList.toggle('active', timerOn());
+  }
+  // Titre changé, file éditée ou rallongée : la feuille ouverte suit.
+  function syncQueueSheet() {
+    if (!Q) return;
+    if (Q.drag) { Q.stale = true; return; }            // jamais sous le doigt
+    renderQueue();
+  }
+
+  function openQueueManager() {
+    if (Q) { closeQueueManager(); return; }            // simple bascule
+    const el = document.createElement('div');
+    el.id = 'queueManagerPanel';
+    el.className = 'tsheet-overlay';
+    el.style.display = 'flex';                         // closeTopLayer() se fie à ce style
+    el.innerHTML = `<div class="tsheet q-sheet" role="dialog" aria-modal="true" aria-label="File d’attente" tabindex="-1">
+      <div class="q-head" data-sheet-grip><div class="tsheet-handle"></div><h2>File d’attente</h2><div class="q-from"></div>
+        <button type="button" class="q-close" data-act="close" aria-label="Fermer la file d’attente"><i class="ti ti-x"></i></button></div>
+      <div class="q-list"></div>
+      <div class="q-foot"><button type="button" data-act="shuffle"><i class="ti ti-arrows-shuffle"></i>Lecture aléatoire</button><button type="button" data-act="timer">${TIMER_SVG}Minuteur</button></div></div>`;
+    el._close = closeQueueManager;
+    document.body.appendChild(el);
+    Q = { el, sheet: el.firstElementChild, shown: 0, from: document.activeElement };
+    renderQueue();
+    bindQueue(Q);
+    void el.offsetWidth;
+    el.classList.add('open');
+    haptic('light');
+    Q.sheet.focus({ preventScroll: true });
+  }
+  function closeQueueManager(immediat = false) {
+    if (!Q) return;
+    const { el, from } = Q;
+    Q = null;
+    el.id = 'queueManagerClosing';                     // une réouverture immédiate ne tombe pas sur l'ancienne
+    el.classList.remove('open');
+    if (immediat) el.remove(); else setTimeout(() => el.remove(), 300);
+    if (from && from !== document.body && document.contains(from)) from.focus?.({ preventScroll: true });
+  }
+
+  function bindQueue(q) {
+    const { el, sheet } = q;
+    let press = 0, x0 = 0, y0 = 0, held = false;
+    const menu = n => { const i = Q?.up[n]; if (i != null) openTrackMenu(S.queue[i], { context: 'queue', index: i }); };
+    const nOf = node => { const r = node.closest?.('.q-row'); return r ? +r.dataset.n : -1; };
+    el.addEventListener('click', e => {
+      if (e.target === el) { closeQueueManager(); return; }
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      if (act === 'close') closeQueueManager();
+      else if (act === 'play') togglePlay();
+      else if (act === 'shuffle') toggleShuffle();
+      else if (act === 'timer') openSleepTimer();
+      else if (act === 'source') { closeQueueManager(true); goToSource(); }
+      if (act) return;
+      const n = nOf(e.target);
+      if (n < 0 || e.target.closest('.q-grip')) return;
+      if (e.target.closest('.q-more')) menu(n);
+      else if (Q?.up[n] != null) { playFromQueue(Q.up[n]); sheet.scrollTop = 0; }
+    });
+    // Appui long : menu du titre (retirer de la file, etc.). Le menu s'ouvre sous le doigt :
+    // le clic du relâchement ne doit rien y déclencher.
+    const swallow = e => { e.preventDefault(); e.stopPropagation(); };
+    const cancel = () => { clearTimeout(press); press = 0; };
+    const lift = () => { cancel(); if (held) setTimeout(() => { held = false; document.removeEventListener('click', swallow, true); }, 350); };
+    sheet.addEventListener('touchstart', e => {
+      cancel();
+      const n = nOf(e.target);
+      if (n < 0 || e.touches.length !== 1 || e.target.closest('.q-grip, .q-more')) return;
+      // Sur la cible même : la liste peut être redessinée sous le doigt (titre suivant).
+      for (const t of ['touchend', 'touchcancel']) e.target.addEventListener(t, lift, { once: true });
+      x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+      press = setTimeout(() => { press = 0; held = true; document.addEventListener('click', swallow, true); haptic('medium'); menu(n); }, 450);
+    }, { passive: true });
+    sheet.addEventListener('touchmove', e => { if (press && Math.hypot(e.touches[0].clientX - x0, e.touches[0].clientY - y0) > 8) cancel(); }, { passive: true });
+    sheet.addEventListener('contextmenu', e => {
+      const n = nOf(e.target);
+      if (n < 0) return;
+      e.preventDefault();
+      if (!held && !press) menu(n);    // clic droit ; au doigt, l'appui long s'en est chargé
+    });
+    sheet.addEventListener('scroll', () => {
+      if (Q !== q) return;
+      if (sheet.scrollTop > 8) sheet.classList.add('q-full');   // la feuille s'agrandit quand on fait défiler
+      if (Q.drag || sheet.scrollHeight - sheet.scrollTop - sheet.clientHeight > 900) return;
+      if (Q.queue !== S.queue || Q.len !== S.queue.length) { renderQueue(); return; }   // radio rallongée
+      if (Q.shown >= Q.up.length) return;
+      const to = Math.min(Q.up.length, Q.shown + CHUNK);
+      sheet.querySelector('.q-list').insertAdjacentHTML('beforeend', rowsHtml(Q.shown, to));
+      Q.shown = to;
+    }, { passive: true });
+    sheet.addEventListener('pointerdown', e => { const g = e.target.closest('.q-grip'); if (g && !e.button) queueGripDown(e, g); });
+    sheet.addEventListener('keydown', e => {
+      const g = e.target.closest('.q-grip');
+      if (!g || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      e.preventDefault();
+      const n = nOf(g), to = n + (e.key === 'ArrowUp' ? -1 : 1);
+      if (to < 0 || to >= Q.shown) return;
+      queueReorder(n, to);
+      Q.sheet.querySelector(`.q-row[data-n="${to}"] .q-grip`)?.focus();
+    });
+  }
+
+  // La ligne suit le doigt, les autres s'écartent, un cran de vibration à chaque position.
+  // Près des bords, la liste défile seule.
+  function queueGripDown(e, grip) {
+    e.preventDefault();
+    const q = Q, sheet = q.sheet, rows = [...sheet.querySelectorAll('.q-row')], row = grip.closest('.q-row');
+    const from = rows.indexOf(row), tops = rows.map(r => r.offsetTop), H = row.offsetHeight, y0 = e.clientY, s0 = sheet.scrollTop;
+    const headH = sheet.querySelector('.q-head').offsetHeight, footH = sheet.querySelector('.q-foot').offsetHeight;
+    let to = from, y = y0, raf = 0, done = false;
+    q.drag = true;
+    grip.setPointerCapture?.(e.pointerId);
+    row.classList.add('q-drag');
+    sheet.classList.add('q-moving');
+    const place = () => {
+      const dy = y - y0 + sheet.scrollTop - s0, at = tops[from] + dy, old = to;
+      row.style.transform = `translateY(${dy}px)`;
+      while (to < rows.length - 1 && at > tops[to + 1] - H / 2) to++;
+      while (to > 0 && at < tops[to - 1] + H / 2) to--;
+      if (to === old) return;
+      haptic('light');
+      // Seules les lignes entre l'ancienne et la nouvelle place changent.
+      for (let i = Math.min(old, to, from); i <= Math.max(old, to, from); i++) {
+        if (i !== from) rows[i].style.transform = from < to && i > from && i <= to ? `translateY(${-H}px)` : from > to && i < from && i >= to ? `translateY(${H}px)` : '';
+      }
+    };
+    const auto = () => {
+      if (done) return;
+      const r = sheet.getBoundingClientRect(), up = r.top + headH + 40 - y, down = y - (r.bottom - footH - 40);
+      const v = up > 0 ? -Math.min(12, up / 4) : down > 0 ? Math.min(12, down / 4) : 0;
+      if (v && y !== y0) { sheet.scrollTop += v; place(); }
+      raf = requestAnimationFrame(auto);
+    };
+    const move = ev => { y = ev.clientY; place(); };
+    const end = ev => {
+      done = true;
+      cancelAnimationFrame(raf);
+      grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end);
+      if (Q !== q) return;
+      q.drag = false;
+      sheet.classList.remove('q-moving');
+      // La file a changé sous le doigt (titre suivant) : les positions ne valent plus rien.
+      if (ev.type === 'pointerup' && to !== from && !q.stale) queueReorder(from, to);
+      else renderQueue();
+      q.stale = false;
+    };
+    grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
+    raf = requestAnimationFrame(auto);
+  }
+
+  // Déplace un titre à venir de la place `from` à la place `to` (positions affichées).
+  function queueReorder(from, to) {
+    const { up, manual } = Q, track = S.queue[up[from]];
+    if (!track || from === to || up[to] == null) { renderQueue(); return; }
+    // Changer de section change le statut : « ajouté à la main » ou « suite de la playlist ».
+    const byHand = to < manual;
+    if (byHand) (S._userQueued ||= new WeakSet()).add(track);
+    else if (from < manual) S._userQueued.delete(track);
+    if (S.shuffle) {
+      // En aléatoire, l'ordre est porté par les clés : négatives pour les titres ajoutés à la main.
+      const order = up.map(i => S.queue[i]), hands = manual + (byHand ? 1 : 0) - (from < manual ? 1 : 0);
+      order.splice(to, 0, order.splice(from, 1)[0]);
+      order.forEach((t, i) => S._shuffleKey.set(t, i < hands ? i - 1e6 : (i - hands + 1) / (order.length + 1)));
+    } else {
+      S.queue.splice(up[from], 1);
+      S.queue.splice(up[to], 0, track);
+    }
+    nativeQueueChanged();
+    renderQueue();
+  }
+
+  Object.assign(window, {
+    setQueueSource, extendQueueSource, queueSource, queueMemo, syncPlayerExtras, hideCurrentTrack,
+    openQueueManager, closeQueueManager, syncQueueSheet, openTrackCredits, closeSpSheet
+  });
+  bindCards();
+  syncPlayerExtras();
+})();
 </script>
 </body>
 </html>

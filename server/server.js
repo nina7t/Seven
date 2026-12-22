@@ -282,6 +282,7 @@ function durationSecToMs(sec) { return (sec || 0) * 1000; }
 const { mapDeezerTrackToResult, rankSuggestions, phoneticVariant, mergePayloads } = require('./search-suggest');
 const { ALBUMS_LIMIT, dedupeReleases, topRelease } = require('./artist-albums');
 const { createAboutFinder } = require('./artist-about');
+const { getCredits } = require('./discovery/credits');
 
 // PROXY: Recherche de métadonnées sur Deezer (pas de clé API requise)
 app.get('/api/search', rateLimit, async (req, res) => {
@@ -652,6 +653,28 @@ app.get('/api/album/:id', rateLimit, async (req, res) => {
   } catch (error) {
     console.error('[DEEZER ALBUM ERROR]', error.message);
     res.status(502).json({ error: "Erreur lors du chargement de l'album", details: error.message });
+  }
+});
+
+// GET /api/credits?artist=&title=&isrc=&id=<id Deezer>  → interprètes, auteurs, production, sources
+app.get('/api/credits', rateLimit, async (req, res) => {
+  const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const query = {
+    artist: text(req.query.artist, 120),
+    title: text(req.query.title, 200),
+    isrc: text(req.query.isrc, 20).toUpperCase().replace(/[^A-Z0-9]/g, ''),
+    id: /^\d{1,15}$/.test(text(req.query.id, 20)) ? text(req.query.id, 20) : ''
+  };
+  if (!query.id && !query.isrc && !(query.artist && query.title)) {
+    return res.status(400).json({ error: 'Paramètres artist et title, ou isrc, ou id requis' });
+  }
+  try {
+    const credits = await getCredits(query, { deezerGet });
+    if (!credits) return res.status(404).json({ error: 'Titre introuvable' });
+    res.json(credits);
+  } catch (error) {
+    console.error('[CREDITS ERROR]', error.message);
+    res.status(502).json({ error: 'Crédits indisponibles', details: error.message });
   }
 });
 

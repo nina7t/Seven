@@ -2,7 +2,8 @@ const axios = require('axios');
 const { normalizeForDedupe } = require('../normalize');
 
 // MusicBrainz tolère ~1 requête par seconde et exige un User-Agent identifiable.
-const API = 'https://musicbrainz.org/ws/2/artist/';
+const ROOT = 'https://musicbrainz.org/ws/2/';
+const API = `${ROOT}artist/`;
 const USER_AGENT = 'SEVENZ-radio/1.0';
 const GAP_MS = 1100;
 const MAX_ENTRIES = 5000;
@@ -11,8 +12,43 @@ const MAX_ENTRIES = 5000;
 // « cherché, introuvable » ; une erreur réseau n'est jamais mémorisée.
 const known = new Map();
 const pending = new Map();
-let chain = Promise.resolve();
 const counters = { found: 0, notFound: 0, failed: 0, lastProblem: null };
+
+// Une seule file pour tout le serveur : la limite d'une requête par seconde est
+// globale. `urgent` passe devant (quelqu'un attend la réponse à l'écran).
+const queue = [];
+let running = false;
+function enqueue(task, { urgent = false } = {}) {
+  return new Promise((resolve, reject) => {
+    const entry = { task, resolve, reject, urgent };
+    const at = urgent ? queue.findIndex(e => !e.urgent) : -1;
+    at < 0 ? queue.push(entry) : queue.splice(at, 0, entry);
+    pump();
+  });
+}
+async function pump() {
+  if (running) return;
+  running = true;
+  while (queue.length) {
+    const { task, resolve, reject } = queue.shift();
+    await Promise.resolve().then(task).then(resolve, reject);
+    await new Promise(r => setTimeout(r, GAP_MS));
+  }
+  running = false;
+}
+
+/** GET sur l'API MusicBrainz, à son tour dans la file. `null` = inconnu (404) ; erreur si indisponible. */
+function request(path) {
+  if (process.env.MUSICBRAINZ_DISABLED) return Promise.reject(new Error('musicbrainz désactivé'));
+  const attempt = () => enqueue(async () => {
+    const res = await axios.get(ROOT + path, { timeout: 6000, headers: { 'User-Agent': USER_AGENT }, validateStatus: s => s === 200 || s === 404 });
+    if (res.status === 404) return null;
+    if (!res.data || typeof res.data !== 'object' || res.data.error) throw new Error(String(res.data?.error || 'réponse vide').slice(0, 80));
+    return res.data;
+  }, { urgent: true });
+  // « serveur occupé » est fréquent : deux nouveaux essais, chacun à son tour.
+  return attempt().catch(attempt).catch(attempt);
+}
 
 /**
  * Décennie de début de carrière. Pour une personne, `begin` est sa naissance :
@@ -60,15 +96,12 @@ function schedule(name) {
   if (known.has(key)) return Promise.resolve(known.get(key));
   if (pending.has(key)) return pending.get(key);
 
-  const job = chain.then(async () => {
-    const eras = await lookup(name);
+  const job = enqueue(() => lookup(name)).then(eras => {
     if (known.size >= MAX_ENTRIES) known.delete(known.keys().next().value);
     known.set(key, eras);
     return eras;
   }).catch(() => undefined).finally(() => pending.delete(key));
   pending.set(key, job);
-  // La file avance d'une requête par seconde, que la précédente ait échoué ou non.
-  chain = job.then(() => new Promise(r => setTimeout(r, GAP_MS)));
   return job;
 }
 
@@ -97,4 +130,4 @@ function stats() {
   return { ...counters, cached: known.size, queued: pending.size };
 }
 
-module.exports = { stats, prefetchEras, cachedEras, careerDecade, pickArtist };
+module.exports = { request, stats, prefetchEras, cachedEras, careerDecade, pickArtist };

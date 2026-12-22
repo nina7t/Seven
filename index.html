@@ -8657,6 +8657,7 @@ function syncPlayingMarkers() {
     rows.forEach(row => row.classList.toggle('playing', row === on));
   });
   if (typeof syncMoodPage === 'function') syncMoodPage();
+  if (typeof syncMixPlaying === 'function') syncMixPlaying();
   document.querySelectorAll('.album-track, .result-item').forEach(row => {
     const name = norm(row.querySelector('.album-track-title, .result-title')?.textContent);
     const by = norm(row.querySelector('.album-track-sub, .result-artist')?.textContent);
@@ -8735,6 +8736,7 @@ function updatePlayButton() {
   });
   if (typeof syncRadioPlayButtons === 'function') syncRadioPlayButtons();
   if (typeof syncMoodPage === 'function') syncMoodPage();
+  if (typeof syncMixPlaying === 'function') syncMixPlaying();
 }
 
 // Fin de parcours : rien ne joue et rien ne pourra jouer. Sans ce point de
@@ -10360,7 +10362,7 @@ let _currentTab = 'home';
 const _tabStacks = {};
 let spaNavigating = false; // évite les boucles lors de back/forward
 
-const ALL_VIEWS = ['playlistsView','playlistDetail','radioView','moodView','likedView','artistsView','albumsView','searchResults','searchExplore','artistView','albumView','libraryView','statsView','profileView','profilePlView'];
+const ALL_VIEWS = ['playlistsView','playlistDetail','radioView','moodView','mixView','likedView','artistsView','albumsView','searchResults','searchExplore','artistView','albumView','libraryView','statsView','profileView','profilePlView'];
 const HOME_SECTIONS = ['catsSection','bubbleSection','homeExtras','discoverySection'];
 
 function hideAllViews() {
@@ -10429,6 +10431,7 @@ function applyView(view, params={}) {
       document.getElementById('moodView').classList.add('active');
       _openMoodDirect(params.id);
       break;
+    case 'mix': if (typeof showMixView === 'function') showMixView(params); break;
     case 'radio':
       document.getElementById('radioView').style.display='block';
       document.getElementById('radioView').classList.add('active');
@@ -10483,6 +10486,7 @@ function applyView(view, params={}) {
       _openAlbumDirect(params);
       break;
   }
+  if (typeof homeNoteVisit === 'function') homeNoteVisit(view, params);   // rangée « Récents »
   updateNavArrows();
 }
 
@@ -15904,62 +15908,30 @@ function homeTrackCard(t, i, which) {
 // « RADIO », nom en gros), en 150 px. La photo d'artiste arrive ensuite
 // (hydrateRadioPhotos) ; en attendant, la pochette du titre fait l'affaire.
 function homeRadioCard(r, i) {
-  const photo = radioArtistPhoto(r.name) || r.thumb || '';
+  const near = homeNear(r.name).map(a => a.name);   // voisins Deezer : la radio y prend ses titres
   return `
-    <div class="home-radio-card" onclick="startRadioByIndex(${i})" data-radio-name="${esc(r.name)}">
-      <div class="rc-cover" style="--rc-color:${radioColor(r.name)}">
-        <img class="rc-logo" src="sevenz-icone-192.png" alt="">
-        <span class="rc-tag">Radio</span>
-        <span class="rc-photo"${photo ? ` style="background-image:url('${cssUrl(photo)}')"` : ''}>${photo ? '' : '<i class="ti ti-radio"></i>'}</span>
-        <span class="rc-name">${esc(r.name)}</span>
-      </div>
-      <div class="hrc-name">Radio ${esc(r.name)}</div>
-    </div>`;
-}
-
-function mobileQuickCard(label, action, image = '', icon = 'ti-music') {
-  const cover = image
-    ? `<img src="${esc(image)}" alt="">`
-    : `<i class="ti ${icon}"></i>`;
-  return `<button class="mobile-quick-card" onclick="${action}">
-    <span class="mobile-quick-cover">${cover}</span>
-    <span class="mobile-quick-label">${esc(label)}</span>
-  </button>`;
+    <button type="button" class="home-radio-card spa-card" onclick="startRadioByIndex(${i})" data-radio-name="${esc(r.name)}" aria-label="Radio ${esc(r.name)}">
+      ${homeRadioFace(r.name, r.thumb)}
+      <span class="spa-sub">${near.length ? esc([r.name, ...near].slice(0, 5).join(', ')) : `Radio ${esc(r.name)}`}</span>
+    </button>`;
 }
 
 function loadHomeExtras() {
   const container = ensureHomeExtras();
-  const history = lsParse('sevenz_history', []);
-
   const recents = getRecents();
   const radios = buildRadioStations();
   const oldFavs = getOldFavorites();
   S._recents = recents;
   S._radios = radios;
   S._oldFavs = oldFavs;
-  // Grille de 8 raccourcis comme Spotify : 2 entrées fixes + 6 titres récents,
-  // ceux qu'on relance le plus, préparés d'avance pour un départ immédiat.
+  // Titres récents (grille du haut), préparés d'avance pour un départ immédiat.
   const QUICK_RECENTS = 6;
   prewarmTracks(recents, QUICK_RECENTS);
 
-  const quickCards = [
-    mobileQuickCard('Titres likés', "navigateTo('liked')", thumbOf(S.favorites[S.favorites.length - 1]), 'ti-heart-filled'),
-    mobileQuickCard('Mes playlists', "navigateTo('playlists')", S.playlists[0]?.coverImage || '', 'ti-playlist')
-  ];
-  recents.slice(0, QUICK_RECENTS).forEach((track, i) => {
-    quickCards.push(mobileQuickCard(track.title, `playFromList('recents', ${i})`, thumbOf(track)));
-  });
-
-  let html = `<div class="mobile-quick-grid">${quickCards.join('')}</div>`;
+  let html = homeRows('grid');
   if (typeof wrapHomeBanner === 'function') html += wrapHomeBanner();
 
-  // Les premiers sont déjà dans la grille du haut : on ne les répète pas.
-  if (recents.length > QUICK_RECENTS) {
-    html += `<section class="home-section">
-      <h2 class="section-title">Écoutés récemment</h2>
-      <div class="home-track-row">${recents.slice(QUICK_RECENTS).map((t, i) => homeTrackCard(t, i + QUICK_RECENTS, 'recents')).join('')}</div>
-    </section>`;
-  }
+  html += homeRows('top');   // rangées personnelles : bloc sp-accueil-js, en bas du fichier
 
   if (moodsReady()) html += `<section class="home-section">
       <h2 class="section-title">Playlists d’ambiance</h2>
@@ -15976,24 +15948,11 @@ function loadHomeExtras() {
       <div class="home-card-row">${DECADE_RADIOS.map(homeDecadeCard).join('')}</div>
     </section>`;
 
-  if (history.length >= 5 && radios.length) {
-    html += `<section class="home-section">
-      <h2 class="section-title">Radios recommandées</h2>
-      <div class="home-card-row">${radios.map((r, i) => homeRadioCard(r, i)).join('')}</div>
-    </section>`;
-  }
-
-  // « À réécouter » retiré : il répétait les récents et alourdissait l'accueil.
-
-  if (!html) {
-    html = `<section class="home-section"><div class="empty-state" style="padding:28px;text-align:center;color:var(--gray)">
-      <i class="ti ti-music" style="font-size:28px"></i>
-      <p style="margin-top:8px">Écoute quelques musiques pour voir tes recommandations apparaître ici</p>
-    </div></section>`;
-  }
+  html += homeRows('bottom');
 
   container.innerHTML = html;
-  hydrateRadioPhotos(radios);
+  homeRowsReady();
+  hydrateRadioPhotos(radios.filter(r => !homeArtistPic(r.name)));
 }
 
 // La miniature d'historique est la pochette d'UN titre ; la photo d'artiste dit
@@ -16029,7 +15988,10 @@ async function hydrateRadioPhotos(radios) {
   }
 }
 
-loadHomeExtras();
+// Premier affichage : les rangées personnelles sont définies en bas du fichier. On attend
+// la fin de la lecture (quelques ms) plutôt que de dessiner l'accueil deux fois.
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', loadHomeExtras, { once: true });
+else loadHomeExtras();
 
 function playFromList(which, i) {
   const list = which === 'recents' ? S._recents : S._oldFavs;
@@ -21949,6 +21911,934 @@ function openLibraryItemMenu(i) {
 }
 
 spPaintOff();   // lignes déjà affichées avant ce script
+</script>
+<style id="sp-accueil">
+/* ── ACCUEIL : rangées personnelles et mix ──────────────────────────────
+   Mesures relevées sur Spotify Android le 22/12/2026 (3 px d'image = 1 px).
+   Les tailles des pochettes générées sont en cqw : la même pochette sert à 48,
+   97, 168 et 248 px. */
+.spa-card { padding: 0; border: 0; background: none; color: var(--c-text); font: inherit; text-align: left; cursor: pointer; }
+.main #homeExtras .spa-card { flex: 0 0 168px; width: 168px; text-align: left; }
+.main #homeExtras .spa-card.spa-small { flex-basis: 97px; width: 97px; }
+#homeExtras .spa-card:focus-visible, .spa-quick:focus-visible, .spa-big button:focus-visible, .spa-more-link:focus-visible,
+.spa-fans-head:focus-visible, #mixView button:focus-visible, #mixView .rp-row:focus-visible { outline: 2px solid var(--c-text); outline-offset: 2px; }
+.spa-sub {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  min-height: 36px; margin-top: 8px; font-size: var(--fs-small); line-height: 18px; color: var(--c-text-subdued);
+}
+.spa-name { display: block; margin-top: 8px; font-size: var(--fs-small); line-height: 18px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spa-name + .spa-line { margin-top: 2px; }
+.spa-line { display: block; font-size: var(--fs-small); line-height: 18px; color: var(--c-text-subdued); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spa-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-right: 16px; }
+.spa-more-link { position: relative; padding: 0; border: 0; background: none; color: var(--c-text-subdued); font: 650 var(--fs-small)/1.2 var(--font); white-space: nowrap; }
+.spa-more-link::after { content: ''; position: absolute; inset: -16px -12px; }
+
+/* Rangées hors de l'écran : ni mise en page ni dessin tant qu'on n'y arrive pas. Hauteurs exactes, rien ne bouge. */
+.main[data-view="home"] .spa-slot .home-card-row:not(.tracks) { content-visibility: auto; contain-intrinsic-height: auto 212px; }
+.main[data-view="home"] .spa-slot .home-card-row.named { contain-intrinsic-height: auto 214px; }
+.main[data-view="home"] .spa-slot .home-card-row.small { contain-intrinsic-height: auto 143px; }
+
+/* Pochettes : photo, album, playlist, titres likés. */
+.spa-cover {
+  position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 1; overflow: hidden; container-type: inline-size;
+  border-radius: var(--r-object); background: var(--c-surface-2); color: var(--c-text-subdued); font-size: 28px;
+}
+.spa-cover > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.spa-cover.round { border-radius: var(--r-round); }
+.spa-cover.liked { background: linear-gradient(135deg, #450af5 8%, #8e8ee5 62%, #c4efd9); color: #fff; }
+.spa-cover.liked .ti { font-size: 36cqw; }
+.spa-cover .pl-mosaic { position: absolute; inset: 0; }
+
+/* Mix {artiste} : photo, petit trait puis bande de couleur qui porte le nom. */
+.spa-mix { background: var(--mix-color); color: #121212; }
+.spa-mix-logo { position: absolute; z-index: 2; top: 6%; left: 6%; width: 10%; height: auto; }
+.spa-cover > img.spa-mix-logo { inset: 6% auto auto 6%; width: 10%; height: auto; }
+.spa-mix-tick, .spa-mix-band { position: absolute; z-index: 1; bottom: 5.6%; height: 12.8%; background: var(--mix-color); }
+.spa-mix-tick { left: 0; width: 4.2%; }
+.spa-mix-band {
+  left: 8.1%; right: 0; padding: 0 3%; font: 750 8px/1 var(--font); font-size: 7.9cqw; line-height: 12.6cqw; letter-spacing: -.02em;
+  text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* Daily Mix : étiquette à gauche, numéro à droite. */
+.spa-mix-tag, .spa-mix-num { position: absolute; z-index: 1; background: var(--mix-color); font-family: var(--font); letter-spacing: -.02em; white-space: nowrap; }
+.spa-mix-tag { left: 2.4%; bottom: 5.6%; padding: 0 2%; font-weight: 650; font-size: 7.9cqw; line-height: 12.2cqw; }
+.spa-mix-num { right: 2.4%; bottom: 3.4%; padding: 0 3.5%; font-weight: 700; font-size: 14.5cqw; line-height: 16.4cqw; letter-spacing: 0; }
+/* This Is : aplat, titre en haut, portrait au centre, nom en bas. */
+.spa-this { background: var(--mix-color); }
+.spa-cover.spa-this > img:not(.spa-mix-logo) { inset: 24% 21% auto; width: 58%; height: 58%; }
+.spa-this-k { position: absolute; top: 5%; left: 0; right: 0; font: 900 14cqw/1 var(--font); letter-spacing: -.03em; text-align: center; text-transform: uppercase; }
+.spa-this-n {
+  position: absolute; left: 4%; right: 4%; bottom: 3.5%; line-height: 13cqw; font-family: var(--font); font-weight: 750;
+  letter-spacing: -.03em; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* Radio : deux voisins derrière la photo ronde. */
+.spa-radio { background: var(--rc-color); color: #121212; }
+.spa-rc-side { position: absolute; z-index: 1; top: 46%; width: 36%; aspect-ratio: 1; transform: translateY(-50%); border-radius: var(--r-round); background: rgba(0,0,0,.12) center / cover no-repeat; }
+.spa-rc-side.left { left: -5%; }
+.spa-rc-side.right { right: -5%; }
+.spa-radio .rc-tag { font-size: 5.6cqw; }
+.spa-radio .rc-photo { box-shadow: 0 0 0 1.8cqw var(--rc-color); }
+.spa-radio .rc-name { left: 5%; bottom: 5.5%; }
+
+/* Grille de 8 raccourcis. */
+.mobile-quick-grid .spa-quick { position: relative; }
+.spa-quick .mobile-quick-cover .spa-cover { width: 48px; height: 48px; border-radius: 0; font-size: 20px; }
+.spa-quick .mobile-quick-cover .spa-cover.round { width: 44px; height: 44px; border-radius: var(--r-round); }
+.spa-quick .mobile-quick-cover { background: none; }
+.mobile-quick-grid .spa-quick .mobile-quick-label { flex: 1; min-width: 0; padding: 0 8px; }
+.spa-quick .spa-mix-logo, .spa-quick .rc-tag { display: none; }
+.spa-dots { display: none; flex: none; gap: 2px; margin: 0 9px 0 0; transform: translateY(4px); }
+.spa-dots i { width: 2.5px; height: 2.5px; background: var(--c-accent); }
+.spa-quick.playing .spa-dots { display: flex; }
+.audio-playing .spa-quick.playing .spa-dots i { animation: spaDot 1.2s ease-in-out infinite; }
+.spa-dots i:nth-child(2) { animation-delay: .15s !important; }
+.spa-dots i:nth-child(3) { animation-delay: .3s !important; }
+@keyframes spaDot { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(-4px); } }
+
+/* Titre à deux lignes avec la photo de l'artiste. */
+.spa-fans-head { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; padding: 0; border: 0; background: none; color: var(--c-text); text-align: left; }
+.spa-fans-head .spa-cover { width: 48px; height: 48px; flex: none; }
+.spa-fans-head span span { display: block; font-size: var(--fs-body); line-height: 1.2; color: var(--c-text-subdued); }
+.main[data-view="home"] #homeExtras .home-section .spa-fans-head .section-title { margin: 2px 0 0; }
+
+/* Grande carte : fond tiré de la pochette, ⊕ et lecture. */
+.spa-big { position: relative; margin-right: 16px; padding: 16px; border-radius: var(--r-control); background: color-mix(in srgb, var(--big-color, #535353) 62%, #121212); }
+.spa-big-open { display: block; width: 100%; padding: 0; border: 0; background: none; color: var(--c-text); font: inherit; text-align: left; }
+.spa-big-top { display: flex; gap: 16px; }
+.spa-big-top .spa-cover { width: 88px; flex: none; box-shadow: 0 4px 16px rgba(0,0,0,.3); }
+.spa-big-top strong { display: block; padding-right: 40px; font-size: var(--fs-body); font-weight: 650; line-height: 18px; }
+.spa-big-top small, .spa-big-info { font-size: var(--fs-small); line-height: 18px; color: rgba(255,255,255,.8); }
+.spa-big-info { display: block; margin-top: 16px; min-height: 18px; padding-right: 104px; }
+.spa-big-info b { color: #fff; font-weight: 650; }
+.spa-big-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; height: 48px; margin: -4px -8px -8px; }
+.spa-big-btn { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; background: none; color: #fff; font-size: 26px; }
+.spa-big-btn.on { color: var(--c-accent); }
+.spa-big-btn > span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--r-round); background: #fff; color: #000; font-size: 17px; }
+.spa-big-btn[aria-busy="true"] { opacity: .5; }
+.spa-big-menu { position: absolute; top: 4px; right: 4px; font-size: 22px; color: rgba(255,255,255,.8); }
+
+/* Filtres de l'accueil : la croix ramène à « Tout » ; la flèche retour, sans page précédente, ne faisait rien. */
+@media (max-width: 768px) {
+  .main[data-home-filter] :is(#likedView, #playlistsView, #artistsView) :is(.sz-page-back, .pl-back) { display: none !important; }
+  .main[data-home-filter] .playlists-header { background: none; }
+}
+
+/* Page d'un mix : celle de la radio, avec une pochette carrée. */
+#mixView .rp-hero { padding: calc(56px + var(--safe-top)) 16px 20px; display: grid; justify-items: center; }
+#mixView .rp-hero .spa-cover { width: min(248px, 64vw); box-shadow: 0 8px 32px rgba(0,0,0,.35); }
+#mixView .rp-meta { margin-top: 0; }
+#mixView .rp-title { font-size: 24px; line-height: 1.15; letter-spacing: -.01em; margin: 0; text-shadow: none; }
+#mixView.spa-list { background: none; }
+.spa-list-head { position: sticky; top: -8px; z-index: 30; display: flex; align-items: center; gap: 8px; height: calc(56px + var(--safe-top)); padding: var(--safe-top) 16px 0 8px; background: var(--c-bg); }
+.spa-list-head h1 { margin: 0; font: 700 16px/1.2 var(--font); }
+.spa-day { margin: 0; padding: 16px 16px 8px; font: 700 18px/1.2 var(--font); }
+.spa-list .rp-row-thumb.round { border-radius: var(--r-round); }
+.spa-list .rp-row-thumb .spa-cover { font-size: 20px; }
+.main[data-view="mix"] { background: var(--bg-primary); }
+@media (max-width: 768px) { .main[data-view="mix"] .topbar { display: none; } }
+@media (prefers-reduced-motion: reduce) { .audio-playing .spa-quick.playing .spa-dots i { animation: none; } }
+</style>
+<script id="sp-accueil-js">
+// ── ACCUEIL : raccourcis, Récents, mix personnels, nouveautés ──────────
+// Tout s'affiche avec ce que le téléphone sait déjà. Deux relevés réseau seulement,
+// après l'affichage et une fois rangés pour plusieurs jours : artistes proches (photos,
+// sous-titres, Daily Mix) et nouveautés. Un mix n'est construit qu'à son ouverture.
+(() => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const RECENTS_KEY = 'sevenz_recent_ctx';   // [{ t, k, n, p, at, … }] : pages ouvertes, la plus récente d'abord
+  const NEAR_KEY = 'sevenz_near';            // { artiste: { at, n, pic, rel: [[nom, photo]], c } }
+  const PICS_KEY = 'sevenz_artist_pics';     // { artiste: photo } : artistes hors des goûts (Récents)
+  const DAILY_KEY = 'sevenz_daily';          // { day, groups: [[artistes]] }
+  const NEWS_KEY = 'sevenz_news';            // { day, items }
+  const MIXES_KEY = 'sevenz_mixes';          // { "kind:key": { day, at, name, cover, artists, tracks } }
+  const NEAR_DAYS = 7, NEAR_MAX = 40, RECENTS_MAX = 30, MIXES_MAX = 8, NEWS_DAYS = 60, NEWS_ARTISTS = 8;
+  const DAILY_COLORS = ['#7ee0d0', '#f4d35e', '#f59ccf', '#f7a072'];
+
+  const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch (_) { return false; } };
+  const nameKey = n => radioKeyPart(n) || String(n || '').trim().toLowerCase();
+  const blocked = n => typeof isArtistBlocked === 'function' && isArtistBlocked(n);
+  const list3 = names => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} et ${names[names.length - 1]}`);
+  const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
+  const later = fn => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 200));
+
+  // ── Données ────────────────────────────────────────────────────────
+  // Lues une fois par affichage : lsParse relit et décode tout le JSON à chaque appel.
+  let near = {}, pics = {}, _hist = null, _taste = null, _thumbs = null;
+  function readStores() { near = lsParse(NEAR_KEY, {}); pics = lsParse(PICS_KEY, {}); forget(); }
+  function forget() { _hist = _taste = _thumbs = null; }
+  const played = () => (_hist = _hist || lsParse('sevenz_history', []));
+  readStores();
+
+  /** Artistes aimés (moodTaste + écoutes de longue date), casse unifiée, bloqués exclus. */
+  function taste() {
+    if (_taste) return _taste;
+    const by = new Map();
+    const add = (name, w) => {
+      const k = nameKey(name);
+      if (!k || name === 'Artiste inconnu') return;
+      const e = by.get(k) || { name, w: 0 };
+      e.w += w;
+      by.set(k, e);
+    };
+    moodTaste().forEach(a => add(a.name, a.weight));
+    Object.entries(S.stats?.artists || {}).forEach(([n, c]) => add(n, Math.min(8, (Number(c) || 0) / 2)));
+    return _taste = [...by.values()].filter(a => a.w >= 1 && !near[a.name]?.none && !blocked(a.name))
+      .sort((a, b) => b.w - a.w).map(a => a.name);
+  }
+  function artistPic(name) { return near[name]?.pic || pics[name] || radioArtistPhoto(name) || ''; }
+  /** Pochette d'un de ses titres, en attendant la photo. */
+  function anyThumb(name) {
+    if (!_thumbs) {
+      _thumbs = new Map();
+      [...played(), ...S.favorites].forEach(t => {
+        const k = nameKey(cleanArtistName(t.channel));
+        if (k && !_thumbs.has(k)) _thumbs.set(k, thumbOf(t));
+      });
+    }
+    return _thumbs.get(nameKey(name)) || '';
+  }
+  const bestPic = name => artistPic(name) || anyThumb(name);
+  const neighbours = name => (near[name]?.rel || []).map(([n, pic]) => ({ name: n, pic })).filter(a => !blocked(a.name));
+
+  function mixArtists(kind, key) {
+    if (kind !== 'daily') return [key];
+    return (dailyGroups()[key - 1] || []).filter(n => !blocked(n));
+  }
+  /** Artistes annoncés : ceux du mix déjà construit, sinon ceux que le serveur y mettra d'office. */
+  function mixNames(kind, key) {
+    const saved = savedMix(kind, key);
+    if (saved) return saved.artists.filter(n => !blocked(n)).slice(0, 3);
+    const base = mixArtists(kind, key);
+    const out = [...base];
+    neighbours(base[0]).forEach(a => { if (out.length < 3 && !out.some(n => nameKey(n) === nameKey(a.name))) out.push(a.name); });
+    return out.slice(0, 3);
+  }
+  function mixSub(kind, key) {
+    if (kind === 'thisis') return `Les titres populaires de ${key}, réunis dans une playlist.`;
+    const names = mixNames(kind, key);
+    return names.length > 2 ? `${names.join(', ')} et bien plus` : `${list3(names)} et des artistes proches`;
+  }
+  function mixTitle(kind, key) { return kind === 'daily' ? `Daily Mix ${key}` : kind === 'thisis' ? `This Is ${key}` : `Mix ${key}`; }
+
+  // Daily Mix : jusqu'à 4 groupes d'artistes proches, choisis une fois par jour.
+  let _daily = null;
+  function dailyGroups() {
+    const day = moodToday();
+    _daily = _daily?.day === day ? _daily : lsParse(DAILY_KEY, null);
+    if (_daily?.day === day) return _daily.groups;
+    const names = taste().filter(n => near[n]?.rel?.length).slice(0, 20);
+    if (names.length < 3) return [];
+    const rel = new Map(names.map(n => [n, new Set(near[n].rel.map(([r]) => nameKey(r)))]));
+    const close = (a, b) => rel.get(a).has(nameKey(b)) || rel.get(b).has(nameKey(a)) || [...rel.get(a)].filter(k => rel.get(b).has(k)).length >= 2;
+    const groups = [], left = [...names];
+    while (left.length && groups.length < 4) {
+      const g = [left.shift()];
+      for (let i = 0; i < left.length && g.length < 4;) (g.some(a => close(a, left[i])) ? g.push(left.splice(i, 1)[0]) : i++);
+      groups.push(g);
+    }
+    _daily = { day, groups };
+    store(DAILY_KEY, _daily);
+    return groups;
+  }
+
+  // ── Récents ────────────────────────────────────────────────────────
+  let _albumPending = null;
+  function noteVisit(entry) {
+    const log = lsParse(RECENTS_KEY, []).filter(e => !(e.t === entry.t && e.k === entry.k));
+    store(RECENTS_KEY, [{ ...entry, at: Date.now() }, ...log].slice(0, RECENTS_MAX));
+  }
+  // L'album s'ouvre avec un simple identifiant : son titre n'est connu qu'une fois chargé.
+  function flushAlbum() {
+    if (!_albumPending || _currentAlbum?.id !== _albumPending) return;
+    const { id, title, artist, cover } = _currentAlbum;
+    _albumPending = null;
+    noteVisit({ t: 'album', k: id, n: title, a: artist, p: dzImg(cover, 250) });
+  }
+  window.homeNoteVisit = (view, params = {}) => {
+    try {
+      flushAlbum();
+      if (view === 'liked' && !params.homeFilter) noteVisit({ t: 'liked', k: 'liked' });
+      else if (view === 'playlist' && params.id) noteVisit({ t: 'playlist', k: String(params.id) });
+      else if (view === 'artist' && params.name) noteVisit({ t: 'artist', k: cleanArtistName(params.name) });
+      else if (view === 'mood' && params.id) noteVisit({ t: 'mood', k: params.id });
+      else if (view === 'mix' && params.kind && params.kind !== 'recents') noteVisit({ t: 'mix', k: `${params.kind}:${params.key}` });
+      else if (view === 'album') { _albumPending = params.id ? String(params.id) : null; setTimeout(flushAlbum, 3000); }
+      else if (view === 'radio' && S.radioMode && S.radioSeed) {
+        const { artist, title, kind, genre, decade } = S.radioSeed;
+        noteVisit({ t: 'radio', k: radioId(S.radioSeed), n: radioDisplayName(artist), s: { artist, title, kind, genre, decade }, p: kind === 'track' ? dzImg(S.queue[0]?.thumb, 250) : '' });
+      }
+    } catch (e) { console.warn('[accueil] récents', e.message); }
+  };
+  const radioId = s => (s.genre || s.decade ? `s:${s.genre || s.decade}` : s.kind === 'track' ? `t:${s.artist}|${s.title}` : `a:${s.artist}`);
+
+  /** Fiche affichable d'une entrée, ou null si elle n'existe plus. */
+  function resolve(e) {
+    if (e.t === 'liked') return { ...e, name: 'Titres likés', line: `Playlist • ${plural(S.favorites.length, 'titre')}` };
+    if (e.t === 'playlist') {
+      const pl = S.playlists.find(p => String(p.id) === e.k);
+      return pl && { ...e, pl, name: pl.name, line: `Playlist • ${plural((pl.tracks || []).length, 'titre')}` };
+    }
+    if (e.t === 'artist') return blocked(e.k) ? null : { ...e, name: e.k, line: 'Artiste' };
+    if (e.t === 'album') return blocked(e.a) ? null : { ...e, name: e.n, line: `Album${e.a ? ` • ${e.a}` : ''}` };
+    if (e.t === 'mood') { const m = MOODS.find(x => x.id === e.k); return m && { ...e, mood: m, name: m.label, line: 'Playlist • SEVENZ' }; }
+    if (e.t === 'radio') return blocked(e.s?.artist) ? null : { ...e, name: e.n, line: 'Radio • SEVENZ' };
+    if (e.t === 'track') return { ...e, name: decodeEntities(e.track.title), line: `Titre • ${cleanArtistName(e.track.channel)}` };
+    if (e.t === 'mix') {
+      const i = e.k.indexOf(':'), kind = e.k.slice(0, i), key = e.k.slice(i + 1);
+      if (!mixArtists(kind, key).length || blocked(key)) return null;
+      return { ...e, kind, key, name: mixTitle(kind, key), line: 'Playlist • SEVENZ' };
+    }
+    return null;
+  }
+  /** Pages ouvertes ; au début, complétées par les artistes et albums de l'historique d'écoute. */
+  function recentItems(max) {
+    const out = lsParse(RECENTS_KEY, []).map(resolve).filter(Boolean);
+    if (out.length < 12) {
+      const seen = new Set(out.map(e => `${e.t}:${nameKey(e.name)}`));
+      const add = e => {
+        const r = resolve(e), k = r && `${r.t}:${nameKey(r.name)}`;
+        if (r && !seen.has(k)) { seen.add(k); out.push(r); }
+      };
+      played().forEach(t => {
+        if (!t.channel) return;
+        const a = cleanArtistName(t.channel);
+        add({ t: 'artist', k: a, at: t.playedAt || 0 });
+        if (t.album && t.albumId) add({ t: 'album', k: String(t.albumId), n: t.album, a, p: dzImg(t.thumb, 250), at: t.playedAt || 0 });
+      });
+    }
+    return out.slice(0, max);
+  }
+
+  // ── Pochettes ──────────────────────────────────────────────────────
+  const img = (src, px, cls = '') => (src ? `<img${cls ? ` class="${cls}"` : ''} src="${esc(dzImg(src, px))}" alt="" onerror="this.remove()">` : '');
+  // Plus le nom est long, plus il est petit, comme sur les pochettes de radio de Spotify.
+  const fit = (name, max, min, room, unit) => `${Math.max(min, Math.min(max, Math.round(room / Math.max(1, String(name).length) * 10) / 10))}${unit}`;
+
+  window.mixCoverHtml = (kind, key, label, picture) => {
+    const pic = picture || (kind === 'daily' ? mixArtists(kind, key).map(bestPic).find(Boolean) : bestPic(key)) || '';
+    const color = kind === 'daily' ? DAILY_COLORS[(Number(key) - 1) % DAILY_COLORS.length] || DAILY_COLORS[0] : radioColor(key);
+    const logo = '<img class="spa-mix-logo" src="sevenz-icone-192.png" alt="">';
+    const inner = kind === 'thisis'
+      ? `<span class="spa-this-k">This Is</span>${img(pic, 500)}<span class="spa-this-n" style="font-size:${fit(label || key, 13, 5.5, 165, 'cqw')}">${esc(label || key)}</span>`
+      : kind === 'daily'
+        ? `${img(pic, 500)}${logo}<span class="spa-mix-tag">${esc(label || 'Daily Mix')}</span><span class="spa-mix-num">${esc(String(key).padStart(2, '0'))}</span>`
+        : `${img(pic, 500)}${logo}<span class="spa-mix-tick"></span><span class="spa-mix-band">${esc(label || `Mix ${key}`)}</span>`;
+    return `<span class="spa-cover spa-mix${kind === 'thisis' ? ' spa-this' : ''}" style="--mix-color:${color}" aria-hidden="true">${inner}</span>`;
+  };
+  /** Pochette de radio : photo ronde de l'artiste entre deux voisins, nom en gros. */
+  function radioFace({ name, color, pic, sides = [] }) {
+    const bg = url => `style="background-image:url('${cssUrl(dzImg(url, 250))}')"`;
+    return `<span class="spa-cover spa-radio" style="--rc-color:${color}" aria-hidden="true">
+      <img class="spa-mix-logo" src="sevenz-icone-192.png" alt=""><span class="rc-tag">Radio</span>
+      ${sides.slice(0, 2).map((a, i) => (a.pic ? `<span class="spa-rc-side ${i ? 'right' : 'left'}" ${bg(a.pic)}></span>` : '')).join('')}
+      <span class="rc-photo" ${pic ? `${bg(pic)}>` : '><i class="ti ti-radio"></i>'}</span>
+      <span class="rc-name" style="font-size:${fit(name, 16, 7, 150, 'cqw')}">${esc(name)}</span></span>`;
+  }
+  window.homeRadioFace = (name, thumb) => radioFace({ name, color: radioColor(name), pic: artistPic(name) || thumb, sides: neighbours(name) });
+  function radioCover(e) {
+    const st = radioStation(e.s);
+    if (st) return radioFace({ name: st.label, color: st.color, pic: st.pic });
+    if (e.s.kind === 'track') return radioFace({ name: e.s.title, color: radioColor(e.s.artist), pic: e.p || bestPic(e.s.artist) });
+    return window.homeRadioFace(e.s.artist, anyThumb(e.s.artist));
+  }
+  function cover(e) {
+    if (e.t === 'liked') return '<span class="spa-cover liked" aria-hidden="true"><i class="ti ti-heart-filled"></i></span>';
+    if (e.t === 'mix') return mixCoverHtml(e.kind, e.key);
+    if (e.t === 'radio') return radioCover(e);
+    if (e.t === 'mood') return `<span class="spa-cover spa-mix" style="--mix-color:${e.mood.color}" aria-hidden="true">${img(moodCover(e.mood, 250), 250)}<span class="spa-mix-tick"></span><span class="spa-mix-band">${esc(e.mood.label)}</span></span>`;
+    if (e.t === 'playlist') return `<span class="spa-cover" aria-hidden="true">${e.pl.coverImage ? img(e.pl.coverImage, 250) : playlistCoverInner(e.pl, '<i class="ti ti-playlist"></i>')}</span>`;
+    if (e.t === 'artist') return `<span class="spa-cover round" aria-hidden="true"><i class="ti ti-user"></i>${img(bestPic(e.k), 250)}</span>`;
+    return `<span class="spa-cover" aria-hidden="true"><i class="ti ti-${e.t === 'album' ? 'disc' : 'music'}"></i>${img(e.t === 'track' ? thumbOf(e.track) : e.p, 250)}</span>`;
+  }
+
+  // ── Cartes : un numéro dans data-spa, la fiche dans ce registre (rien à échapper) ──
+  let registry = [];
+  const reg = e => registry.push(e) - 1;
+  const mixItem = (kind, key) => ({ t: 'mix', k: `${kind}:${key}`, kind, key: String(key), name: mixTitle(kind, key), line: 'Playlist • SEVENZ' });
+  const card = (e, sub) => `<button type="button" class="spa-card" data-spa="${reg(e)}" aria-label="${esc(e.name)}">${cover(e)}<span class="spa-sub">${esc(sub)}</span></button>`;
+  const namedCard = (e, line = e.line, small = '') => `<button type="button" class="spa-card ${small}" data-spa="${reg(e)}">${cover(e)}<span class="spa-name">${esc(e.name)}</span><span class="spa-line">${esc(line)}</span></button>`;
+  const section = (title, cards, more = '', kind = '') => (cards.length ? `<section class="home-section">
+      <div class="spa-head"><h2 class="section-title">${title}</h2>${more}</div>
+      <div class="home-card-row ${kind}">${cards.join('')}</div>
+    </section>` : '');
+
+  function open(e) {
+    if (!e) return;
+    if (e.t === 'liked') navigateTo('liked');
+    else if (e.t === 'playlists') navigateTo('playlists');
+    else if (e.t === 'playlist') openPlaylist(e.pl.id);
+    else if (e.t === 'artist') openArtistPage(e.k);
+    else if (e.t === 'album') openAlbumNamed(e.a, e.n, e.k);
+    else if (e.t === 'mood') openMood(e.k);
+    else if (e.t === 'mix') openMix(e.kind, e.key);
+    else if (e.t === 'track') playFromList('recents', e.i);
+    else if (e.t === 'radio') {
+      if (S.radioMode && S.queue === S._radioQueueRef && radioId(S.radioSeed || {}) === e.k) navigateTo('radio');
+      else if (radioStation(e.s)) startStation(e.s);
+      else startRadio(e.s.artist, e.s.title || radioSeedTitleForArtist(e.s.artist), { kind: e.s.kind });
+    }
+  }
+  document.addEventListener('click', ev => {
+    const el = ev.target.closest?.('[data-spa]');
+    if (el) open(registry[el.dataset.spa]);
+  });
+  // Appui long (Android) : le menu, comme sur Spotify.
+  document.addEventListener('contextmenu', ev => {
+    const e = registry[ev.target.closest?.('[data-spa]')?.dataset.spa];
+    if (e?.t === 'mix') { ev.preventDefault(); openMixMenu(e.kind, e.key); }
+    else if (e?.t === 'artist') { ev.preventDefault(); openArtistMenu(e.k, { thumb: artistPic(e.k) }); }
+    else if (e?.t === 'track') { ev.preventDefault(); openTrackMenu(e.track, { context: 'home' }); }
+  });
+
+  // ── Rangées ────────────────────────────────────────────────────────
+  const mixesReady = () => !!localStorage.getItem('sevenz_mixes_ready');
+  const dayIndex = () => Math.floor(Date.now() / DAY);
+
+  function gridItems() {
+    const recent = recentItems(20).filter(e => e.t !== 'liked');
+    const mixes = !mixesReady() ? [] : [...dailyGroups().slice(0, 2).map((_, i) => mixItem('daily', i + 1)), ...taste().slice(0, 2).map(n => mixItem('artist', n))];
+    const tracks = (S._recents || []).map((track, i) => ({ t: 'track', k: track.id, i, track, name: decodeEntities(track.title) })).filter((e, i, all) => !blocked(e.track.channel) && all.findIndex(x => x.track.channel === e.track.channel) === i);   // un titre par artiste
+    const out = [], seen = new Set();
+    const take = (from, max) => from.forEach(e => {
+      const id = `${e.t}:${e.k}`;
+      if (max > 0 && out.length < 7 && !seen.has(id)) { seen.add(id); out.push(e); max--; }
+    });
+    let artists = 0;
+    take(recent.filter(e => e.t !== 'album' && (e.t !== 'artist' || artists++ < 2)), 4);
+    take(mixes, 2);
+    take(tracks, 2);
+    take(S.playlists.map(pl => resolve({ t: 'playlist', k: String(pl.id) })), 7); take(mixes, 7); take(recent, 7); take(tracks, 7);
+    if (out.length < 7) take([{ t: 'playlists', k: 'all', name: 'Mes playlists' }], 1);
+    if (out.length % 2 === 0) out.pop();   // avec Titres likés : un nombre pair de cases
+    return [resolve({ t: 'liked', k: 'liked' }), ...out];
+  }
+  const rows = {
+    grid: () => `<div class="mobile-quick-grid">${gridItems().map(e => `<button type="button" class="mobile-quick-card spa-quick" data-spa="${reg(e)}">
+        <span class="mobile-quick-cover">${e.t === 'playlists' ? '<span class="spa-cover"><i class="ti ti-playlist"></i></span>' : cover(e)}</span>
+        <span class="mobile-quick-label">${esc(e.name)}</span><span class="spa-dots" aria-hidden="true"><i></i><i></i><i></i></span></button>`).join('')}</div>`,
+    mixes: () => (mixesReady() ? section('Vos mix préférés', taste().slice(0, 8).map(n => card(mixItem('artist', n), mixSub('artist', n)))) : ''),
+    recents: () => section('Récents', recentItems(12).map(e => namedCard(e, e.line, 'spa-small')), '<button type="button" class="spa-more-link" onclick="openMix(\'recents\')">Tout afficher</button>', 'small'),
+    radios: () => section('Radios recommandées', played().length >= 5 ? S._radios.map((r, i) => homeRadioCard(r, i)) : []),
+    old: () => { const l = S._oldFavs || []; return section('Réécoutez vos anciens favoris', l.length < 3 ? [] : l.map((t, i) => (blocked(t.channel) ? '' : homeTrackCard(t, i, 'old'))), '', 'tracks'); },
+    daily: () => (mixesReady() ? section('Conçu pour toi', dailyGroups().map((_, i) => card(mixItem('daily', i + 1), mixSub('daily', i + 1)))) : ''),
+    fans: () => {
+      const names = taste().slice(0, 6), n = names[dayIndex() % names.length];
+      if (!n || !mixesReady()) return '';
+      const radio = { t: 'radio', k: `a:${n}`, n: `Radio ${n}`, name: `Radio ${n}`, s: { artist: n, kind: 'artist' } };
+      const who = [n, ...neighbours(n).map(a => a.name)].slice(0, 5);
+      return `<section class="home-section">
+        <button type="button" class="spa-fans-head" data-spa="${reg({ t: 'artist', k: n, name: n })}">${cover({ t: 'artist', k: n })}<span><span>Pour les fans de</span><h2 class="section-title">${esc(n)}</h2></span></button>
+        <div class="home-card-row">${card(mixItem('thisis', n), mixSub('thisis', n))}${card(radio, who.length > 1 ? who.join(', ') : `Radio ${n}`)}</div></section>`;
+    },
+    news: () => section('Nouveautés de vos artistes', lsParse(NEWS_KEY, { items: [] }).items.filter(a => !blocked(a.a)).map(a =>
+      namedCard({ t: 'album', k: a.k, n: a.n, a: a.a, p: a.p, name: a.n }, `${a.type} • ${a.a}`)), '', 'named'),
+    big: () => {
+      const names = taste().slice(0, 8), n = names[(dayIndex() + 3) % names.length];
+      if (!n || !mixesReady()) return '';
+      const saved = savedMix('artist', n), e = mixItem('artist', n), i = reg(e);
+      const who = mixNames('artist', n).filter(x => nameKey(x) !== nameKey(n));
+      return `<section class="home-section"><h2 class="section-title">Conçu pour toi</h2>
+        <div class="spa-big" data-big="${esc(bestPic(n))}"${near[n]?.c ? ` style="--big-color:${near[n].c}"` : ''}>
+          <button type="button" class="spa-big-open" data-spa="${i}">
+            <span class="spa-big-top">${cover(e)}<span><strong>${esc(e.name)}</strong><small>SEVENZ</small></span></span>
+            <span class="spa-big-info"><b>${saved ? saved.tracks.length : 50} titres</b>${who.length ? ` • ${esc(list3(who))}` : ''}</span></button>
+          <button type="button" class="spa-big-btn spa-big-menu" data-big-act="menu" data-i="${i}" aria-label="Plus d’options pour ${esc(e.name)}"><i class="ti ti-dots-vertical"></i></button>
+          <div class="spa-big-actions">
+            <button type="button" class="spa-big-btn${savedPlaylist('artist', n) ? ' on' : ''}" data-big-act="save" data-i="${i}" aria-label="Enregistrer ${esc(e.name)} en playlist"><i class="ti ti-circle-${savedPlaylist('artist', n) ? 'check-filled' : 'plus'}"></i></button>
+            <button type="button" class="spa-big-btn" data-big-act="play" data-i="${i}" aria-label="Lire ${esc(e.name)}"><span><i class="ti ti-player-play-filled"></i></span></button>
+          </div></div></section>`;
+    },
+    albums: () => {
+      const ids = new Set(S.favorites.map(t => String(t.albumId || t.meta?.albumId || '')).filter(Boolean)), names = new Set(S.favorites.map(t => t.album).filter(Boolean));
+      return section('Albums avec des titres que vous aimez', libraryAlbums([]).filter(a => (ids.has(a.id) || names.has(a.name)) && !blocked(a.artist)).reverse().slice(0, 10)
+        .map(a => namedCard({ t: 'album', k: a.id, n: a.name, a: a.artist, p: a.thumb, name: a.name }, a.artist)), '', 'named');
+    },
+    playlists: () => section('Vos playlists', [...S.playlists].sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)).slice(0, 10)
+      .map(pl => namedCard(resolve({ t: 'playlist', k: String(pl.id) }))), '', 'named'),
+    best: () => (mixesReady() ? section('Best-of des artistes', taste().slice(0, 8).map(n => card(mixItem('thisis', n), mixSub('thisis', n)))) : '')
+  };
+  const GROUPS = {
+    grid: ['grid'],
+    top: ['mixes', 'recents', 'radios', 'old', 'daily', 'news', 'fans', 'big'],
+    bottom: ['albums', 'playlists', 'best']
+  };
+  const build = name => { try { return rows[name](); } catch (e) { console.warn('[accueil]', name, e); return ''; } };
+  window.homeRows = group => {
+    if (group === 'grid') { readStores(); registry = []; }
+    return GROUPS[group].map(n => `<div class="spa-slot" data-slot="${n}">${build(n)}</div>`).join('');
+  };
+  window.homeArtistPic = artistPic;
+  window.homeNear = neighbours;
+
+  // Une rangée déjà là est mise à jour sur place, à hauteur égale. Une rangée nouvelle
+  // n'entre que sous l'écran : rien ne saute sous le doigt, elle sera là au prochain passage.
+  let _touched = false;
+  function refresh(...names) {
+    if (_currentView() !== 'home') return;
+    forget();
+    names.forEach(name => {
+      const slot = document.querySelector(`#homeExtras [data-slot="${name}"]`);
+      if (!slot || (!slot.childElementCount && slot.getBoundingClientRect().top < innerHeight)) return;
+      if (name === 'grid' && _touched) return;   // les cases ne changent pas de place sous le doigt
+      const html = build(name);
+      if (slot.childElementCount && !html) return;
+      const x = slot.querySelector('.home-card-row')?.scrollLeft || 0;
+      slot.innerHTML = html;
+      if (x) slot.querySelector('.home-card-row').scrollLeft = x;
+    });
+    paintBig();
+    window.syncMixPlaying();
+  }
+  document.addEventListener('pointerdown', () => { _touched = true; }, { passive: true, capture: true });
+
+  function paintBig() {
+    const el = document.querySelector('#homeExtras .spa-big');
+    const src = el?.dataset.big;
+    if (!src || el.style.getPropertyValue('--big-color')) return;
+    getDominantColor(src).then(c => {
+      if (!c) return;
+      el.style.setProperty('--big-color', c);
+      const n = registry[el.querySelector('[data-spa]').dataset.spa]?.key;
+      if (near[n]?.pic === src) { near[n].c = c; store(NEAR_KEY, near); }
+    });
+  }
+
+  window.homeRowsReady = () => {
+    paintBig();
+    window.syncMixPlaying();
+    scheduleUpdates();
+  };
+
+  // ── Relevés réseau, une fois l'accueil affiché ─────────────────────
+  let _updating = false, _checked = false, _nextTry = 0;
+  function scheduleUpdates() {
+    if (_updating || Date.now() < _nextTry || navigator.onLine === false) return;
+    _updating = true;
+    setTimeout(() => later(async () => {
+      try { await updateAll(); } catch (e) { console.warn('[accueil]', e.message); } finally { _updating = false; _nextTry = Date.now() + 60000; }
+    }), mixesReady() ? 1200 : 0);
+  }
+  const getJson = async url => {
+    const res = await fetch(url, { signal: proxySignal() });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  };
+  async function updateAll() {
+    forget();
+    if (!mixesReady() && !_checked) {
+      // Serveur pas encore à jour (404) : pas de mix aujourd'hui, le reste vit sans.
+      const res = await fetch(`${PROXY_URL}/mixes`, { signal: proxySignal() });
+      _checked = res.ok || res.status === 404;
+      if (res.ok) { store('sevenz_mixes_ready', 1); refresh('grid', 'mixes', 'fans', 'big', 'best'); }
+    }
+    if (mixesReady()) await updateNear();
+    await updatePics();
+    await updateNews();
+  }
+  async function updateNear() {
+    const old = Date.now() - NEAR_DAYS * DAY;
+    const names = taste().slice(0, 16).filter(n => !(near[n]?.at > old)).slice(0, 12);
+    if (!names.length) return;
+    const { artists } = await getJson(`${PROXY_URL}/mixes/related?names=${encodeURIComponent(names.join('|'))}`);
+    readStores();
+    (artists || []).forEach(a => {
+      near[a.query] = !a.name ? { at: Date.now(), none: 1 } : {
+        at: Date.now(), pic: a.picture || '',
+        rel: a.related.map((r, i) => (i < 4 ? [r.name, r.picture || ''] : [r.name]))
+      };
+    });
+    near = Object.fromEntries(Object.entries(near).sort((a, b) => b[1].at - a[1].at).slice(0, NEAR_MAX));
+    store(NEAR_KEY, near);
+    refresh('grid', 'mixes', 'recents', 'radios', 'daily', 'fans', 'big', 'best');
+  }
+  /** Photos des artistes affichés hors des goûts : un seul appel groupé. */
+  async function updatePics() {
+    const names = [...new Set(recentItems(12).filter(e => e.t === 'artist').map(e => e.k))].filter(n => !artistPic(n) && pics[n] !== '');
+    if (!names.length) return;
+    const { artists } = await getJson(`${PROXY_URL}/deezer/artists?names=${encodeURIComponent(names.join('|'))}`);
+    (artists || []).forEach(a => { pics[a.query] = a.picture && nameKey(a.name) === nameKey(a.query) ? a.picture : ''; });
+    store(PICS_KEY, Object.fromEntries(Object.entries(pics).slice(-60)));
+    refresh('grid', 'recents');
+  }
+  async function updateNews() {
+    const day = moodToday();
+    if (lsParse(NEWS_KEY, {}).day === day) return;
+    const names = taste(), followed = new Set(lsParse('sevenz_followed_artists', []).map(nameKey));
+    const ask = [...names.filter(n => followed.has(nameKey(n))), ...names.filter(n => !followed.has(nameKey(n)))].slice(0, NEWS_ARTISTS);
+    const since = new Date(Date.now() - NEWS_DAYS * DAY).toISOString().slice(0, 10);
+    const items = [];
+    let ok = 0;
+    for (const n of ask) {   // l'un après l'autre : deux appels Deezer chacun, quota partagé
+      try {
+        const d = await getJson(`${PROXY_URL}/new-releases?artist=${encodeURIComponent(n)}`);
+        ok++;
+        if (nameKey(d.artist?.name) !== nameKey(n)) continue;
+        d.releases.filter(r => r.release_date >= since && r.release_date <= day).slice(0, 3).forEach(r => items.push({
+          k: String(r.id), n: r.title, a: n, p: dzImg(r.cover, 500), d: r.release_date,
+          type: r.record_type === 'single' ? 'Single' : r.record_type === 'ep' ? 'EP' : 'Album'
+        }));
+      } catch (_) { /* artiste suivant */ }
+    }
+    if (!ok) return;
+    const ids = new Set();
+    store(NEWS_KEY, { day, items: items.filter(r => !ids.has(r.k) && ids.add(r.k)).sort((a, b) => b.d.localeCompare(a.d)).slice(0, 12) });
+    refresh('news');
+  }
+
+  // ── Mix : sélection du jour ────────────────────────────────────────
+  const _live = new Map();       // titres prêts à jouer (« kind:key:jour »), avec leurs identifiants résolus
+  let _saved = null;             // copie en mémoire de MIXES_KEY
+  const mixes = () => (_saved = _saved || lsParse(MIXES_KEY, {}));
+  function savedMix(kind, key, anyDay) {
+    const m = mixes()[`${kind}:${key}`];
+    return m?.tracks?.length && (anyDay || m.day === moodToday()) ? m : null;
+  }
+  function saveMixes() {
+    // Les plus récents seulement ; stockage plein : on en garde de moins en moins.
+    for (let n = MIXES_MAX; n > 0; n = Math.floor(n / 2)) {
+      const kept = Object.fromEntries(Object.entries(mixes()).sort((a, b) => b[1].at - a[1].at).slice(0, n));
+      if (store(MIXES_KEY, kept)) { if (n === MIXES_MAX) _saved = kept; return; }
+    }
+  }
+  function mixTracks(kind, key, saved) {
+    const id = `${kind}:${key}:${saved.day}`;
+    if (!_live.has(id)) {
+      // Un titre liké a déjà son identifiant vidéo : il part sans attendre.
+      const known = new Map(S.favorites.filter(t => t.id).map(t => [radioTrackKey({ channel: cleanArtistName(t.channel), title: t.title }), t.id]));
+      _live.set(id, saved.tracks.map(t => { const m = mapMoodTrack(t); m.id = known.get(m.normalizedKey) || null; return m; }));
+    }
+    return _live.get(id).filter(t => !blocked(t.channel));
+  }
+  const _building = new Map();
+  function buildMix(kind, key) {
+    const id = `${kind}:${key}`;
+    if (savedMix(kind, key)) return Promise.resolve(savedMix(kind, key));
+    if (!_building.has(id)) _building.set(id, fetchMix(kind, key).finally(() => _building.delete(id)));
+    return _building.get(id);
+  }
+  async function fetchMix(kind, key) {
+    const artists = mixArtists(kind, key);
+    if (!artists.length) throw new Error('mix inconnu');
+    const hidden = lsParse('sevenz_blocked_artists', []);
+    const res = await fetchWithRetry(`${PROXY_URL}/mixes/build`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind, artists,
+        likedTracks: kind === 'thisis' ? [] : S.favorites.slice(-250).map(t => ({
+          title: decodeEntities(t.title), artist: cleanArtistName(t.channel), album: t.album || '', duration: t.duration || null, image: t.thumb || ''
+        })).filter(t => !blocked(t.artist)),
+        blockedArtists: Array.isArray(hidden) ? hidden.map(a => a?.name || a).filter(a => typeof a === 'string') : [],
+        dislikedKeys: getRadioPersonalization().dislikedKeys,
+        recentKeys: (savedMix(kind, key, true)?.tracks || []).map(t => t.normalizedKey)
+      })
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const d = await res.json();
+    if (!d.tracks?.length) throw new Error('sélection vide');
+    const saved = { day: moodToday(), at: Date.now(), cover: d.cover || '', artists: d.artists || [], tracks: d.tracks };
+    mixes()[`${kind}:${key}`] = saved;
+    saveMixes();
+    return saved;
+  }
+
+  // ── Page d'un mix ──────────────────────────────────────────────────
+  let _mix = null;               // { kind, key, day, tracks, cover } affiché
+  const view = (() => {
+    const el = document.createElement('div');
+    el.className = 'playlist-detail radio-page';
+    el.id = 'mixView';
+    document.getElementById('moodView').after(el);
+    return el;
+  })();
+  const isShown = (kind, key) => _currentView() === 'mix' && _mix?.kind === kind && _mix.key === key;
+  const CHEVRON = '<svg class="back-chev" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg>';
+
+  window.openMix = (kind, key) => {
+    dismissNowPlayingOverlay();
+    navigateTo('mix', { kind, key: String(key ?? '') });
+  };
+  window.showMixView = ({ kind, key = '' }) => {
+    view.style.display = 'block';
+    view.classList.add('active');
+    view.classList.remove('rp-scrolled');
+    readStores();
+    view.classList.toggle('spa-list', kind === 'recents');
+    if (kind === 'recents') { _mix = null; renderRecents(); return; }
+    bindSticky();
+    const saved = savedMix(kind, key);
+    _mix = { kind, key, day: '', tracks: [] };
+    if (saved) { showMix(kind, key, saved); return; }
+    renderMix('loading');
+    loadMix(kind, key);
+  };
+  async function loadMix(kind, key) {
+    try {
+      const saved = await buildMix(kind, key);
+      if (isShown(kind, key)) showMix(kind, key, saved);
+    } catch (e) {
+      console.warn('[mix]', kind, e.message);
+      if (!isShown(kind, key)) return;
+      const previous = savedMix(kind, key, true);   // mieux vaut la sélection d'hier que rien
+      if (previous) showMix(kind, key, previous); else renderMix('error');
+    }
+  }
+  function showMix(kind, key, saved) {
+    _mix = { kind, key, day: saved.day, cover: saved.cover, tracks: mixTracks(kind, key, saved) };
+    renderMix('ready');
+    prewarmTracks(_mix.tracks);
+  }
+  function renderMix(state) {
+    const { kind, key, tracks, cover: pic } = _mix;
+    const ready = state === 'ready', title = mixTitle(kind, key), artists = mixArtists(kind, key);
+    view.style.setProperty('--rp-color', kind === 'daily' ? DAILY_COLORS[(key - 1) % 4] || DAILY_COLORS[0] : radioColor(key));
+    const body = ready ? tracks.map((t, i) => `
+      <div class="rp-row" data-mix-row="${i}" role="button" tabindex="0">
+        <div class="rp-row-thumb"><img src="${esc(dzImg(t.thumb, 250))}" alt="" loading="lazy" onerror="this.remove()"></div>
+        <div class="rp-row-info"><div class="rp-row-title">${esc(t.title || '')}</div><div class="rp-row-artist">${artistLinkInline(t.channel)}</div></div>
+        ${trackMenuBtn(t, { context: 'mix', index: i })}
+      </div>`).join('')
+      : state === 'loading' ? '<div class="rp-empty" role="status">Préparation de ta sélection…</div>'
+      : '<div class="rp-empty" role="alert">Impossible de préparer cette playlist pour le moment.<br><button class="mood-retry" data-mix-act="retry">Réessayer</button></div>';
+    view.innerHTML = `
+      <div class="rp-sticky">
+        <button class="rp-back" onclick="spaBack()" aria-label="Retour">${CHEVRON}</button>
+        <span class="rp-sticky-title">${esc(title)}</span>
+        ${ready ? '<button class="rp-play rp-play-sm" data-mix-act="play"></button>' : ''}
+      </div>
+      <div class="rp-hero"><button class="rp-back rp-back-top" onclick="spaBack()" aria-label="Retour">${CHEVRON}</button>${mixCoverHtml(kind, key, '', artistPic(artists[0]) || pic)}</div>
+      <div class="rp-meta">
+        <h1 class="rp-title">${esc(title)}</h1>
+        <p class="rp-desc">${esc(mixSub(kind, key))}</p>
+        <div class="rp-owner"><img src="sevenz-icone-192.png" alt=""><span>${kind === 'thisis' ? 'SEVENZ' : 'Conçue pour toi'}</span></div>
+        <div class="rp-info">${ready ? [plural(tracks.length, 'titre'), radioDuration(tracks)].filter(Boolean).join(' · ') : '&nbsp;'}</div>
+      </div>
+      ${ready ? `<div class="rp-actions">
+        <div class="rp-actions-left">
+          <button class="rp-icon" data-mix-act="save"></button>
+          <button class="rp-icon" data-mix-act="download" aria-label="Enregistrer et télécharger cette playlist"><i class="ti ti-circle-arrow-down"></i></button>
+          <button class="rp-icon" data-mix-act="menu" aria-label="Plus d’options pour ${esc(title)}"><i class="ti ti-dots-vertical"></i></button>
+        </div>
+        <div class="rp-actions-right">
+          <button class="rp-icon" data-mix-act="shuffle" aria-label="Lecture aléatoire"><i class="ti ti-arrows-shuffle"></i></button>
+          <button class="rp-play" data-mix-act="play"></button>
+        </div></div>` : ''}
+      <section class="rp-tracks">${body}</section>`;
+    if (ready) { syncSave(); window.syncMixPlaying(); }
+  }
+
+  // Lecture. Même garde par référence que la radio : toute autre lecture remplace S.queue.
+  const isQueue = (kind, key) => !!S._mixQueue && S.queue === S._mixQueue.queue && S._mixQueue.id === `${kind}:${key}`;
+  function play(m, i) {
+    if (!m?.tracks[i]) return;
+    S.radioMode = false;
+    S.queue = m.tracks.slice();
+    S._mixQueue = { id: `${m.kind}:${m.key}`, queue: S.queue };
+    if (S.queue[i].id) playTrack(i); else resolveAndPlay(i);
+  }
+  /** Premier titre que la lecture ne sauterait pas (injouable, non diffusé). */
+  const firstPlayable = m => Math.max(0, m.tracks.findIndex(t => !(typeof trackSkipped === 'function' ? trackSkipped(t) : t.dead)));
+  function togglePlayMix(m) {
+    if (isQueue(m.kind, m.key) && S.currentTrack) togglePlay(); else play(m, firstPlayable(m));
+  }
+
+  // ⊕ : la sélection du jour devient une playlist ordinaire, qui ne bougera plus.
+  function savedPlaylist(kind, key) {
+    const day = savedMix(kind, key)?.day || moodToday();
+    return S.playlists.find(p => p.mix?.id === `${kind}:${key}` && p.mix.day === day) || null;
+  }
+  function syncSave() {
+    const btn = view.querySelector('[data-mix-act="save"]');
+    if (!btn || !_mix) return;
+    const on = !!savedPlaylist(_mix.kind, _mix.key);
+    btn.classList.toggle('active', on);
+    btn.innerHTML = `<i class="ti ti-circle-${on ? 'check-filled' : 'plus'}"></i>`;
+    btn.setAttribute('aria-label', on ? 'Ouvrir la playlist enregistrée' : 'Enregistrer cette sélection en playlist');
+  }
+  function createPlaylist(m) {
+    let name = mixTitle(m.kind, m.key);
+    if (S.playlists.some(p => p.name === name)) {   // la date distingue deux sélections du même mix
+      const [, month, day] = m.day.split('-').map(Number);
+      name += ` · ${day} ${MOIS_FR[month - 1].toLowerCase()}`;
+    }
+    const pl = createPlaylistFromTracks(m.tracks, {
+      name, description: m.kind === 'thisis' ? 'This Is · SEVENZ' : 'Mix · Conçue pour toi',
+      cover: dzImg(artistPic(mixArtists(m.kind, m.key)[0]) || m.cover, 500), extra: { mix: { id: `${m.kind}:${m.key}`, day: m.day } }
+    });
+    syncSave();
+    return pl;
+  }
+  function saveMix(m) {
+    const existing = savedPlaylist(m.kind, m.key);
+    if (existing) { openPlaylist(existing.id); return; }
+    const pl = createPlaylist(m);
+    if (!pl) return;
+    haptic('success');
+    showToast(`« ${pl.name} » ajoutée à ta bibliothèque · ${plural(pl.tracks.length, 'titre')}`, 'success');
+  }
+  function downloadMix(m) {
+    if (!dlPlugin()) { showToast('Le téléchargement se fait dans l’app SEVENZ, pas dans le navigateur', 'info'); return; }
+    const pl = savedPlaylist(m.kind, m.key) || createPlaylist(m);
+    if (!pl) return;
+    openPlaylist(pl.id);   // la progression s'affiche sur la page de la playlist
+    downloadPlaylistOffline(pl.id);
+  }
+  /** Mix prêt à servir, construit au besoin (bouton de la grande carte, menu). */
+  async function ready(kind, key) {
+    try {
+      const saved = await buildMix(kind, key);
+      return { kind, key, day: saved.day, cover: saved.cover, tracks: mixTracks(kind, key, saved) };
+    } catch (e) {
+      console.warn('[mix]', kind, e.message);
+      showToast('Mix indisponible — réessaie dans un instant', 'error');
+      return null;
+    }
+  }
+  function openMixMenu(kind, key) {
+    const artists = mixArtists(kind, key), who = artists[0];
+    const run = fn => async () => { const m = await ready(kind, key); if (m) fn(m); };
+    const saved = savedPlaylist(kind, key);
+    _openSheet({
+      label: `Options pour ${mixTitle(kind, key)}`, cover: dzImg(artistPic(who), 250), icon: 'ti-music',
+      title: mixTitle(kind, key), sub: 'Playlist • SEVENZ',
+      items: [
+        saved ? { icon: 'ti-circle-check-filled', label: 'Ouvrir la playlist enregistrée', on: true, run: () => openPlaylist(saved.id) }
+          : { icon: 'ti-circle-plus', label: 'Ajouter à Bibliothèque', run: run(m => { saveMix(m); refresh('big'); }) },
+        { icon: 'ti-circle-arrow-down', label: 'Télécharger', run: run(downloadMix) },
+        { icon: 'ti-arrows-shuffle', label: 'Lecture aléatoire', run: run(m => playListShuffled(m.tracks, i => play(m, i))) },
+        kind !== 'daily' && { icon: 'ti-user', label: 'Accéder à l’artiste', run: () => openArtistPage(who) },
+        kind !== 'daily' && { icon: 'ti-broadcast', label: 'Accéder à la radio de l’artiste', run: () => startRadio(who, radioSeedTitleForArtist(who), { kind: 'artist' }) }
+      ]
+    });
+  }
+
+  view.addEventListener('click', ev => {
+    const act = ev.target.closest('[data-mix-act]')?.dataset.mixAct;
+    if (act && _mix) {
+      if (act === 'play') togglePlayMix(_mix);
+      else if (act === 'save') saveMix(_mix);
+      else if (act === 'download') downloadMix(_mix);
+      else if (act === 'menu') openMixMenu(_mix.kind, _mix.key);
+      else if (act === 'shuffle') playListShuffled(_mix.tracks, i => play(_mix, i));
+      else if (act === 'retry') { renderMix('loading'); loadMix(_mix.kind, _mix.key); }
+      return;
+    }
+    const row = ev.target.closest('[data-mix-row]');
+    if (row && _mix && !ev.target.closest('button, a')) play(_mix, Number(row.dataset.mixRow));
+  });
+  view.addEventListener('keydown', ev => {
+    if (!ev.target.matches('.rp-row') || (ev.key !== 'Enter' && ev.key !== ' ')) return;
+    ev.preventDefault();
+    ev.target.click();
+  });
+  // Boutons de la grande carte : le mix se construit au toucher.
+  document.addEventListener('click', async ev => {
+    const btn = ev.target.closest?.('[data-big-act]');
+    const e = btn && registry[btn.dataset.i];
+    if (!e || btn.getAttribute('aria-busy') === 'true') return;
+    if (btn.dataset.bigAct === 'menu') { openMixMenu(e.kind, e.key); return; }
+    if (btn.dataset.bigAct === 'play' && isQueue(e.kind, e.key) && S.currentTrack) { togglePlay(); return; }
+    btn.setAttribute('aria-busy', 'true');
+    const m = await ready(e.kind, e.key);
+    btn.removeAttribute('aria-busy');
+    if (!m) return;
+    if (btn.dataset.bigAct === 'save') { saveMix(m); refresh('big'); } else play(m, firstPlayable(m));
+  });
+
+  let _stickyBound = false;
+  function bindSticky() {
+    const scroller = document.getElementById('mainContent');
+    if (_stickyBound || !scroller) return;
+    _stickyBound = true;
+    scroller.addEventListener('scroll', () => {
+      if (_currentView() !== 'mix') return;
+      const c = view.querySelector('.rp-hero .spa-cover');
+      if (c) view.classList.toggle('rp-scrolled', c.getBoundingClientRect().bottom < 80);
+    }, { passive: true });
+  }
+
+  // « Tout afficher » : l'historique, jour par jour (pages ouvertes et titres écoutés).
+  function renderRecents() {
+    registry = [];
+    const tracks = lsParse('sevenz_history', []).filter(t => t.title && !blocked(t.channel));
+    S._recents = tracks;
+    const all = [...lsParse(RECENTS_KEY, []).map(resolve).filter(Boolean),
+      ...tracks.map((track, i) => resolve({ t: 'track', k: track.id, i, track, at: track.playedAt || 0 }))].sort((a, b) => b.at - a.at);
+    const label = at => {
+      if (!at) return 'Plus ancien';
+      const d = new Date(at), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / DAY);
+      return days < 1 ? 'Aujourd’hui' : days === 1 ? 'Hier' : `${d.getDate()} ${MOIS_FR[d.getMonth()].toLowerCase()}${d.getFullYear() === new Date().getFullYear() ? '' : ` ${d.getFullYear()}`}`;
+    };
+    let day = '';
+    const body = all.map(e => {
+      const l = label(e.at), head = l !== day ? `<h2 class="spa-day">${l}</h2>` : '';
+      day = l;
+      const more = e.t === 'track' ? trackMenuBtn(e.track, { context: 'home' }) : e.t === 'artist' ? artistMenuBtn(e.k, { thumb: artistPic(e.k) }) : '';
+      return `${head}<div class="rp-tracks"><div class="rp-row" role="button" tabindex="0" data-spa-row="${reg(e)}">
+        <div class="rp-row-thumb${e.t === 'artist' ? ' round' : ''}">${cover(e)}</div>
+        <div class="rp-row-info"><div class="rp-row-title">${esc(e.name)}</div><div class="rp-row-artist">${esc(e.line)}</div></div>${more}</div></div>`;
+    }).join('');
+    view.innerHTML = `<div class="spa-list-head"><button class="rp-back" onclick="spaBack()" aria-label="Retour">${CHEVRON}</button><h1>Récents</h1></div>
+      ${body || '<div class="rp-empty">Ce que tu écoutes apparaîtra ici.</div>'}`;
+  }
+  view.addEventListener('click', ev => {
+    const row = ev.target.closest('[data-spa-row]');
+    if (row && !ev.target.closest('button, a')) open(registry[row.dataset.spaRow]);
+  });
+
+  // ── En cours de lecture : points verts de la grille, ligne verte du mix ──
+  function isPlaying(e) {
+    const t = S.currentTrack, q = S.queue;
+    if (!t || !q?.length) return false;
+    if (e.t === 'mix') return isQueue(e.kind, e.key);
+    if (e.t === 'mood') return S._moodQueue?.queue === q && S._moodQueue.id === e.k;
+    if (e.t === 'radio') return S.radioMode && q === S._radioQueueRef && radioId(S.radioSeed || {}) === e.k;
+    // Playlist, titres likés, album : la file doit être exactement cette liste.
+    const same = l => l.length === q.length && l.every((x, i) => (x.id && q[i].id ? x.id === q[i].id : radioTrackKey(x) === radioTrackKey(q[i])));
+    const from = typeof currentQueuePlaylistId === 'function' && currentQueuePlaylistId();
+    if (e.t === 'playlist') return from ? from === e.pl.id : same(e.pl.tracks || []);
+    if (e.t === 'liked') return S.favorites.length > 0 && same(likedDisplayList());
+    if (e.t === 'album') return q.every(x => String(x.albumId || x.meta?.albumId || '') === e.k);
+    return false;
+  }
+  window.syncMixPlaying = () => {
+    const where = _currentView();
+    if (where === 'home') {
+      const cards = [...document.querySelectorAll('#homeExtras .spa-quick')];
+      // Une seule case à la fois : la liste en cours, sinon le titre lui-même.
+      let on = cards.find(c => isPlaying(registry[c.dataset.spa] || {}));
+      if (!on && S.currentTrack?.id) on = cards.find(c => registry[c.dataset.spa]?.t === 'track' && registry[c.dataset.spa].k === S.currentTrack.id);
+      cards.forEach(c => { c.classList.toggle('playing', c === on); c === on ? c.setAttribute('aria-current', 'true') : c.removeAttribute('aria-current'); });
+      const big = document.querySelector('#homeExtras [data-big-act="play"]'), e = big && registry[big.dataset.i];
+      if (e) {
+        const now = isQueue(e.kind, e.key) && S.isPlaying;
+        big.querySelector('.ti').className = `ti ti-player-${now ? 'pause' : 'play'}-filled`;
+        big.setAttribute('aria-label', `${now ? 'Mettre en pause' : 'Lire'} ${e.name}`);
+      }
+      return;
+    }
+    if (where !== 'mix' || !_mix?.tracks.length) return;
+    const current = S.currentTrack ? radioTrackKey(S.currentTrack) : null;
+    view.querySelectorAll('[data-mix-row]').forEach(row => {
+      const on = !!current && radioTrackKey(_mix.tracks[row.dataset.mixRow]) === current;
+      if (on === row.classList.contains('playing')) return;
+      row.classList.toggle('playing', on);
+      on ? row.setAttribute('aria-current', 'true') : row.removeAttribute('aria-current');
+      const title = row.querySelector('.rp-row-title');
+      if (on) title.insertAdjacentHTML('afterbegin', '<span class="rp-eq" aria-hidden="true"><i></i><i></i><i></i></span>');
+      else title.querySelector('.rp-eq')?.remove();
+    });
+    const now = isQueue(_mix.kind, _mix.key) && !!S.currentTrack && S.isPlaying;
+    view.querySelectorAll('[data-mix-act="play"]').forEach(btn => {
+      const state = now ? 'pause' : 'play';
+      if (btn.dataset.state === state) return;
+      btn.dataset.state = state;
+      btn.innerHTML = `<i class="ti ti-player-${state}-filled"></i>`;
+      btn.setAttribute('aria-label', now ? 'Mettre en pause' : 'Lire la playlist');
+    });
+    view.querySelector('[data-mix-act="shuffle"]')?.classList.toggle('active', !!S.shuffle);
+  };
+})();
 </script>
 </body>
 </html>

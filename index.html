@@ -21411,7 +21411,7 @@ body.sz-edge-page .edge-back-ind { display: none; }
 .pg-more { width: 40px; height: 40px; flex: 0 0 40px; border-radius: var(--r-round); color: #fff; font-size: 24px; display: grid; place-items: center; }
 .pg-more-top { position: absolute; z-index: 3; right: 16px; top: calc(10px + var(--safe-top)); background: rgba(0, 0, 0, .4); }
 .pg-more-top::after { content: ''; position: absolute; inset: -6px; }
-#artistView .track-more i.ti-dots, #albumView .track-more i.ti-dots { transform: rotate(90deg); }
+#artistView .track-more i.ti-dots::before, #albumView .track-more i.ti-dots::before { content: "\ea94"; }   /* ti-dots-vertical */
 .pg-more:focus-visible, .pg-outline:focus-visible, .pg-chip:focus-visible, .pg-link:focus-visible, .pg-rel:focus-visible, .pg-card:focus-visible,
 .pg-thumb:focus-visible, .pg-sec-head button:focus-visible, .pg-bio-more:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
@@ -21802,7 +21802,7 @@ function pgWithArtist(data, photo) {
   if (data.tracks.length) cards.push(
     `<button type="button" class="pg-card" onclick="pgArtistRadio()" aria-label="Radio ${esc(name)}">
       <span class="rc-cover" style="display:block;--rc-color:${radioColor(name)}"><img class="rc-logo" src="sevenz-icone-192.png" alt=""><span class="rc-tag">Radio</span>
-        ${side(near[0], 'l')}${side(near[1], 'r')}<span class="rc-photo"${photo ? ` style="background-image:url('${cssUrl(dzImg(photo, 500))}')"` : ''}></span><span class="rc-name">${esc(name)}</span></span>
+        ${side(near[0], 'l')}${side(near[1], 'r')}<span class="rc-photo"${photo ? ` style="background-image:url('${cssUrl(dzImg(photo, 500))}')"` : ''}></span><span class="rc-name" style="font-size:${Math.max(13, Math.min(22, Math.floor(205 / name.length)))}px;text-overflow:ellipsis">${esc(name)}</span></span>
       <span class="pg-dim two">${near.length ? `${esc([name, ...near.slice(0, 3).map(a => a.name)].join(', '))} et des artistes proches` : `Autour de ${esc(name)}`}</span></button>`);
   return cards.length ? `<section class="artist-section"><h2 class="artist-section-title">Avec ${esc(name)}</h2><div class="pg-row" style="--pg-w:168px">${cards.join('')}</div></section>` : '';
 }

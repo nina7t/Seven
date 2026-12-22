@@ -226,9 +226,10 @@ async function coverFor(tracks, liked) {
   return null;
 }
 
-/** Vivier d'une ambiance, chaque titre une seule fois. */
-async function loadPool(mood) {
-  return unique((await Promise.all(mood.sources.map(fetchSource))).flat());
+/** Vivier d'une ambiance ou d'un genre, chaque titre une seule fois, sans les artistes écartés (`skip`). */
+async function loadPool({ sources, skip = [] }) {
+  const out = new Set(skip.map(artistKey));
+  return unique((await Promise.all(sources.map(fetchSource))).flat()).filter(t => !out.has(artistKey(t.artist)));
 }
 
 /** Complément propre à l'auditeur : ses artistes et leurs proches, dans les sources de goût. */

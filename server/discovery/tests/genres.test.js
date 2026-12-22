@@ -1,7 +1,8 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const { GENRES, listGenres, findGenre, pickGenreBatch } = require('../genres');
-const { artistKey } = require('../moods');
+const { artistKey, loadPool } = require('../moods');
+const cache = require('../cache');
 
 // Générateur déterministe : un test de tirage ne doit pas dépendre de la chance.
 function seeded(seed) {
@@ -21,6 +22,12 @@ describe('radios par genre', () => {
     assert.equal(findGenre('jazz').label, 'Jazz');
     assert.equal(findGenre('inconnu'), null);
     assert.equal(findGenre(undefined), null);
+  });
+
+  test('artistes écartés : absents du vivier, quelle que soit la casse', async () => {
+    cache.set('search', 'src-test', 'mood-playlist', [mk('Ben Klock', 1), mk('Steve Aoki', 2), mk('STEVE AOKI', 3)]);
+    assert.deepEqual((await loadPool({ sources: ['src-test'], skip: ['Steve Aoki'] })).map(t => t.artist), ['Ben Klock']);
+    assert.equal((await loadPool({ sources: ['src-test'] })).length, 3);
   });
 
   test('lots successifs : aucun titre répété tant qu’il en reste des neufs', () => {

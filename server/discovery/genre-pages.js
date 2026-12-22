@@ -42,6 +42,7 @@ const PAGES = {
   },
   'chanson': {
     of: 'de la chanson', fresh: 957995855,
+    lists: [700895155, 1420459465, 1189520191, 957995855, 1139670951],
     moments: [2295638322, 1295010615, 1682657281, 1626235655, 791349661],
     icons: [[6677373164, 'Stromae', '3634186855460543a9476870a912a31a'], [906295565, 'Jacques Brel', '4996bc1c839c7e5edc29627cf36dec93'], [8944127042, 'Edith Piaf', '242534322478decb42a2df37f712bbac'], [761191911, 'Serge Gainsbourg', '40e6ae825b053b13a20c60f13f2109d4'], [7456236144, 'Georges Brassens', 'c1d1e7f0defadb4566e59e8f19fcd45e'], [1109315531, 'Charles Aznavour', '9cb3ce4b3b8e3f13466a7c51cff155dd'], [7430352684, 'Barbara', 'e8ef06209633becb11f05c860e4839c5'], [3963966742, 'France Gall', '53b44171f3b21d4f0c0d5bf5e7efb934'], [3593556242, 'Francis Cabrel', '86f9cb01fec4d49be7df74c2cd7ee9cb'], [2298422922, 'Véronique Sanson', '7e8074e4661e687337cb2b19dba4f487']]
   },
@@ -98,6 +99,7 @@ const PAGES = {
   },
   'techno': {
     of: 'de la techno', fresh: 2021502402,
+    lists: [10578670022, 1275756721, 2021502402, 13577698981],
     moments: [1370747195, 15074329443, 10681673102],
     icons: [[8795387182, 'Charlotte de Witte', 'e9fa1d3d578c32f2a5786f0d6d932649'], [8793289622, 'Amelie Lens', '1660fae3331d94973c21fd212978ae92'], [8900521602, 'Carl Cox', 'd3d9f5bf4750e23c5a2e879327c2d446'], [8854900322, 'Laurent Garnier', 'f76b69c0318aad4c801eca204def776f'], [7615941382, 'Paul Kalkbrenner', 'd3180b33575d922741dd974f629b0a8c'], [10874884922, 'Gesaffelstein', '22f60c024a2c30a8f5fadfe20345166b'], [7875277462, 'Nina Kraviz', 'cec628b7f263df4445616c7f773721e7'], [9742002122, 'Boris Brejcha', '69f2399d6c52b779977b72cafbed04e3'], [9050232502, 'Vitalic', 'f3186ae39c4547bef030ae35bfce56b0'], [9742009302, 'Richie Hawtin', 'f9977b35e4579e7fec01e84ea5c52941']]
   },
@@ -118,6 +120,7 @@ const PAGES = {
   },
   'blues': {
     of: 'du blues', fresh: 9136394502,
+    lists: [1767932902, 2138664862, 9136394502, 3901150882],
     moments: [2449519082, 2349753102, 4138401682],
     icons: [[8241051282, 'B.B. King', '973c19d3b87d4f253c0df8f1808f3705'], [8241382042, 'John Lee Hooker', 'af4168fa8b9d597e243d911d432a9736'], [4040704582, 'Etta James', '5e4919f09ad7eda29f76fd3f6079be67'], [11848846921, 'Buddy Guy', '7eb093e30b60e432feb24aab3768bf9e'], [5710699062, 'Eric Clapton', '1d4063997634c8af676b81656c7ebba5'], [8766382602, 'Joe Bonamassa', '9d850c3a35757f76fcc0b470752bf7ea']]
   },

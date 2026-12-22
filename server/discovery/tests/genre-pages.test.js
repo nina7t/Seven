@@ -9,7 +9,7 @@ describe('pages de genre', () => {
     for (const g of GENRES) {
       const p = PAGES[g.id];
       assert.ok(p.of && p.fresh && p.moments.length >= 3 && p.icons.length >= 5, g.id);
-      const ids = [...g.sources, ...p.moments, ...p.icons.map(i => i[0])];
+      const ids = [...(p.lists || g.sources), ...p.moments, ...p.icons.map(i => i[0])];
       assert.equal(new Set(ids).size, ids.length, `doublon dans ${g.id}`);
       assert.ok(p.icons.every(i => i[1] && /^[0-9a-f]{32}$/.test(i[2])), g.id);
     }

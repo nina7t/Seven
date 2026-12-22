@@ -15,7 +15,8 @@ const GENRES = [
   { id: 'rap-us', label: 'Rap US', sources: [1996494362, 1724212365, 4676818664, 7662551722, 12547421383, 1976915302] },
   { id: 'pop', label: 'Pop', sources: [1282483245, 1036183001, 8326097522, 8282573142] },
   { id: 'rnb', label: 'R&B', sources: [1999466402, 1314725125, 2021626162, 5014738124, 1384018035] },
-  { id: 'chanson', label: 'Chanson', sources: [700895155, 1420459465, 1189520191, 957995855, 1139670951] },
+  // Sans les deux « Bleu blanc hits », qui ajoutaient des tubes pop et rap.
+  { id: 'chanson', label: 'Chanson', sources: [700895155, 1420459465, 957995855, 14532163343, 15976247703] },
   { id: 'afro', label: 'Afro', sources: [1440614715, 3153080842, 1440933255, 12546279743, 10759580842, 5964916564] },
   { id: 'rock', label: 'Rock', sources: [1306931615, 752286631, 1728093421, 1419215845, 847814561] },
   { id: 'electro', label: 'Électro', sources: [6423436964, 962293895, 3801761042, 1902101402] },
@@ -28,11 +29,15 @@ const GENRES = [
   { id: 'reggae', label: 'Reggae', sources: [2448918882, 1503415633, 8929743342, 2221494902, 1384051925, 2448916642] },
   { id: 'zouk', label: 'Zouk', sources: [10349775862, 9826050722, 13693016361, 14828102663] },
   { id: 'house', label: 'House', sources: [2265794682, 9590427822, 8850416822, 6090195324] },
-  { id: 'techno', label: 'Techno', sources: [10578670022, 1275756721, 2021502402, 13577698981] },
+  // Techno : sans « Hard Techno » (du hardstyle), avec « Berlin Calling ». Les sélections de
+  // Deezer glissent aussi de l'EDM de festival et des remix de tubes : `skip` écarte ces artistes.
+  { id: 'techno', label: 'Techno', sources: [10578670022, 1275756721, 2021502402, 8077529182],
+    skip: ['Indila', 'BENNETT', 'Steve Aoki', 'Armin van Buuren', 'Showtek', 'Hardwell', 'Will Sparks', 'Marnik', 'Kaaze', 'KYANU', 'DJ Kuba', 'D\'Angello & Francis', 'Tribbs', 'Olly James', 'AVA CROWN', 'Laura Van Dam', 'Vansessy', 'Sarah de Warren', 'Alok', 'R3HAB', 'Meduza', 'Benny Benassi', 'Nicky Romero', 'Ummet Ozcan', 'Kryder', 'J Alvarez', 'Gabry Ponte', 'Bassjackers', 'Nervo', 'David Guetta', 'Martin Garrix', 'Junior Jack', 'Claptone'] },
   { id: 'disco', label: 'Disco', sources: [2015058202, 12566903723, 9180883602, 2349326262] },
   { id: 'metal', label: 'Metal', sources: [2655390504, 1388965575, 1367442165, 1471284255] },
   { id: 'k-pop', label: 'K-pop', sources: [873660353, 4096400722, 11012274682, 7483261404] },
-  { id: 'blues', label: 'Blues', sources: [1767932902, 2138664862, 9136394502, 3901150882] },
+  // « Women of blues » (une dizaine de titres de jazz vocal) remplacée par Chicago Blues et Early Blues.
+  { id: 'blues', label: 'Blues', sources: [1767932902, 2138664862, 9136394502, 6126329904, 6126325664] },
   { id: 'classique', label: 'Classique', sources: [747148961, 7058646664, 1618355015, 764481841] }
 ];
 

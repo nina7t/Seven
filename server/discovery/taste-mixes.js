@@ -45,7 +45,7 @@ function tasteIndex() {
   pendingIndex = pendingIndex || (async () => {
     const pools = [];
     for (const g of GENRES) {
-      pools.push({ kind: 'genre', key: g.id, tracks: await loadPool({ sources: g.sources.slice(0, INDEX_SOURCES) }) });
+      pools.push({ kind: 'genre', key: g.id, tracks: await loadPool({ ...g, sources: g.sources.slice(0, INDEX_SOURCES) }) });
       await new Promise(r => setTimeout(r, INDEX_PAUSE_MS));
     }
     for (const d of DECADES.filter(d => d.id !== NOW_DECADE)) pools.push({ kind: 'decade', key: d.id, tracks: await loadDecadePool(d, { stable: true }) });

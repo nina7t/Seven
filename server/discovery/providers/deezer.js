@@ -10,10 +10,25 @@ function apiUrl(path) {
   return `${CONFIG.endpoints.deezer.apiBase}${path}`;
 }
 
+// Deezer répond « quota dépassé » (code 4, 50 appels par 5 s) en HTTP 200 :
+// withRetry ne le voit pas, il ne gère que 429. Une radio fait une cinquantaine
+// d'appels : sans nouvel essai, deux radios lancées ensemble suffisaient à perdre
+// les artistes proches, et la radio revenait vide (Sade, 22/12/2026). Les deux
+// attentes tiennent dans les 4 s accordées à chaque source ; le hasard évite que
+// tous les appels refusés repartent au même instant.
+const QUOTA_CODE = 4;
+const QUOTA_WAITS_MS = [900, 1800];
+
 async function deezerGet(path) {
-  const res = await withRetry(() => axios.get(apiUrl(path), { timeout: CONFIG.sourceTimeoutMs }));
-  if (res.data?.error) throw new Error(res.data.error.message || 'Deezer API error');
-  return res.data;
+  for (let attempt = 0; ; attempt++) {
+    const res = await withRetry(() => axios.get(apiUrl(path), { timeout: CONFIG.sourceTimeoutMs }));
+    const error = res.data?.error;
+    if (!error) return res.data;
+    if (error.code !== QUOTA_CODE || attempt >= QUOTA_WAITS_MS.length) {
+      throw new Error(error.message || 'Deezer API error');
+    }
+    await new Promise(r => setTimeout(r, QUOTA_WAITS_MS[attempt] + Math.random() * 400));
+  }
 }
 
 function rankArtistMatches(list, query) {
@@ -159,24 +174,12 @@ async function fetchAlbumGenres(albumId) {
   const cached = cache.get('search', String(albumId), 'deezer-album-genres');
   if (cached) return cached;
 
-  // Deezer répond « quota dépassé » en HTTP 200 quand plusieurs radios
-  // démarrent en même temps : withRetry ne le voit pas (il ne gère que 429).
-  // On réessaie ici, et un échec n'est jamais mis en cache (sinon le genre
-  // resterait vide pour une heure).
-  let lastError;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const data = await deezerGet(`/album/${albumId}`);
-      const genres = (data?.genres?.data || [])
-        .map(g => String(g.name || '').trim().toLowerCase())
-        .filter(Boolean);
-      return cache.set('search', String(albumId), 'deezer-album-genres', genres);
-    } catch (e) {
-      lastError = e;
-      await new Promise(r => setTimeout(r, 600 * (attempt + 1)));
-    }
-  }
-  throw lastError;
+  // Un échec n'est jamais mis en cache (sinon le genre resterait vide une heure).
+  const data = await deezerGet(`/album/${albumId}`);
+  const genres = (data?.genres?.data || [])
+    .map(g => String(g.name || '').trim().toLowerCase())
+    .filter(Boolean);
+  return cache.set('search', String(albumId), 'deezer-album-genres', genres);
 }
 
 /**

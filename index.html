@@ -15178,8 +15178,12 @@ async function startRadio(artistName, excludeTitle, opts = {}) {
     } catch (e) {
       if (!isCurrent()) return;
       console.warn('[radio] titre-based failed', e.message);
-      showToast('Radio du titre indisponible — réessaie dans un instant', 'error');
-      return;
+      // Radio d'un titre : on n'élargit pas en silence. Radio d'un artiste : la
+      // radio Deezer du même artiste (plus bas) répond exactement à la demande.
+      if (opts.kind !== 'artist') {
+        showToast('Radio du titre indisponible — réessaie dans un instant', 'error');
+        return;
+      }
     }
   }
 

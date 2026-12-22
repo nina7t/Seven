@@ -30,6 +30,7 @@ function setup(tracks = [track(0)]) {
     console: { log() {}, warn() {}, error() {} },
     document: { querySelector: () => null },
     lsParse: () => [], getRadioPersonalization: () => ({}),
+    trackTitleKey: title => String(title || '').toLowerCase(),
     moodTaste: () => [{ name: 'Nina Simone', weight: 3 }], markDecadeSeen() {},
     showToast: (...args) => toasts.push(args),
     playTrack: i => played.push(i), haltPlayback: text => halted.push(text),
@@ -65,6 +66,22 @@ test('failed title station keeps the current queue without silently broadening t
   assert.equal(S.queue, original);
   assert.ok(toasts.at(-1)[0].includes('indisponible'));
   assert.deepEqual(fallbacks, []);
+});
+
+test('radio d’artiste : moteur vide ou en panne, on passe à la radio Deezer du même artiste', async () => {
+  for (const status of [200, 503]) {
+    const { context, S, played } = setup();
+    context.fetchWithRetry = async () => result([], status);
+    context.fetchDeezerRadio = async artist => {
+      assert.equal(artist, 'Sade');
+      return [track(1), track(2)];
+    };
+    await context.startRadio('Sade', 'Smooth Operator', { kind: 'artist' });
+    assert.equal(S.queue.length, 2);
+    assert.equal(S.radioSeed.artist, 'Sade');
+    assert.equal(S.radioId, null);
+    assert.deepEqual(played, [0]);
+  }
 });
 
 test('expired session restarts from the initial title and excludes queued tracks', async () => {

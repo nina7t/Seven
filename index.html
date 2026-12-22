@@ -8131,7 +8131,7 @@ function renderDeezerArtistCard(data) {
         <div class="mb-name">${esc(data.name)}</div>
         <div class="mb-disambig">Voir la discographie</div>
       </div>
-      <button type="button" class="sr-follow${isFollowingArtist(data.name) ? ' following' : ''}" onclick="event.stopPropagation();toggleFollowFromSearch(this,'${attrEnc(data.name)}')">${isFollowingArtist(data.name) ? 'Abonné' : 'S\'abonner'}</button>
+      <button type="button" class="sr-follow${isFollowingArtist(data.name) ? ' following' : ''}" onclick="event.stopPropagation();toggleFollowFromSearch(this,'${attrEnc(data.name)}')">${isFollowingArtist(data.name) ? 'Abonné·e' : 'S\'abonner'}</button>
     </div>
   `;
 }
@@ -8140,7 +8140,7 @@ function toggleFollowFromSearch(btn, enc) {
   toggleFollowArtist(name);
   const on = isFollowingArtist(name);
   btn.classList.toggle('following', on);
-  btn.textContent = on ? 'Abonné' : 'S\'abonner';
+  btn.textContent = on ? 'Abonné·e' : 'S\'abonner';
 }
 
 // --- Albums MusicBrainz ---
@@ -23764,14 +23764,14 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
   /* ════ 4. CARTES SOUS LE LECTEUR ════ */
   const followHtml = name => {
     const on = isFollowingArtist(name);
-    return `<button type="button" class="sp-follow" data-name="${esc(name)}" aria-pressed="${on}" aria-label="${on ? 'Abonné à' : 'S’abonner à'} ${esc(name)}">${on ? 'Abonné' : 'S’abonner'}</button>`;
+    return `<button type="button" class="sp-follow" data-name="${esc(name)}" aria-pressed="${on}" aria-label="${on ? 'Abonné·e à' : 'S’abonner à'} ${esc(name)}">${on ? 'Abonné·e' : 'S’abonner'}</button>`;
   };
   function syncFollow() {
     document.querySelectorAll('.sp-follow').forEach(b => {
       const on = isFollowingArtist(b.dataset.name);
-      setText(b, on ? 'Abonné' : 'S’abonner');
+      setText(b, on ? 'Abonné·e' : 'S’abonner');
       b.setAttribute('aria-pressed', on);
-      b.setAttribute('aria-label', `${on ? 'Abonné à' : 'S’abonner à'} ${b.dataset.name}`);
+      b.setAttribute('aria-label', `${on ? 'Abonné·e à' : 'S’abonner à'} ${b.dataset.name}`);
     });
   }
   document.addEventListener('click', e => {

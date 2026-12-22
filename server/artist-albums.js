@@ -30,4 +30,10 @@ function dedupeReleases(list) {
   return [...byTitle.values()];
 }
 
-module.exports = { ALBUMS_LIMIT, dedupeReleases };
+// La sortie à proposer pour découvrir un artiste : son album le plus aimé, sinon sa sortie la plus aimée.
+function topRelease(list) {
+  const best = l => l.reduce((a, b) => (a && (a.fans || 0) >= (b.fans || 0) ? a : b), null);
+  return best((list || []).filter(r => r.type === 'album')) || best(list || []);
+}
+
+module.exports = { ALBUMS_LIMIT, dedupeReleases, titleKey, topRelease };

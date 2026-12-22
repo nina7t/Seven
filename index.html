@@ -7846,12 +7846,17 @@ async function resolveAndPlay(index) {
   if (row) row.classList.add('resolving');
   // Retour immédiat (< 400 ms) : la résolution prend 1 à 3 s, pendant lesquelles
   // le lecteur restait vide. On affiche déjà le titre et la pochette touchés.
+  // L'index avance ICI et pas après la résolution : sinon chaque nouvel appui sur
+  // « suivant » repartait de l'ancien titre et redemandait le même.
+  S.currentTrack = track;
+  S.currentIndex = index;
+  notePlayed(track);
   try {
-    S.currentTrack = track;
     syncPlayerVisibility();
     document.getElementById('playerTitle').textContent = decodeEntities(track.title);
     setArtistField('playerArtist', track.channel, '-', track.title);
     document.getElementById('playerCover').innerHTML = thumbOf(track) ? `<img src="${esc(dzImg(thumbOf(track), 250))}" alt="">` : '';
+    if (document.getElementById('now-playing-overlay')?.classList.contains('open')) syncNowPlaying();
   } catch (e) { /* l'affichage anticipé est un confort, jamais bloquant */ }
   showLoadingState(true);
   const originalTrack = track;
@@ -7859,7 +7864,7 @@ async function resolveAndPlay(index) {
     const vid = await ensureVideoId(index);
     if (_m.play?.track === originalTrack) _m.play.resolveMs = Date.now() - _m.play.at;
     if (reqId !== _playRequestId) {
-      showLoadingState(false);
+      // Le chargement affiché est celui du choix suivant : ne pas l'éteindre.
       console.warn('[Resolve] lecture annulée, un autre choix est passé entre-temps');
       return;
     }
@@ -8794,8 +8799,11 @@ function skipNext() {
 
 function playNext(userInitiated = false) {
   if (userInitiated) tapFeedback();
-  // Sleep after track
-  if (S._sleepAfterTrack) {
+  _lastAdvanceAt = Date.now();
+  S._userPick = null;
+  // Sleep after track (fin naturelle seulement : le bouton Suivant doit passer,
+  // la minuterie reste armée pour le titre suivant)
+  if (S._sleepAfterTrack && !userInitiated) {
     S._sleepAfterTrack = false;
     if (window.Capacitor?.isNativePlatform()) {
       window.Capacitor.Plugins.AudioPlayerPlugin?.pause();
@@ -8832,8 +8840,9 @@ function playNext(userInitiated = false) {
 
   // Une seule source de vérité, partagée avec le fondu : impossible que les deux
   // chemins choisissent des pistes différentes (c'était le cas en aléatoire).
-  const next = computeAutoNextIndex();
+  const next = computeAutoNextIndex(userInitiated);
   if (next === null || next < 0) {
+    if (userInitiated) showToast('Recherche de la suite…', 'info');
     if (S.currentTrack) loadRecommendedTracks(S.currentTrack.id);
     return;
   }
@@ -8914,7 +8923,7 @@ async function loadRecommendedTracks(videoId) {
     const current = S.currentTrack;
     await maybeExtendRadio();
     if (S.queue !== queue || S.currentTrack !== current) return;
-    const next = computeAutoNextIndex();
+    const next = computeAutoNextIndex(true);
     if (next != null && next >= 0) playTrack(next);
     else haltPlayback('Aucune suite proche trouvée — réessaie la radio dans un instant');
     return;
@@ -9094,8 +9103,11 @@ let _advancingAfterFailure = false; // verrou anti double-avance
 // un message et « Réessayer » : avant, l'app passait seule au suivant, et on croyait
 // avoir touché le mauvais titre (mesure 15-19/12 : 16 lectures sur 61 en échec,
 // surtout réseau lent ou coupé). Le saut automatique reste pour les enchaînements.
+// « Suivant » n'est pas un choix de titre : si celui d'après est introuvable, on passe
+// au prochain jouable au lieu de rester bloqué dessus.
+let _lastAdvanceAt = 0;
 function notePick(track) {
-  if (Date.now() - _lastTap.at < 1500) S._userPick = { track, at: Date.now() };
+  if (_lastTap.at > _lastAdvanceAt && Date.now() - _lastTap.at < 1500) S._userPick = { track, at: Date.now() };
 }
 
 // SEUL point d'entrée pour réagir à un échec de lecture. Idempotent et plafonné.
@@ -9120,16 +9132,17 @@ function handlePlaybackFailure(index, reason) {
       });
       return;
     }
-    markTrackDead(track, reason);
     S._autoNextIndex = null;
     S._crossfadePendingIndex = null;
     S._crossfadePendingTrack = null;
 
+    // Sans réseau, le titre n'est pas mort : ne pas le marquer, il se lira plus tard.
     if (!navigator.onLine) {
       showToast('Pas de connexion — lecture interrompue', 'error');
       S.isPlaying = false; updatePlayButton();
       return;
     }
+    markTrackDead(track, reason);
     // Plafond : sans lui, une file entièrement morte enchaînerait les sauts.
     if (++_skipStreak > MAX_CONSECUTIVE_SKIPS) {
       _skipStreak = 0;
@@ -9138,7 +9151,7 @@ function handlePlaybackFailure(index, reason) {
       showToast('Lecture interrompue : plusieurs titres indisponibles', 'error', {
         action: { label: 'Réessayer', run: () => {
           _skipStreak = 0;
-          const n = computeAutoNextIndex();
+          const n = computeAutoNextIndex(true);
           if (n !== null && n >= 0) playTrack(n);
         } }
       });
@@ -9148,7 +9161,7 @@ function handlePlaybackFailure(index, reason) {
     const name = (track?.title || 'Ce titre').slice(0, 28);
     showToast('« ' + name + ' » indisponible — piste suivante', 'info');
 
-    const next = computeAutoNextIndex();
+    const next = computeAutoNextIndex(true);
     if (next === null || next < 0) {
       if (S.currentTrack?.id) loadRecommendedTracks(S.currentTrack.id);
       else { S.isPlaying = false; updatePlayButton(); }
@@ -9426,9 +9439,11 @@ function shuffleCandidates(exclude = new Set()) {
   return libres;
 }
 
-function computeAutoNextIndex() {
-  if (S._sleepAfterTrack) return null;   // arrêt programmé : le fondu l'écraserait
-  if (S.repeat === 2) return null;       // repeat one : playNext rejoue la même
+// `force` : il faut quitter ce titre (bouton Suivant, titre illisible), même en
+// « répéter ce titre » ou avec la minuterie de fin de titre.
+function computeAutoNextIndex(force = false) {
+  if (S._sleepAfterTrack && !force) return null;   // arrêt programmé : le fondu l'écraserait
+  if (S.repeat === 2 && !force) return null;       // repeat one : playNext rejoue la même
   if (S.queue.length === 0) return null;
   if (S.shuffle) {
     const libres = shuffleCandidates();

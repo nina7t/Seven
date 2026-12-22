@@ -4625,7 +4625,7 @@ body:has(#cplAdd.open) .toast { z-index: var(--z-layer-6); }   /* « Ajouté à 
 /* Créateur de pochette [SEVENZ] : l'écran de Spotify n'est pas dans la vidéo. */
 .plcc { position: fixed; inset: 0; z-index: var(--z-layer-5); display: flex; flex-direction: column; background: #121212; transform: translateY(100%); visibility: hidden; transition: transform .3s var(--ease-out), visibility 0s .3s; }
 .plcc.open { transform: none; visibility: visible; transition: transform .3s var(--ease-out); }
-.plcc .pe-head { padding-bottom: 16px; }
+.plcc .pe-head { padding-top: calc(10px + var(--safe-top)); padding-bottom: 16px; } /* plein écran : sous la barre d'état */
 .plcc canvas { display: block; width: min(78vw, 320px); aspect-ratio: 1; margin: 0 auto; }
 .plcc-tools { padding: 20px 16px calc(20px + var(--safe-bottom)); display: flex; flex-direction: column; gap: 16px; }
 .plcc-tools input { height: 40px; padding: 0 12px; border: 0; border-radius: 6px; background: #2a2a2a; color: var(--text-primary); font: 400 15px/1 var(--font); outline: none; }

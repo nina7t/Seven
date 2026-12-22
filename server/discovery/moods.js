@@ -22,6 +22,7 @@ const SOURCE_TTL_MS = 6 * 60 * 60 * 1000;
 // pour un quota de 50 appels par 5 s partagé avec la radio : on reste à 16.
 const RELATED_SEEDS = 8;
 const RELATED_BUDGET_MS = 2500;
+const COVER_TRIES = 4;
 
 // Sources relues artiste par artiste le 22/12/2026 : le nom d'une playlist ne
 // suffit pas (« No Stress » contient « 24K Magic »).
@@ -200,16 +201,29 @@ function spreadOut(tracks, rand = Math.random) {
   return out;
 }
 
-/** Photo de couverture : l'artiste aimé de la sélection, sinon le premier. */
+/** Deezer donne une adresse à tous les artistes ; sans photo, elle redirige vers une silhouette. */
+async function hasPhoto(url) {
+  if (!url || url.includes('/artist//')) return false;
+  const res = await fetch(url, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(2000) });
+  return res.status === 200;
+}
+
+/** Artistes à essayer pour la couverture : les aimés d'abord, puis l'ordre de la sélection. */
+function coverCandidates(tracks, liked) {
+  const weight = t => liked.get(artistKey(t.artist)) || 0;
+  const familiar = tracks.filter(t => t.familiar).sort((a, b) => weight(b) - weight(a));
+  return [...new Set([...familiar, ...tracks].map(t => t.artistId).filter(Boolean))].slice(0, COVER_TRIES);
+}
+
+/** Photo du premier artiste qui en a une ; null = l'app garde la photo prévue pour l'ambiance. */
 async function coverFor(tracks, liked) {
-  const top = tracks.filter(t => t.familiar)
-    .sort((a, b) => (liked.get(artistKey(b.artist)) || 0) - (liked.get(artistKey(a.artist)) || 0))[0] || tracks[0];
-  if (!top?.artistId) return null;
-  try {
-    const artist = await deezer.findArtistById(top.artistId);
-    // Deezer rend une silhouette quand l'artiste n'a pas de photo : « /artist// ».
-    return artist.picture && !artist.picture.includes('/artist//') ? artist.picture : null;
-  } catch (_) { return null; }
+  for (const id of coverCandidates(tracks, liked)) {
+    try {
+      const { picture } = await deezer.findArtistById(id);
+      if (await hasPhoto(picture)) return picture;
+    } catch (_) { /* artiste suivant */ }
+  }
+  return null;
 }
 
 /** Vivier d'une ambiance, chaque titre une seule fois. */
@@ -252,4 +266,4 @@ async function buildMood(moodId, { artists = [], recentKeys = [], dislikedKeys =
   };
 }
 
-module.exports = { MOODS, LIMIT, MAX_FAMILIAR_SHARE, MAX_TASTE_SHARE, listMoods, findMood, normalizeMoodTrack, weighTracks, pickMoodTracks, spreadOut, loadPool, loadTastePool, unique, buildMood, artistKey };
+module.exports = { MOODS, LIMIT, MAX_FAMILIAR_SHARE, MAX_TASTE_SHARE, listMoods, findMood, normalizeMoodTrack, weighTracks, pickMoodTracks, spreadOut, loadPool, loadTastePool, unique, buildMood, coverFor, artistKey };

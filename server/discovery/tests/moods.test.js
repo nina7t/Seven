@@ -1,6 +1,6 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
-const { MOODS, listMoods, findMood, normalizeMoodTrack, weighTracks, pickMoodTracks, spreadOut, loadTastePool, artistKey } = require('../moods');
+const { MOODS, listMoods, findMood, normalizeMoodTrack, weighTracks, pickMoodTracks, spreadOut, loadTastePool, coverFor, artistKey } = require('../moods');
 const cache = require('../cache');
 
 // Générateur déterministe : un test de tirage ne doit pas dépendre de la chance.
@@ -105,5 +105,18 @@ describe('playlists d’ambiance', () => {
     assert.equal(normalizeMoodTrack({ title: 'Sans artiste' }, 1), null);
     assert.equal(t('Fly Me To The Moon (2008 Remastered)').artist, 'X');
     assert.equal(t('Live Your Life').title, 'Live Your Life');
+  });
+
+  test('couverture : saute les artistes sans photo, rend null si aucun n’en a', async (ctx) => {
+    ['cov1', 'cov2', 'cov3'].forEach(id => cache.set('search', id, 'deezer-by-id', { id, picture: `https://cdn.test/${id}.jpg` }));
+    const avecPhoto = new Set(['https://cdn.test/cov2.jpg', 'https://cdn.test/cov3.jpg']);
+    ctx.mock.method(globalThis, 'fetch', async url => ({ status: avecPhoto.has(url) ? 200 : 302 }));
+    const t = (artist, artistId, familiar) => ({ artist, artistId, familiar });
+    const liked = new Map([[artistKey('Aimé'), 1]]);
+
+    assert.equal(await coverFor([t('Sans', 'cov1'), t('Avec', 'cov2')], new Map()), 'https://cdn.test/cov2.jpg');
+    assert.equal(await coverFor([t('Avec', 'cov2'), t('Aimé', 'cov3', true)], liked), 'https://cdn.test/cov3.jpg');
+    avecPhoto.clear();
+    assert.equal(await coverFor([t('Sans', 'cov1'), t('Avec', 'cov2')], new Map()), null);
   });
 });

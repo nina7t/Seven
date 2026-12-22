@@ -4190,6 +4190,9 @@ body.kb-open .player { display: none !important; }
 
       <!-- Page radio façon Spotify : pochette propre à la radio, textes à gauche,
            actions sur une ligne, en-tête collant qui apparaît au défilement. -->
+      <!-- Playlist d'ambiance : contenu écrit par renderMoodPage() -->
+      <div class="playlist-detail radio-page" id="moodView"></div>
+
       <div class="playlist-detail radio-page" id="radioView">
         <div class="rp-sticky" id="radioSticky">
           <button class="rp-back" onclick="spaBack()" aria-label="Retour"><svg class="back-chev" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg></button>
@@ -5580,6 +5583,31 @@ document.addEventListener('keydown', e => {
   position: absolute; z-index: 2; left: 7%; top: 24%;
   font: 800 54px/1 var(--font); letter-spacing: -.04em; opacity: .9;
 }
+/* Playlist d'ambiance : photo et bande de couleur en bas qui porte le nom,
+   comme les Mix relevés sur Spotify Android le 18/12/2026. */
+.mood-cover {
+  position: relative; width: 100%; aspect-ratio: 1; overflow: hidden;
+  border-radius: var(--r-object); background: var(--mood-color); color: var(--c-bg);
+}
+.mood-cover-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mood-cover-logo { position: absolute; z-index: 1; top: 7%; left: 7%; width: 11%; height: auto; }
+.mood-cover-name {
+  position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; padding: 7px 7% 8px;
+  background: var(--mood-color); font: 800 17px/1.15 var(--font); letter-spacing: -.02em; text-align: left;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.home-radio-card:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 3px; }
+/* Page d'une ambiance : celle de la radio, avec une pochette carrée au lieu du bandeau. */
+#moodView .rp-hero { padding: calc(56px + var(--safe-top)) 16px 20px; display: grid; justify-items: center; }
+#moodView .mood-cover { width: min(248px, 64vw); box-shadow: 0 8px 32px rgba(0, 0, 0, .35); }
+#moodView .mood-cover-name { font-size: 25px; padding: 11px 7% 13px; }
+#moodView .rp-meta { margin-top: 0; }
+#moodView .rp-title { font-size: 24px; line-height: 1.15; letter-spacing: -.01em; margin: 0; text-shadow: none; }
+.mood-retry {
+  min-height: 44px; margin-top: 16px; padding: 0 24px; border: 0; border-radius: var(--r-pill);
+  background: var(--text-primary); color: var(--c-bg); font: 700 var(--fs-body)/1 var(--font);
+}
+@media (max-width: 768px) { .main[data-view="mood"] .topbar { display: none; } }
 </style>
 <script>
 // Barre de puces de l'accueil : fond plein dès 8 px de défilement.
@@ -5601,6 +5629,7 @@ document.addEventListener('keydown', e => {
   background: none; color: var(--text-secondary); font-size: var(--fs-h1); display: grid; place-items: center;
 }
 .sp-icon.active { color: var(--accent-primary); }
+#albumSaveBtn { margin-left: -12px; }   /* l'icône, pas sa zone tactile de 44 px, s'aligne sur la marge du texte */
 .sp-actions .track-more { width: 44px; height: 44px; font-size: var(--fs-h1); color: var(--text-secondary); }
 .sp-chips { display: flex; gap: 8px; margin: 2px 0 14px; overflow-x: auto; scrollbar-width: none; }
 .sp-chips::-webkit-scrollbar { display: none; }
@@ -7179,6 +7208,7 @@ const S = {
   queue: [],
   currentIndex: 0,
   favorites: lsParse('sevenz_favs', []),
+  savedAlbums: lsParse('sevenz_saved_albums', []),   // ⊕ de la page album : { id, title, artist, cover, savedAt }
   stats: lsParse('sevenz_stats', { artists: {}, tracks: {}, totalSeconds: 0, lastReset: Date.now() }),
   playlists: (function(){ const pl=lsParse('sevenz_playlists',[]); const cv=lsParse('sevenz_covers',{}); return pl.map(p=>({...p,coverImage:cv[p.id]||p.coverImage||null})); })(),
   shuffle: false,
@@ -8094,12 +8124,11 @@ function renderAlbumsSection(artistName, albums) {
   `;
 }
 
-// Repli quand l'album n'a pas d'identifiant Deezer (discographie MusicBrainz) :
-// on retombe sur une recherche. Les deux arguments arrivent encodés.
-async function searchAlbumTracks(artistName, albumName) {
-  const q = `${decodeURIComponent(artistName)} ${decodeURIComponent(albumName)}`.trim();
-  searchInput.value = q;
-  navigateTo('search', { query: q });
+// Album dont on n'a que le nom (discographie MusicBrainz, titre importé ou ancien) :
+// sa page s'ouvre quand même, l'identifiant est retrouvé au passage.
+// Les deux arguments arrivent encodés.
+function searchAlbumTracks(artistName, albumName) {
+  openAlbumNamed(decodeURIComponent(artistName), decodeURIComponent(albumName));
 }
 
 // --- Tri officiel ---
@@ -8593,6 +8622,7 @@ function syncPlayingMarkers() {
     const by = norm(row.querySelector('.t-artist, .pl-track-artist')?.textContent);
     row.classList.toggle('playing', !!title && name === title && (!artist || by.includes(artist)));
   });
+  if (typeof syncMoodPage === 'function') syncMoodPage();
   document.querySelectorAll('.album-track, .result-item').forEach(row => {
     const name = norm(row.querySelector('.album-track-title, .result-title')?.textContent);
     const by = norm(row.querySelector('.album-track-sub, .result-artist')?.textContent);
@@ -8663,6 +8693,7 @@ function updatePlayButton() {
     btn.innerHTML = `<i class="ti ti-player-${state}-filled"></i>`;
   });
   if (typeof syncRadioPlayButtons === 'function') syncRadioPlayButtons();
+  if (typeof syncMoodPage === 'function') syncMoodPage();
 }
 
 // Fin de parcours : rien ne joue et rien ne pourra jouer. Sans ce point de
@@ -10276,7 +10307,7 @@ let _currentTab = 'home';
 const _tabStacks = {};
 let spaNavigating = false; // évite les boucles lors de back/forward
 
-const ALL_VIEWS = ['playlistsView','playlistDetail','radioView','likedView','artistsView','albumsView','searchResults','searchExplore','artistView','albumView','libraryView','statsView','profileView','profilePlView'];
+const ALL_VIEWS = ['playlistsView','playlistDetail','radioView','moodView','likedView','artistsView','albumsView','searchResults','searchExplore','artistView','albumView','libraryView','statsView','profileView','profilePlView'];
 const HOME_SECTIONS = ['catsSection','bubbleSection','homeExtras','discoverySection'];
 
 function hideAllViews() {
@@ -10339,6 +10370,11 @@ function applyView(view, params={}) {
       document.getElementById('playlistDetail').classList.add('active');
       document.getElementById('chipPlaylists')?.classList.add('active');
       _openPlaylistDirect(params.id);
+      break;
+    case 'mood':
+      document.getElementById('moodView').style.display='block';
+      document.getElementById('moodView').classList.add('active');
+      _openMoodDirect(params.id);
       break;
     case 'radio':
       document.getElementById('radioView').style.display='block';
@@ -10902,7 +10938,9 @@ function renderSearchExplore(){
   updateRecentSearchesVisibility();
   const grid=document.getElementById('searchGenreGrid');
   if(!grid.children.length){
-    grid.innerHTML=SEARCH_GENRES.map(([name,query,artist],i)=>`<button class="explore-genre-card" style="--tile:${SEARCH_GENRE_COLORS[i%SEARCH_GENRE_COLORS.length]}" data-artist="${esc(artist)}" onclick="runExploreSearch(decodeURIComponent('${encodeURIComponent(query)}'))"><span>${esc(name)}</span><img class="egc-art" alt="" hidden></button>`).join('');
+    grid.innerHTML=SEARCH_GENRES.map(([name,query,artist],i)=>`<button class="explore-genre-card" style="--tile:${SEARCH_GENRE_COLORS[i%SEARCH_GENRE_COLORS.length]}" data-artist="${esc(artist)}" onclick="runExploreSearch(decodeURIComponent('${encodeURIComponent(query)}'))"><span>${esc(name)}</span><img class="egc-art" alt="" hidden></button>`).join('')
+      // Les ambiances suivent les genres, dans la même palette d'aplats.
+      +(moodsReady()?MOODS:[]).map((m,i)=>`<button class="explore-genre-card" style="--tile:${SEARCH_GENRE_COLORS[(i+3)%SEARCH_GENRE_COLORS.length]}" onclick="openMood('${m.id}')"><span>${esc(m.label)}</span><img class="egc-art" src="${esc(dzImg(m.pic,250))}" alt="" loading="lazy" onerror="this.remove()"></button>`).join('');
     hydrateGenrePhotos(grid);
   }
 }
@@ -11135,6 +11173,8 @@ function openLibraryItemMenu(i){
     {icon:pinned?'ti-pinned-off':'ti-pin',label:`${pinned?'Désépingler':'Épingler'} ${what}`,on:pinned,run:()=>toggleLibraryPin(item.key)},
     artist&&(following?{icon:'ti-user-check',label:'Ne plus suivre',on:true,run:()=>{toggleFollowArtist(item.name);renderLibraryView();}}:{icon:'ti-user-plus',label:'Suivre',run:()=>{toggleFollowArtist(item.name);renderLibraryView();}}),
     artist&&{icon:'ti-broadcast',label:'Lancer la radio de l’artiste',run:()=>startRadio(item.name,radioSeedTitleForArtist(item.name),{kind:'artist'})},
+    item.type==='album'&&item.artist&&{icon:'ti-user',label:'Accéder à l’artiste',run:()=>openArtistPage(item.artist)},
+    item.type==='album'&&{icon:'ti-circle-minus',label:'Retirer de la bibliothèque',run:()=>removeLibraryAlbum(item)},
   ]});
 }
 function renderLibraryView(filter=libraryFilter){
@@ -11154,7 +11194,7 @@ function renderLibraryView(filter=libraryFilter){
   const artists=[], seen=new Set();
   history.forEach(t=>{const n=cleanArtistName(t.channel);if(t.channel&&!seen.has(n)){seen.add(n);artists.push({name:n,thumb:t.thumb})}});
   lsParse('sevenz_followed_artists',[]).forEach(n=>{if(n&&!seen.has(n)){seen.add(n);const t=[...S.favorites,...history].find(x=>x.channel===n||cleanArtistName(x.channel)===n);artists.push({name:n,thumb:t?.thumb||''})}});
-  const albums=[]; [...S.favorites,...history].forEach(t=>{if(t.album&&!albums.some(a=>a.name===t.album))albums.push({name:t.album,artist:cleanArtistName(t.channel),thumb:t.thumb})});
+  const albums=libraryAlbums(history);
   const me=(typeof _currentUser!=='undefined'&&_currentUser)?(_currentUser.displayName?.split(' ')[0]||_currentUser.email?.split('@')[0]||''):'';
   let items=[];
   if(filter==='all'||filter==='playlists'){
@@ -11162,7 +11202,7 @@ function renderLibraryView(filter=libraryFilter){
     items.push(...S.playlists.filter(p=>!librarySub||(librarySub==='sevenz'?p.smart:_plMine(p))).map(p=>{const ids=new Set((p.tracks||[]).map(t=>t&&t.id));const n=(p.tracks||[]).length;return{type:'playlist',key:`playlist:${p.id}`,name:p.name,meta:`Playlist • ${me||`${n} titre${n>1?'s':''}`}`,thumb:p.coverImage||'',pl:p,recent:Math.max(p.updatedAt||p.createdAt||0,lastPlayed(h=>ids.has(h.id))),added:p.createdAt||0,action:`openPlaylist('${p.id}')`}}));
   }
   if(filter==='all'||filter==='artists')items.push(...artists.map(a=>({type:'artist',key:`artist:${a.name}`,name:a.name,meta:'Artiste',thumb:a.thumb,recent:lastPlayed(h=>cleanArtistName(h.channel)===a.name),added:0,action:`openArtistEncoded('${attrEnc(a.name)}')`})));
-  if(filter==='all'||filter==='albums')items.push(...albums.map(a=>({type:'album',key:`album:${a.name}`,name:a.name,meta:`Album • ${a.artist||''}`,thumb:a.thumb,recent:lastPlayed(h=>h.album===a.name),added:0,action:`runExploreSearch(decodeURIComponent('${attrEnc(a.name+' '+(a.artist||''))}'))`})));
+  if(filter==='all'||filter==='albums')items.push(...albums.map(a=>({type:'album',key:`album:${a.name}`,name:a.name,meta:`Album • ${a.artist||''}`,thumb:a.thumb,albumId:a.id,artist:a.artist,albumKeys:[...a.keys],recent:Math.max(a.savedAt,lastPlayed(h=>h.album===a.name)),added:a.savedAt,action:`openAlbumNamed(decodeURIComponent('${attrEnc(a.artist)}'),decodeURIComponent('${attrEnc(a.name)}'),'${attrEnc(a.id)}')`})));
   items=items.filter(i=>!query||`${i.name} ${i.meta}`.toLowerCase().includes(query));
   const creator=i=>i.type==='album'?i.meta.replace(/^Album • /,''):i.type==='artist'?i.name:me;
   const cmp=librarySort==='name'?(a,b)=>a.name.localeCompare(b.name,'fr'):librarySort==='creator'?(a,b)=>creator(a).localeCompare(creator(b),'fr')||a.name.localeCompare(b.name,'fr'):librarySort==='added'?(a,b)=>b.added-a.added:(a,b)=>b.recent-a.recent;
@@ -11178,7 +11218,7 @@ function renderLibraryView(filter=libraryFilter){
   const addRow=(filter==='all'||filter==='artists')&&!query?`<div class="mobile-library-item lib-add" onclick="navigateTo('search')"><div class="mobile-library-cover artist add"><i class="ti ti-plus"></i></div><div class="mobile-library-copy"><strong>Ajouter des artistes</strong></div></div>`:'';
   const real=items.filter(i=>i.type!=='liked');
   body.innerHTML=(items.length?items.map((item,i)=>`<div class="mobile-library-item" data-i="${i}" onclick="if(libPressConsumed())return;${item.action}" oncontextmenu="event.preventDefault();openLibraryItemMenu(+this.dataset.i)" ontouchstart="libPressStart(this)" ontouchmove="libPressEnd()" ontouchend="libPressEnd()" ontouchcancel="libPressEnd()">${cover(item)}<div class="mobile-library-copy"><strong>${esc(item.name)}</strong><span>${pins.has(item.key)?'<i class="ti ti-pin-filled lib-pinned" aria-label="Épinglé"></i>':''}<em>${esc(filter==='all'?item.meta:item.meta.replace(/^(Playlist|Album) • /,''))}</em></span></div></div>`).join(''):'')
-    +(!real.length&&filter!=='all'&&filter!=='playlists'?`<div class="empty-state">${query?'Aucun résultat dans ta bibliothèque':filter==='artists'?'Les artistes que tu écoutes ou suis apparaîtront ici':'Les albums que tu écoutes apparaîtront ici'}</div>`:'')
+    +(!real.length&&filter!=='all'&&filter!=='playlists'?`<div class="empty-state">${query?'Aucun résultat dans ta bibliothèque':filter==='artists'?'Les artistes que tu écoutes ou suis apparaîtront ici':'Les albums que tu ajoutes ou écoutes apparaîtront ici'}</div>`:'')
     +(query&&!items.length&&(filter==='all'||filter==='playlists')?'<div class="empty-state">Aucun résultat dans ta bibliothèque</div>':'')
     +(librarySub&&!real.length&&!query?`<div class="empty-state">${librarySub==='sevenz'?'Les playlists conçues par SEVENZ apparaîtront ici':'Les playlists que tu crées apparaîtront ici'}</div>`:'')
     +addRow;
@@ -12533,10 +12573,65 @@ function openAlbum(id) {
   navigateTo('album', { id: decodeURIComponent(id) });
 }
 
+function openAlbumNamed(artist, name, id) {
+  if (id) { openAlbum(attrEnc(id)); return; }
+  dismissNowPlayingOverlay();
+  navigateTo('album', { artist, name });
+}
+
+// Identifiant Deezer d'un album d'après son nom et son artiste. null = introuvable ;
+// une panne réseau remonte en erreur, pour proposer « Réessayer ».
+async function findAlbumId(artist, name) {
+  const norm = s => voiceNormalize(s) || String(s || '').toLowerCase().trim();   // alphabets non latins : voiceNormalize vide tout
+  const base = s => norm(String(s || '').replace(/\s*[([].*$/, ''));              // sans « (Deluxe) », « [Remastered] »
+  const wantName = norm(name), wantBase = base(name), wantArtist = norm(artist);
+  // « M » est contenu dans presque tous les noms : sous 3 lettres, égalité stricte.
+  const sameArtist = by => { const b = norm(by); return !wantArtist || b === wantArtist
+    || (Math.min(b.length, wantArtist.length) > 2 && (b.includes(wantArtist) || wantArtist.includes(b))); };
+  const isLive = s => /\b(live|unplugged|karaoke|remix(es)?)\b/i.test(s || '');
+  const pick = list => {
+    const mine = list.filter(x => x.id && sameArtist(x.artist));
+    return (mine.find(x => norm(x.title) === wantName) || mine.find(x => wantBase && base(x.title) === wantBase && isLive(x.title) === isLive(name)))?.id || null;
+  };
+  const get = async path => {
+    const r = await fetch(PROXY_URL + path, { signal: proxySignal() });
+    if (r.status === 404) return {};
+    if (!r.ok) throw Object.assign(new Error('album'), { status: r.status });
+    return r.json();
+  };
+  const found = await get(`/search?q=${encodeURIComponent(`${artist || ''} ${name}`.trim())}&limit=25`);
+  const id = pick((found.results || []).map(t => ({ id: t.albumId, title: t.album, artist: t.artist })));
+  if (id || !artist) return id;
+  const disco = await get(`/artist?q=${encodeURIComponent(artist)}`);
+  return pick((disco.albums || []).map(a => ({ id: a.id, title: a.title, artist: disco.artist?.name })));
+}
+
+let _albumOpenSeq = 0;   // la dernière page demandée gagne, même si une réponse plus ancienne arrive après
 async function _openAlbumDirect(params) {
-  const id = params && params.id;
+  let id = params && params.id;
   const view = document.getElementById('albumView');
   if (!view) return;
+  const seq = ++_albumOpenSeq;
+  if (!id && params?.name) {
+    view.style.background = '';
+    showLoadingIn(view);
+    try {
+      id = await findAlbumId(params.artist, params.name);
+    } catch (e) {
+      if (seq === _albumOpenSeq) view.innerHTML = loadErrorHTML('Album indisponible', 'ti-vinyl', e,
+        `_openAlbumDirect({artist: decodeURIComponent('${attrEnc(params.artist)}'), name: decodeURIComponent('${attrEnc(params.name)}')})`);
+      return;
+    }
+    if (seq !== _albumOpenSeq) return;
+    if (!id) {
+      const q = `${params.artist || ''} ${params.name}`.trim();
+      view.innerHTML = `<div class="empty-state load-error"><i class="ti ti-vinyl"></i><h3>Album introuvable</h3>
+        <p>« ${esc(params.name)} » n’a pas de page album.</p>
+        <button class="search-retry-btn" onclick="navigateTo('search',{query:decodeURIComponent('${attrEnc(q)}')})">Chercher ses titres</button></div>`;
+      return;
+    }
+    params.id = id;   // l'entrée d'historique garde l'identifiant : le retour ne recherche plus
+  }
   if (!id) { view.innerHTML = ''; return; }
 
   let data = _albumCache[id];
@@ -12549,6 +12644,7 @@ async function _openAlbumDirect(params) {
       _albumCache[id] = data;
       const _alKs = Object.keys(_albumCache); if (_alKs.length > 200) delete _albumCache[_alKs[0]];
     } catch (e) {
+      if (seq !== _albumOpenSeq) return;
       view.innerHTML = e.status === 404
         ? `<div class="empty-state load-error"><i class="ti ti-vinyl"></i><h3>Album introuvable</h3>
            <p>Cet album n’est plus disponible.</p></div>`
@@ -12557,7 +12653,88 @@ async function _openAlbumDirect(params) {
       return;
     }
   }
+  if (seq !== _albumOpenSeq) return;
   renderAlbumPage(view, data);
+}
+
+// ── ALBUMS ENREGISTRÉS ────────────────────────────────────────────
+// ⊕ de la page album, comme Spotify (relevé Android du 18/12/2026). La liste suit
+// le compte (syncToCloud). « Retirer » vaut aussi pour un album présent parce
+// qu'on en a liké ou écouté un titre : il est alors masqué sur cet appareil.
+let _currentAlbum = null;
+// Deux clés : l'identifiant, et « nom|artiste » pour les titres qui n'en portent pas.
+const albumKeys = (id, artist, name) => [`${name || ''}|${artist || ''}`.toLowerCase(), ...(id ? ['id:' + id] : [])];
+function hiddenAlbums() { return new Set(lsParse('sevenz_albums_hidden', [])); }
+function setAlbumHidden(keys, hidden) {
+  const set = hiddenAlbums();
+  keys.forEach(k => hidden ? set.add(k) : set.delete(k));
+  try { localStorage.setItem('sevenz_albums_hidden', JSON.stringify([...set])); } catch (e) {}
+}
+function isAlbumSaved(id) { return !!id && S.savedAlbums.some(a => a.id === String(id)); }
+function storeSavedAlbums() {
+  const json = JSON.stringify(S.savedAlbums);
+  for (const k of [null, ...DISPOSABLE_STORES]) {          // stockage plein : on vide d'abord les caches, comme saveFavorites()
+    try { if (k) localStorage.removeItem(k); localStorage.setItem('sevenz_saved_albums', json); return; } catch (e) {}
+  }
+  console.warn('[Albums] enregistrement impossible : stockage plein');
+}
+// Synchro : la liste ne part que si celle du compte a déjà été lue dans cette session.
+// Sinon un appareil neuf, à la liste vide, effacerait les albums du compte.
+// « dirty » = changement local pas encore envoyé : on fusionne au lieu de le perdre.
+let _albumsCloudUid = null;
+const albumsDirty = () => localStorage.getItem('sevenz_albums_dirty') === '1';
+function setAlbumsDirty(on) { try { on ? localStorage.setItem('sevenz_albums_dirty', '1') : localStorage.removeItem('sevenz_albums_dirty'); } catch (e) {} }
+function mergeCloudAlbums(cloud) {
+  if (!albumsDirty()) return cloud || S.savedAlbums;
+  const hidden = hiddenAlbums(), mine = new Set(S.savedAlbums.map(a => a.id));
+  return [...S.savedAlbums, ...(cloud || []).filter(a => !mine.has(a.id) && !hidden.has('id:' + a.id))];
+}
+function toggleSavedAlbum(al = _currentAlbum) {
+  if (!al?.id) return;
+  const was = isAlbumSaved(al.id);
+  S.savedAlbums = S.savedAlbums.filter(a => a.id !== al.id);
+  if (!was) S.savedAlbums.unshift({ ...al, savedAt: Date.now() });
+  setAlbumHidden(albumKeys(al.id, al.artist, al.title), was);
+  setAlbumsDirty(true);
+  storeSavedAlbums();
+  syncToCloud();
+  syncAlbumSaveBtn();
+  haptic(was ? 'light' : 'success');
+  showToast(was ? 'Retiré de ta bibliothèque' : 'Ajouté à ta bibliothèque', 'success');
+}
+function removeLibraryAlbum(item) {
+  const same = a => (item.albumId && a.id === item.albumId) || (a.title === item.name && a.artist === item.artist);
+  const before = S.savedAlbums.length;
+  S.savedAlbums = S.savedAlbums.filter(a => !same(a));
+  setAlbumHidden(item.albumKeys, true);
+  if (S.savedAlbums.length !== before) { setAlbumsDirty(true); storeSavedAlbums(); syncToCloud(); }
+  renderLibraryView();
+  showToast('Retiré de ta bibliothèque', 'success');
+}
+function syncAlbumSaveBtn() {
+  const btn = document.getElementById('albumSaveBtn');
+  if (!btn) return;
+  const saved = isAlbumSaved(_currentAlbum?.id);
+  btn.classList.toggle('active', saved);
+  btn.innerHTML = `<i class="ti ti-circle-${saved ? 'check-filled' : 'plus'}"></i>`;
+  btn.setAttribute('aria-pressed', saved);
+  btn.setAttribute('aria-label', saved ? 'Retirer de ta bibliothèque' : 'Ajouter à ta bibliothèque');
+}
+
+// Albums de la bibliothèque : enregistrés d'abord, puis ceux des titres likés et écoutés.
+function libraryAlbums(history) {
+  const hidden = hiddenAlbums();
+  const out = S.savedAlbums.map(a => ({ id: a.id, name: a.title, artist: a.artist, thumb: dzImg(a.cover, 500), savedAt: a.savedAt || 0, keys: new Set(albumKeys(a.id, a.artist, a.title)) }));
+  [...S.favorites, ...history].forEach(t => {
+    const name = t.album || t.meta?.album;
+    if (!name) return;
+    const id = String(t.albumId || t.meta?.albumId || ''), artist = cleanArtistName(t.channel);
+    const keys = albumKeys(id, artist, name);
+    const same = out.find(a => (id && a.id === id) || (a.name === name && (a.artist === artist || (!a.id && !id))));
+    if (same) { keys.forEach(k => same.keys.add(k)); same.id = same.id || id; same.thumb = same.thumb || t.thumb || ''; return; }
+    if (!keys.some(k => hidden.has(k))) out.push({ id, name, artist, thumb: t.thumb || '', savedAt: 0, keys: new Set(keys) });
+  });
+  return out;
 }
 
 function playAlbumTrack(i) {
@@ -12571,6 +12748,7 @@ function renderAlbumPage(view, data) {
   const artistName = data.artist?.name || data.tracks?.[0]?.artist || '';
   _albumTracks = (data.tracks || []).map(metaToTrack);
   _currentAlbumId = al.id;
+  _currentAlbum = al.id ? { id: String(al.id), title: al.title || '', artist: artistName, cover: al.cover || '' } : null;
   prewarmTracks(_albumTracks);
 
   const kind = al.type === 'single' ? 'Single' : al.type === 'ep' ? 'EP' : 'Album';
@@ -12621,6 +12799,7 @@ function renderAlbumPage(view, data) {
     </div>
     <div class="album-actions sp-actions">
       <div class="sp-actions-left">
+        ${_currentAlbum ? '<button class="sp-icon" id="albumSaveBtn" type="button" onclick="toggleSavedAlbum()"></button>' : ''}
         ${artistName ? artistMenuBtn(artistName) : ''}
       </div>
       <div class="sp-actions-right">
@@ -12632,6 +12811,7 @@ function renderAlbumPage(view, data) {
     ${al.label || al.releaseDate ? `<div class="album-hero-footer">${[formatReleaseDate(al.releaseDate), al.label].filter(Boolean).map(esc).join(' · ')}</div>` : ''}
   `;
 
+  syncAlbumSaveBtn();
   if (al.cover) getDominantColor(al.cover).then(c => {
     if (c && document.getElementById('albumView') === view) {
       view.style.background = `linear-gradient(180deg, ${c} 0%, var(--bg-primary) 460px)`;
@@ -14844,15 +15024,10 @@ function syncRadioSaveButton() {
   btn.title = saved ? 'Ouvrir la playlist' : 'Enregistrer en playlist';
 }
 
-function saveRadioAsPlaylist() {
-  if (!S.radioMode || S.queue !== S._radioQueueRef || !S.queue.length) {
-    showToast('Lance d’abord une radio', 'info');
-    return;
-  }
-  const existing = radioSavedPlaylist();
-  if (existing) { openPlaylist(existing.id); return; }
+// Playlist figée à partir d'une liste de titres (radio ou ambiance).
+function createPlaylistFromTracks(list, { name, description, cover, extra = {} }) {
   const now = Date.now(), uid = _currentUser?.uid || null;
-  const tracks = S.queue
+  const tracks = list
     .filter(t => !t.dead && (t.title || t.meta?.title))
     .map(t => ({
       id: t.id || null,
@@ -14864,22 +15039,37 @@ function saveRadioAsPlaylist() {
       meta: t.meta || { artist: t.channel || '', title: t.title || '' },
       addedAt: now
     }));
-  if (!tracks.length) { showToast('Cette radio est encore vide', 'info'); return; }
-  const seedArtist = S.radioSeed?.artist;
-  const name = radioDisplayName(seedArtist);
-  const cover = (S.radioSeed?.kind === 'artist' && radioArtistPhoto(seedArtist)) || tracks[0].thumb || null;
+  if (!tracks.length) return null;
   const pl = {
-    id: now.toString(), name, description: 'Radio · Conçue pour toi', tags: [],
-    coverImage: cover, tracks, createdAt: now, updatedAt: now,
-    ownerId: uid, members: uid ? { [uid]: 'owner' } : {}, isShared: false, shareCode: null
+    id: now.toString(), name, description, tags: [],
+    coverImage: cover || tracks[0].thumb || null, tracks, createdAt: now, updatedAt: now,
+    ownerId: uid, members: uid ? { [uid]: 'owner' } : {}, isShared: false, shareCode: null,
+    ...extra
   };
   S.playlists.unshift(pl);
   savePlaylists();
   try { renderPlaylistGrid(); renderSidebarPlaylists(); } catch (_) {}
+  return pl;
+}
+
+function saveRadioAsPlaylist() {
+  if (!S.radioMode || S.queue !== S._radioQueueRef || !S.queue.length) {
+    showToast('Lance d’abord une radio', 'info');
+    return;
+  }
+  const existing = radioSavedPlaylist();
+  if (existing) { openPlaylist(existing.id); return; }
+  const seedArtist = S.radioSeed?.artist;
+  const name = radioDisplayName(seedArtist);
+  const pl = createPlaylistFromTracks(S.queue, {
+    name, description: 'Radio · Conçue pour toi',
+    cover: S.radioSeed?.kind === 'artist' ? radioArtistPhoto(seedArtist) : ''
+  });
+  if (!pl) { showToast('Cette radio est encore vide', 'info'); return; }
   S._radioSavedPlaylist = { id: pl.id, queue: S._radioQueueRef };
   syncRadioSaveButton();
   haptic('success');
-  showToast(`« ${name} » ajoutée à ta bibliothèque · ${tracks.length} titres`, 'success');
+  showToast(`« ${name} » ajoutée à ta bibliothèque · ${pl.tracks.length} titres`, 'success');
 }
 
 function radioFeedback(type) {
@@ -15160,6 +15350,316 @@ function homeDecadeCard(d) {
     </div>`;
 }
 
+// ── PLAYLISTS D'AMBIANCE ────────────────────────────────────────────
+// 50 titres choisis par le serveur (server/discovery/moods.js) dans des playlists
+// d'éditeurs, dosés selon les artistes likés, suivis et écoutés. Une sélection par
+// jour et par ambiance, gardée sur le téléphone : elle ne change pas entre deux
+// ouvertures et reste lisible si le serveur ne répond pas. Les identifiants sont
+// ceux du serveur. Photo par défaut : un artiste du vivier ; elle est remplacée par
+// un artiste aimé dès que la sélection existe.
+const _moodPic = h => `https://cdn-images.dzcdn.net/images/artist/${h}/500x500-000000-80-0-0.jpg`;
+const MOODS = [
+  { id: 'studieux', label: 'Studieux', sub: 'Piano, lo-fi, jazz', color: '#9db7f5', pic: _moodPic('5cd46fdd199f50d43d39a9cb2e873fad') },
+  { id: 'anti-stress', label: 'Anti-stress', sub: 'Piano, ambient, zen', color: '#7ee0d0', pic: _moodPic('39c599372c3484a872a160243da08f09') },
+  { id: 'coin-du-feu', label: 'Au coin du feu', sub: 'Folk, acoustique', color: '#f7a072', pic: _moodPic('13c439c141d66fb9135035377a9dd19d') },
+  { id: 'dimanche-matin', label: 'Dimanche matin', sub: 'Réveil lent, café', color: '#f4d35e', pic: _moodPic('933a9fcd1f1b4eae73e3f75bdf5fd3a0') },
+  { id: 'jour-de-pluie', label: 'Jour de pluie', sub: 'Mélancolique', color: '#8fb8cc', pic: _moodPic('c866ab26e1c9bf0ad6215828323d39f4') },
+  { id: 'dormir', label: 'Pour dormir', sub: 'Ambient, piano, lo-fi', color: '#b7a6f0', pic: _moodPic('547f37e206843f960fbad30dff85b0f2') },
+  { id: 'bonne-humeur', label: 'Bonne humeur', sub: 'Pop, soul, électro', color: '#f59ccf', pic: _moodPic('90f0b5b11df4f87ee878f38569b5995b') },
+  { id: 'sur-la-route', label: 'Sur la route', sub: 'Pop, rock', color: '#b9e37a', pic: _moodPic('88e8ecd06aae5cd69d414af57a67f339') },
+  { id: 'jazz-hip-hop', label: 'Jazz × hip-hop', sub: 'Rap jazzy, lo-fi jazz', color: '#e8b04a', pic: _moodPic('164e868fb1cb86fa317f8e37c0d18497') },
+  { id: 'jazz-du-soir', label: 'Jazz du soir', sub: 'Voix et trios', color: '#d7a3ea', pic: _moodPic('0250af414d882062b1a77aa9521b7331') },
+  { id: 'soul-douce', label: 'Soul douce', sub: 'Soul, néo-soul', color: '#f2917f', pic: _moodPic('1a0b6421b2a4d21997b26aed308a4612') },
+  { id: 'lo-fi', label: 'Lo-fi', sub: 'Beats tranquilles', color: '#a9cba0', pic: _moodPic('53c7536ef449534c897015358cdad914') },
+  { id: 'bossa-nova', label: 'Bossa nova', sub: 'Brésil, guitare', color: '#6fd693', pic: _moodPic('e2205c8860439f90951dbc5933690869') }
+];
+const MOODS_KEY = 'sevenz_moods';   // { [id]: { day, cover, tracks } } : dernière sélection de chaque ambiance
+let _moodId = null;                 // ambiance affichée
+let _moodTracks = [];               // ses titres, partagés avec la file de lecture
+let _moodDay = '';
+let _moodLoading = null;            // { id } pendant l'appel au serveur
+const _moodLive = new Map();        // titres déjà préparés (« id:jour »), avec leurs identifiants résolus
+
+// Le code web peut arriver sur les téléphones avant la mise à jour du serveur : tant
+// que la route n'a pas répondu une fois, ni rangée sur l'accueil ni tuiles dans
+// Recherche. Ensuite la réponse est retenue pour de bon.
+const MOODS_READY_KEY = 'sevenz_moods_ready';
+let _moodsCheck = null;
+function moodsReady() {
+  if (localStorage.getItem(MOODS_READY_KEY)) return true;
+  _moodsCheck = _moodsCheck || fetch(`${PROXY_URL}/moods`, { signal: proxySignal() }).then(async res => {
+    if (res.status === 404) return;   // serveur pas encore à jour : on redemandera au prochain démarrage
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    localStorage.setItem(MOODS_READY_KEY, '1');
+    // La réponse peut précéder la lecture des scripts du bas de page, dont l'accueil a besoin.
+    if (document.readyState === 'loading') await new Promise(r => document.addEventListener('DOMContentLoaded', r, { once: true }));
+    if (_currentView() === 'home') loadHomeExtras();
+    const grid = document.getElementById('searchGenreGrid');
+    if (grid?.children.length) { grid.innerHTML = ''; if (_currentView() === 'search') renderSearchExplore(); }
+  }).catch(() => { _moodsCheck = null; });   // réseau coupé, serveur endormi ou saturé : nouvel essai au prochain passage
+  return false;
+}
+
+function moodToday() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function moodCover(mood, size = 500) {
+  return dzImg(lsParse(MOODS_KEY, {})[mood.id]?.cover || mood.pic, size);
+}
+function moodCoverHtml(mood, size) {
+  return `<div class="mood-cover" style="--mood-color:${mood.color}">
+      <img class="mood-cover-photo" src="${esc(moodCover(mood, size))}" alt="" loading="lazy" onerror="this.remove()">
+      <img class="mood-cover-logo" src="sevenz-icone-192.png" alt="">
+      <span class="mood-cover-name">${esc(mood.label)}</span>
+    </div>`;
+}
+function openMood(id) { navigateTo('mood', { id }); }
+
+function homeMoodCard(mood) {
+  return `
+    <div class="home-radio-card" role="button" tabindex="0" aria-label="${esc(mood.label)}, playlist d’ambiance" onclick="openMood('${mood.id}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openMood('${mood.id}')}">
+      ${moodCoverHtml(mood, 500)}
+      <div class="hrc-name">${esc(mood.sub)}</div>
+    </div>`;
+}
+
+// Artistes aimés, du plus au moins : un titre liké ou un artiste suivi compte plus
+// qu'une simple écoute.
+function moodTaste() {
+  const weight = new Map();
+  const add = (name, w) => {
+    const n = cleanArtistName(name || '');
+    if (n) weight.set(n, (weight.get(n) || 0) + w);
+  };
+  S.favorites.forEach(t => add(t.channel, 3));
+  lsParse('sevenz_followed_artists', []).forEach(n => add(n, 5));
+  lsParse('sevenz_history', []).forEach(t => add(t.channel, 1));
+  return [...weight].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([name, w]) => ({ name, weight: w }));
+}
+
+function mapMoodTrack(t) {
+  return { ...mapRadioTrack(t), album: t.album || '', familiar: !!t.familiar };
+}
+
+function _openMoodDirect(id) {
+  const mood = MOODS.find(m => m.id === id);
+  const view = document.getElementById('moodView');
+  if (!mood || !view) { navigateTo('home'); return; }
+  _moodId = id;
+  view.classList.remove('rp-scrolled');
+  bindMoodStickyHeader();
+  const saved = lsParse(MOODS_KEY, {})[id];
+  if (saved?.day === moodToday() && saved.tracks?.length) { showMoodSelection(mood, saved); return; }
+  _moodTracks = [];
+  _moodDay = '';
+  renderMoodPage(mood, 'loading');
+  loadMood(mood);
+}
+
+function showMoodSelection(mood, saved) {
+  const key = `${mood.id}:${saved.day}`;
+  if (!_moodLive.has(key)) _moodLive.set(key, saved.tracks.map(mapMoodTrack));
+  _moodTracks = _moodLive.get(key);
+  _moodDay = saved.day;
+  renderMoodPage(mood, 'ready');
+  prewarmTracks(_moodTracks);
+}
+
+async function loadMood(mood) {
+  if (_moodLoading?.id === mood.id) return;
+  const request = _moodLoading = { id: mood.id };
+  const previous = lsParse(MOODS_KEY, {})[mood.id];
+  const isShown = () => _moodId === mood.id && _currentView() === 'mood';
+  try {
+    const res = await fetchWithRetry(`${PROXY_URL}/moods/build`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mood: mood.id,
+        artists: moodTaste(),
+        recentKeys: (previous?.tracks || []).map(t => t.normalizedKey).filter(Boolean),
+        dislikedKeys: getRadioPersonalization().dislikedKeys
+      })
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!data.tracks?.length) throw new Error('sélection vide');
+    const saved = { day: moodToday(), cover: data.cover || '', tracks: data.tracks };
+    try {
+      localStorage.setItem(MOODS_KEY, JSON.stringify({ ...lsParse(MOODS_KEY, {}), [mood.id]: saved }));
+    } catch (_) { /* stockage plein : la sélection vaut pour cette ouverture */ }
+    _moodLive.delete(`${mood.id}:${saved.day}`);
+    if (isShown()) showMoodSelection(mood, saved);
+  } catch (e) {
+    console.warn('[moods]', mood.id, e.message);
+    if (!isShown()) return;
+    // Mieux vaut la sélection d'hier que rien.
+    if (previous?.tracks?.length) showMoodSelection(mood, previous);
+    else renderMoodPage(mood, 'error');
+  } finally {
+    if (_moodLoading === request) _moodLoading = null;
+  }
+}
+function retryMood() {
+  const mood = MOODS.find(m => m.id === _moodId);
+  if (!mood) return;
+  renderMoodPage(mood, 'loading');
+  loadMood(mood);
+}
+
+function renderMoodPage(mood, state) {
+  const view = document.getElementById('moodView');
+  view.style.setProperty('--rp-color', mood.color);
+  const ready = state === 'ready';
+  // Les artistes que l'auditeur connaît d'abord : c'est ce qui donne envie d'écouter.
+  const names = [...new Set([..._moodTracks.filter(t => t.familiar), ..._moodTracks].map(t => t.channel))];
+  const desc = !ready ? mood.sub
+    : names.length > 3 ? `Avec ${names.slice(0, 3).join(', ')} et bien d’autres artistes`
+    : `Avec ${names.join(', ')}`;
+  const chevron = '<svg class="back-chev" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg>';
+  const rows = _moodTracks.map((t, i) => `
+    <div class="rp-row" data-mood-row="${i}" onclick="playMood(${i})" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();playMood(${i})}" role="button" tabindex="0">
+      <div class="rp-row-thumb"><img src="${esc(dzImg(t.thumb, 250))}" alt="" loading="lazy" onerror="this.remove()"></div>
+      <div class="rp-row-info">
+        <div class="rp-row-title">${esc(t.title || '')}</div>
+        <div class="rp-row-artist">${artistLinkInline(t.channel, t.title)}</div>
+      </div>
+      ${trackMenuBtn(t, { context: 'mood', index: i })}
+    </div>`).join('');
+  const body = ready ? rows
+    : state === 'loading' ? '<div class="rp-empty" role="status">Préparation de ta sélection…</div>'
+    : '<div class="rp-empty" role="alert">Impossible de préparer cette playlist pour le moment.<br><button class="mood-retry" onclick="retryMood()">Réessayer</button></div>';
+
+  view.innerHTML = `
+    <div class="rp-sticky">
+      <button class="rp-back" onclick="spaBack()" aria-label="Retour">${chevron}</button>
+      <span class="rp-sticky-title">${esc(mood.label)}</span>
+      ${ready ? '<button class="rp-play rp-play-sm" data-mood-play onclick="toggleMoodPlay()"></button>' : ''}
+    </div>
+    <div class="rp-hero">
+      <button class="rp-back rp-back-top" onclick="spaBack()" aria-label="Retour">${chevron}</button>
+      ${moodCoverHtml(mood, 500)}
+    </div>
+    <div class="rp-meta">
+      <h1 class="rp-title">${esc(mood.label)}</h1>
+      <p class="rp-desc">${esc(desc)}</p>
+      <div class="rp-owner"><img src="sevenz-icone-192.png" alt=""><span>Conçue pour toi</span></div>
+      <div class="rp-info">${ready ? [`${_moodTracks.length} titres`, radioDuration(_moodTracks), 'renouvelée chaque jour'].filter(Boolean).join(' · ') : 'Renouvelée chaque jour'}</div>
+    </div>
+    ${ready ? `<div class="rp-actions">
+      <div class="rp-actions-left">
+        <button class="rp-icon" id="moodSaveBtn" onclick="saveMood()"></button>
+        <button class="rp-icon" onclick="downloadMood()" title="Télécharger" aria-label="Enregistrer et télécharger cette playlist"><i class="ti ti-circle-arrow-down"></i></button>
+      </div>
+      <div class="rp-actions-right">
+        <button class="rp-icon" id="moodShuffleBtn" onclick="playListShuffled(_moodTracks, playMood)" title="Lecture aléatoire" aria-label="Lecture aléatoire"><i class="ti ti-arrows-shuffle"></i></button>
+        <button class="rp-play" data-mood-play onclick="toggleMoodPlay()"></button>
+      </div>
+    </div>` : ''}
+    <section class="rp-tracks">${body}</section>`;
+  if (ready) { syncMoodSaveButton(); syncMoodPage(); }
+}
+
+// La file de lecture vient-elle de l'ambiance affichée ? Même garde par référence
+// que la radio : toute autre lecture remplace S.queue.
+function moodIsQueue() {
+  return !!S._moodQueue && S.queue === S._moodQueue.queue
+    && S._moodQueue.id === _moodId && S._moodQueue.day === _moodDay;
+}
+function playMood(i) {
+  if (!_moodTracks[i]) return;
+  S.queue = _moodTracks.slice();
+  S._moodQueue = { id: _moodId, day: _moodDay, queue: S.queue };
+  if (S.queue[i].id) playTrack(i);
+  else resolveAndPlay(i);
+}
+function toggleMoodPlay() {
+  if (moodIsQueue() && S.currentTrack) togglePlay();
+  else playMood(0);
+}
+// Ligne en cours, bouton lecture/pause et aléatoire. Appelée à chaque changement de
+// titre ou d'état de lecture : ne touche au DOM que si la page est affichée.
+function syncMoodPage() {
+  if (_currentView() !== 'mood' || !_moodTracks.length) return;
+  const view = document.getElementById('moodView');
+  const current = S.currentTrack ? radioTrackKey(S.currentTrack) : null;
+  view.querySelectorAll('[data-mood-row]').forEach(row => {
+    const on = !!current && radioTrackKey(_moodTracks[row.dataset.moodRow]) === current;
+    if (on === row.classList.contains('playing')) return;
+    row.classList.toggle('playing', on);
+    on ? row.setAttribute('aria-current', 'true') : row.removeAttribute('aria-current');
+    const title = row.querySelector('.rp-row-title');
+    if (on) title.insertAdjacentHTML('afterbegin', '<span class="rp-eq" aria-hidden="true"><i></i><i></i><i></i></span>');
+    else title.querySelector('.rp-eq')?.remove();
+  });
+  const playing = moodIsQueue() && !!S.currentTrack && S.isPlaying;
+  view.querySelectorAll('[data-mood-play]').forEach(btn => {
+    const state = playing ? 'pause' : 'play';
+    if (btn.dataset.state === state) return;
+    btn.dataset.state = state;
+    btn.innerHTML = `<i class="ti ti-player-${state}-filled"></i>`;
+    btn.setAttribute('aria-label', playing ? 'Mettre en pause' : 'Lire la playlist');
+  });
+  document.getElementById('moodShuffleBtn')?.classList.toggle('active', !!S.shuffle);
+}
+
+// ⊕ : la sélection du jour devient une playlist ordinaire, qui ne bougera plus.
+function moodSavedPlaylist() {
+  return S.playlists.find(p => p.mood?.id === _moodId && p.mood.day === _moodDay) || null;
+}
+function syncMoodSaveButton() {
+  const btn = document.getElementById('moodSaveBtn');
+  if (!btn) return;
+  const saved = !!moodSavedPlaylist();
+  btn.classList.toggle('active', saved);
+  btn.innerHTML = `<i class="ti ti-circle-${saved ? 'check-filled' : 'plus'}"></i>`;
+  btn.title = saved ? 'Ouvrir la playlist' : 'Enregistrer en playlist';
+  btn.setAttribute('aria-label', saved ? 'Ouvrir la playlist enregistrée' : 'Enregistrer cette sélection en playlist');
+}
+function createMoodPlaylist() {
+  const mood = MOODS.find(m => m.id === _moodId);
+  if (!mood || !_moodTracks.length) return null;
+  // Deux sélections de la même ambiance : la date les distingue.
+  const [, month, day] = _moodDay.split('-').map(Number);
+  const name = S.playlists.some(p => p.name === mood.label) ? `${mood.label} · ${day} ${MOIS_FR[month - 1].toLowerCase()}` : mood.label;
+  const pl = createPlaylistFromTracks(_moodTracks, {
+    name, description: 'Ambiance · Conçue pour toi', cover: moodCover(mood),
+    extra: { mood: { id: mood.id, day: _moodDay } }
+  });
+  syncMoodSaveButton();
+  return pl;
+}
+function saveMood() {
+  const existing = moodSavedPlaylist();
+  if (existing) { openPlaylist(existing.id); return; }
+  const pl = createMoodPlaylist();
+  if (!pl) return;
+  haptic('success');
+  showToast(`« ${pl.name} » ajoutée à ta bibliothèque · ${pl.tracks.length} titres`, 'success');
+}
+// Télécharger = enregistrer, puis télécharger la playlist enregistrée.
+function downloadMood() {
+  if (!dlPlugin()) { showToast('Le téléchargement se fait dans l’app SEVENZ, pas dans le navigateur', 'info'); return; }
+  const pl = moodSavedPlaylist() || createMoodPlaylist();
+  if (!pl) return;
+  openPlaylist(pl.id);   // la progression s'affiche sur la page de la playlist
+  downloadPlaylistOffline(pl.id);
+}
+
+let _moodStickyBound = false;
+function bindMoodStickyHeader() {
+  const scroller = document.getElementById('mainContent');
+  if (_moodStickyBound || !scroller) return;
+  _moodStickyBound = true;
+  scroller.addEventListener('scroll', () => {
+    if (_currentView() !== 'mood') return;
+    const view = document.getElementById('moodView');
+    const cover = view.querySelector('.mood-cover');
+    if (cover) view.classList.toggle('rp-scrolled', cover.getBoundingClientRect().bottom < 80);
+  }, { passive: true });
+}
+
 // La suite reste ancrée au titre ou à l'artiste de départ, même en cas de repli.
 let _radioFetching = null;
 async function maybeExtendRadio() {
@@ -15364,6 +15864,11 @@ function loadHomeExtras() {
       <div class="home-track-row">${recents.slice(QUICK_RECENTS).map((t, i) => homeTrackCard(t, i + QUICK_RECENTS, 'recents')).join('')}</div>
     </section>`;
   }
+
+  if (moodsReady()) html += `<section class="home-section">
+      <h2 class="section-title">Playlists d’ambiance</h2>
+      <div class="home-card-row">${MOODS.map(homeMoodCard).join('')}</div>
+    </section>`;
 
   html += `<section class="home-section">
       <h2 class="section-title">${esc(decadesTitle())}</h2>
@@ -18282,6 +18787,7 @@ async function handleNewLogin(user) {
   const ref = _db.collection('users').doc(user.uid);
   const localPl   = lsParse('sevenz_playlists', []);
   const localFavs = lsParse('sevenz_favs', []);
+  const localAlbums = lsParse('sevenz_saved_albums', []);
 
   let doc;
   try {
@@ -18295,28 +18801,33 @@ async function handleNewLogin(user) {
 
   if (!doc.exists) {
     // Compte tout neuf : ce qui existe en local devient le contenu du compte.
-    await ref.set({ playlists: localPl, favorites: localFavs, updatedAt: Date.now() });
+    await ref.set({ playlists: localPl, favorites: localFavs, savedAlbums: localAlbums, updatedAt: Date.now() });
     S.playlists = localPl;
     S.favorites = localFavs;
+    S.savedAlbums = localAlbums;
+    _albumsCloudUid = user.uid; setAlbumsDirty(false);
   } else {
     const data = doc.data();
     const cloudPl   = data.playlists || [];
     const cloudFavs = data.favorites || [];
+    const cloudAlbums = data.savedAlbums || [];
 
     // Ne demander QUE s'il y a réellement du local absent du compte. Sans ce
     // filtre, se reconnecter sur son propre appareil déclenchait la question à
     // chaque fois, alors que le local n'était qu'une copie du cloud.
     const newPl   = localPl.filter(lp => !cloudPl.find(p => p.name === lp.name));
     const newFavs = localFavs.filter(lf => !cloudFavs.find(f => f.id === lf.id));
+    const newAlbums = localAlbums.filter(la => !cloudAlbums.find(a => a.id === la.id));
 
     let merge = false;
-    if (newPl.length || newFavs.length) {
+    if (newPl.length || newFavs.length || newAlbums.length) {
       const bits = [];
       if (newPl.length)   bits.push(`${newPl.length} playlist${newPl.length > 1 ? 's' : ''}`);
       if (newFavs.length) bits.push(`${newFavs.length} titre${newFavs.length > 1 ? 's' : ''} liké${newFavs.length > 1 ? 's' : ''}`);
+      if (newAlbums.length) bits.push(`${newAlbums.length} album${newAlbums.length > 1 ? 's' : ''}`);
       merge = await askConfirm({
         title: 'Récupérer tes données locales ?',
-        message: `Cet appareil contient ${bits.join(' et ')} qui ne sont pas dans ton compte. On les ajoute ?`,
+        message: `Cet appareil contient ${bits.join(', ').replace(/, ([^,]*)$/, ' et $1')} qui ne sont pas dans ton compte. On les ajoute ?`,
         okLabel: 'Ajouter au compte',
         cancelLabel: 'Ignorer'
       });
@@ -18325,13 +18836,16 @@ async function handleNewLogin(user) {
     if (merge) {
       const mergedPl   = [...cloudPl, ...newPl];
       const mergedFavs = [...cloudFavs, ...newFavs];
-      await ref.set({ playlists: mergedPl, favorites: mergedFavs, updatedAt: Date.now() }, { merge: true });
+      S.savedAlbums = [...newAlbums, ...cloudAlbums];
+      await ref.set({ playlists: mergedPl, favorites: mergedFavs, savedAlbums: S.savedAlbums, updatedAt: Date.now() }, { merge: true });
       S.playlists = mergedPl;
       S.favorites = mergedFavs;
     } else {
       S.playlists = cloudPl;
       S.favorites = cloudFavs;
+      S.savedAlbums = cloudAlbums;
     }
+    _albumsCloudUid = user.uid; setAlbumsDirty(false);
 
     // Les pochettes personnalisées ne partent pas dans Firestore (trop lourdes) :
     // on les réassocie depuis le stockage local, sinon elles disparaissent à chaque
@@ -18342,6 +18856,7 @@ async function handleNewLogin(user) {
 
   savePlaylists();
   saveFavorites();
+  storeSavedAlbums();
   renderPlaylistGrid?.();
   renderSidebarPlaylists?.();
   updateLikedCount?.();
@@ -18354,14 +18869,17 @@ async function loadFromCloud(uid) {
   if (!_db) return;
   try {
     const doc = await _db.collection('users').doc(uid).get();
-    if (!doc.exists) return;
+    if (!doc.exists) { _albumsCloudUid = uid; return; }
     const data = doc.data();
     const cloudPlaylists = data.playlists || [];
     const savedCovers = lsParse('sevenz_covers', {});
     S.playlists = cloudPlaylists.map(p => ({ ...p, coverImage: savedCovers[p.id] || null }));
     S.favorites = data.favorites || [];
+    S.savedAlbums = mergeCloudAlbums(data.savedAlbums);
+    _albumsCloudUid = uid;
     savePlaylists();
     saveFavorites();
+    storeSavedAlbums();
     _profilePhotoBase64 = _profilePhotoSaved = data.profile?.photoBase64 || null;
     _profileBio = data.profile?.bio || '';
     if (data.profile?.playlists) setProfilePl(data.profile.playlists);
@@ -18389,12 +18907,15 @@ function syncToCloud() {
   _syncPending = true;
   _syncTimer = setTimeout(() => {
     const playlistsWithoutCovers = S.playlists.map(p => { const c={...p}; delete c.coverImage; return c; });
+    const albums = _albumsCloudUid === _currentUser.uid ? S.savedAlbums : null;
     _db.collection('users').doc(_currentUser.uid).set({
       playlists: playlistsWithoutCovers,
       favorites: S.favorites,
+      ...(albums ? { savedAlbums: albums } : {}),
       updatedAt: Date.now()
     // merge : le même document porte le profil (bio, photo) — un set() nu l'effaçait.
     }, { merge: true })
+      .then(() => { if (albums && albums === S.savedAlbums) setAlbumsDirty(false); })
       .catch(e => { console.error('syncToCloud:', e); showToast('Synchronisation impossible : ' + (e.code || e.message), 'error'); })
       .finally(() => { _syncPending = false; });
   }, 1000);
@@ -18417,16 +18938,21 @@ function startCloudWatch(uid) {
     const data = snap.data();
     const cloudPl = data.playlists || [];
     const cloudFavs = data.favorites || [];
+    const cloudAlbums = mergeCloudAlbums(data.savedAlbums);
+    _albumsCloudUid = uid;
     const strip = pl => JSON.stringify(pl.map(p => { const c = {...p}; delete c.coverImage; return c; }));
-    if (strip(cloudPl) === strip(S.playlists) && JSON.stringify(cloudFavs) === JSON.stringify(S.favorites)) return;
+    if (strip(cloudPl) === strip(S.playlists) && JSON.stringify(cloudFavs) === JSON.stringify(S.favorites)
+      && JSON.stringify(cloudAlbums) === JSON.stringify(S.savedAlbums)) return;
 
     const savedCovers = lsParse('sevenz_covers', {});
     _applyingRemote = true;
     try {
       S.playlists = cloudPl.map(p => ({ ...p, coverImage: savedCovers[p.id] || null }));
       S.favorites = cloudFavs;
+      S.savedAlbums = cloudAlbums;
       savePlaylists();
       saveFavorites();
+      storeSavedAlbums();
       renderPlaylistGrid?.();
       renderSidebarPlaylists?.();
       updateLikedCount?.();
@@ -19634,7 +20160,9 @@ setInterval(async () => {
   // évalué (S et showToast existent) et la page est construite.
   setTimeout(function () {
     try {
-      if (typeof S === 'object' && typeof showToast === 'function' && document.body.children.length > 3) {
+      // Sans config.js (publié sans lui le 19/12/2026), l'app démarre mais n'a ni serveur ni
+      // compte : on ne confirme pas, la garde du <head> revient au code embarqué.
+      if (typeof S === 'object' && typeof showToast === 'function' && window.APP_CONFIG && document.body.children.length > 3) {
         window.__sevenzOk = true;
         if (localStorage.getItem('sevenz_pending_update')) {
           // La version.json n'est pas copiée dans le snapshot : sans cette mémoire, l'app
@@ -19658,13 +20186,18 @@ setInterval(async () => {
     try {
       var cur = '', curBuilt = 0;
       try { var lv = await (await fetch('version.json', { cache: 'no-store' })).json(); cur = lv.version || ''; curBuilt = lv.built || 0; } catch (e) {}
+      // Après une installation par câble, l'ancienne étiquette restait et faussait les mesures.
+      if (cur) { localStorage.setItem('sevenz_live_version', cur); localStorage.setItem('sevenz_live_built', String(curBuilt)); }
       if (!cur) cur = localStorage.getItem('sevenz_live_version') || '';
       if (!curBuilt) curBuilt = Number(localStorage.getItem('sevenz_live_built')) || 0;
       // Jamais de retour en arrière : une version publiée plus ancienne que le code en
       // cours (ou sans date de build) est ignorée. Avant, toute version DIFFÉRENTE était
       // installée, y compris l'ancienne publication après une installation par câble.
       var remoteBuilt = 0;
-      try { remoteBuilt = (await (await fetch(BASE + '/version.json', { cache: 'no-store' })).json()).built || 0; } catch (e) { return; }
+      // Autre origine que l'app : lisible seulement grâce à l'en-tête CORS de firebase.json.
+      // Sans lui, ce catch muet a bloqué toutes les mises à jour du 17 au 22/12/2026.
+      try { remoteBuilt = (await (await fetch(BASE + '/version.json', { cache: 'no-store' })).json()).built || 0; }
+      catch (e) { if (navigator.onLine) mTrack('update_fail', { reason: 'version.json ' + String(e && e.message).slice(0, 60) }); return; }
       if (!(remoteBuilt > curBuilt)) return;
       var r = await LU.stage({ baseUrl: BASE, current: cur });
       if (r.status !== 'staged') return;
@@ -19678,6 +20211,7 @@ setInterval(async () => {
     } catch (e) {
       localStorage.removeItem('sevenz_pending_update');
       console.warn('[liveupdate]', e && e.message ? e.message : e);
+      mTrack('update_fail', { reason: String(e && e.message).slice(0, 80) });
     }
   }
 
@@ -20771,7 +21305,7 @@ body.sz-edge-page .edge-back-ind { display: none; }
     const top = agg.artists[0];
     const artistRows = agg.artists.slice(0, 5).map((a, i) => `<div class="wr-row" role="button" tabindex="0" data-wr-artist="${esc(a.name)}"><span class="wr-rank">${i + 1}</span><span class="wr-thumb is-person">${img(picOf(a.name)) || initial(a.name)}</span><span class="wr-txt"><span class="wr-name">${esc(a.name)}</span><span class="wr-meta">${plural(a.n, 'écoute')}${a.s >= 60 ? ` · ${nf(minutes(a.s))} min` : ''}</span></span></div>`).join('');
     const trackRows = agg.tracks.slice(0, 10).map((t, i) => `<div class="wr-row" role="button" tabindex="0" data-wr-play="${i}"><span class="wr-rank">${i + 1}</span><span class="wr-thumb">${img(t.th) || '<i class="ti ti-music"></i>'}</span><span class="wr-txt"><span class="wr-name">${esc(t.ti)}</span><span class="wr-meta">${esc(t.ar)}</span></span><span class="wr-count">${nf(t.n)}</span></div>`).join('');
-    const albumRows = agg.albums.slice(0, 5).map((a, i) => `<div class="wr-row" role="button" tabindex="0" data-wr-album="${esc(a.ti + ' ' + a.ar)}"><span class="wr-rank">${i + 1}</span><span class="wr-thumb">${img(a.th) || '<i class="ti ti-disc"></i>'}</span><span class="wr-txt"><span class="wr-name">${esc(a.ti)}</span><span class="wr-meta">${esc(a.ar)}</span></span><span class="wr-count">${nf(a.n)}</span></div>`).join('');
+    const albumRows = agg.albums.slice(0, 5).map((a, i) => `<div class="wr-row" role="button" tabindex="0" data-wr-album="${esc(a.ti)}" data-wr-by="${esc(a.ar)}"><span class="wr-rank">${i + 1}</span><span class="wr-thumb">${img(a.th) || '<i class="ti ti-disc"></i>'}</span><span class="wr-txt"><span class="wr-name">${esc(a.ti)}</span><span class="wr-meta">${esc(a.ar)}</span></span><span class="wr-count">${nf(a.n)}</span></div>`).join('');
     const maxS = Math.max(1, ...agg.months.map(m => m.s || m.p * 180));
     const topM = agg.months.reduce((best, m) => (m.s > (best?.s || 0) ? m : best), null);
     const monthsHtml = agg.isYear && agg.months.some(m => m.p) ? `<section class="wr-sec"><h2 class="section-title">Mois par mois</h2><p class="wr-sub">Minutes d’écoute et artiste du mois</p>
@@ -20824,7 +21358,7 @@ body.sz-edge-page .edge-back-ind { display: none; }
     if (el.dataset.wrPeriod) { _period = el.dataset.wrPeriod; render(); return; }
     if (el.dataset.wrArtist) { openArtistPage(el.dataset.wrArtist); return; }
     if (el.dataset.wrPlay !== undefined) { playTop(_period, Number(el.dataset.wrPlay)); return; }
-    if (el.dataset.wrAlbum) { runExploreSearch(el.dataset.wrAlbum); return; }
+    if (el.dataset.wrAlbum) { openAlbumNamed(el.dataset.wrBy, el.dataset.wrAlbum); return; }
     if (el.hasAttribute('data-wr-playall')) { playTop(_period, 0); return; }
     if (el.hasAttribute('data-wr-save')) saveTopPlaylist(_period);
   }

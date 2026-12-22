@@ -3702,7 +3702,6 @@ body.kb-open .player { display: none !important; }
   @media (prefers-reduced-motion:no-preference){#searchResults .search-results-list .sr-like.on i{animation:sz-like-pop 220ms var(--ease-out,cubic-bezier(.3,0,0,1))}}
   @keyframes sz-like-pop{40%{transform:scale(1.2)}}
 
-  #searchResults .search-results-list .track-more i{transform:rotate(90deg)}
   #searchResults[data-filter="tracks"] .search-results-list .result-artist::before{content:none}
 }
 /* ── Bibliothèque façon « Your Library » de Spotify (tout est sous #libraryView) ── */
@@ -4810,7 +4809,7 @@ function plSortSheet(id) {
 // ni les recommandations, ni la rétrospective. On repère la file par référence :
 // dès qu'une autre lecture remplace S.queue, l'exclusion cesse d'elle-même.
 let _plNoProfileQueue = null;
-function plMarkQueue(pl) { _plNoProfileQueue = pl?.noProfile ? S.queue : null; }
+function plMarkQueue(pl) { _plNoProfileQueue = pl?.noProfile ? S.queue : null; S._queuePl = pl ? { id: pl.id, queue: S.queue } : null; }
 function plQueueExcluded() { return !!_plNoProfileQueue && S.queue === _plNoProfileQueue; }
 // Titre exclu un par un (menu ⋯ d'un titre de playlist [observé]).
 function _plTrackKey(t) { return String(t?.id || `${t?.title || ''}::${_trackArtist(t) || ''}`); }
@@ -7408,6 +7407,7 @@ function savePlayerState() {
   try { localStorage.setItem('sevenz_player_state', JSON.stringify({
     track: S.currentTrack,
     queue: S.queue,
+    playlistId: S._queuePl?.queue === S.queue ? S._queuePl.id : undefined,
     index: S.currentIndex,
     // Pas S.player.getCurrentTime() : sur téléphone, le lecteur YouTube web
     // n'existe pas et la position enregistrée était toujours 0.
@@ -7444,6 +7444,7 @@ async function restorePlayerState() {
     S.queue = Array.isArray(st.queue) ? st.queue : [];
     let idx = S.queue.findIndex(t => t && t.id === st.track.id);
     if (idx < 0) { S.queue.unshift(st.track); idx = 0; }
+    if (st.playlistId) S._queuePl = { id: st.playlistId, queue: S.queue };
     S.currentIndex = (S.queue[st.index]?.id === st.track.id) ? st.index : idx;
     syncPlayingMarkers();
     document.getElementById('playerTitle').textContent = decodeEntities(st.track.title);
@@ -7837,6 +7838,7 @@ async function ensureVideoId(index, opts) {
 let _playRequestId = 0;
 
 async function resolveAndPlay(index) {
+  if (typeof spPlayGate === 'function' && (index = spPlayGate(index)) < 0) return;
   const track = S.queue[index];
   if (!track) return;
   notePick(track);
@@ -8392,6 +8394,11 @@ document.querySelectorAll('.cat-card').forEach(card => {
 
 // Playback
 function playTrack(index, opts) {
+  if (typeof spPlayGate === 'function') {   // artiste non diffusé : refusé ou sauté
+    const g = spPlayGate(index);
+    if (g < 0) return;
+    if (g !== index) { index = g; opts = undefined; }
+  }
   const reqId = ++_playRequestId;
   S._resumePending = null;   // tout lancement remplace la reprise en attente
   // Vibration seulement si un doigt vient de toucher l'écran : avant, chaque passage
@@ -8595,7 +8602,7 @@ async function preloadUpcoming(count) {
 
   for (let i = startIdx; i < endIdx; i++) {
     const track = S.queue[i];
-    if (!track) continue;
+    if (trackSkipped(track)) continue;
     if (!track.id) continue; // pas encore résolue (métadonnées Deezer)
 
     try {
@@ -8851,7 +8858,7 @@ function playNext(userInitiated = false) {
   // Reprend le choix déjà calculé pour le fondu, pour que le repli joue la même
   // piste que celle qui avait été préparée (sinon, en aléatoire, on tirerait au
   // sort une deuxième fois et on jouerait autre chose que ce qui est en cache).
-  if (S._autoNextIndex != null && S.queue[S._autoNextIndex] && !S.queue[S._autoNextIndex].dead) {
+  if (S._autoNextIndex != null && !trackSkipped(S.queue[S._autoNextIndex])) {
     const n = S._autoNextIndex;
     S._autoNextIndex = null;
     playTrack(n);
@@ -8878,7 +8885,7 @@ function playPrev() {
     while (S._played.length > 1) {
       S._played.pop();                                   // le titre en cours
       const idx = S.queue.indexOf(S._played[S._played.length - 1]);
-      if (idx >= 0 && !S.queue[idx].dead) { S._played.pop(); playTrack(idx); return; }
+      if (idx >= 0 && !trackSkipped(S.queue[idx])) { S._played.pop(); playTrack(idx); return; }
     }
     return;
   }
@@ -8935,7 +8942,7 @@ async function fetchDeezerRadio(artist, excludeTitle) {
   const res = await fetch(url, { signal: proxySignal() });
   if (!res.ok) return [];
   const data = await res.json();
-  return dedupeTracks((data.tracks || []).map(metaToTrack));
+  return dedupeTracks((data.tracks || []).map(metaToTrack)).filter(t => !trackSkipped(t));
 }
 
 async function loadRecommendedTracks(videoId) {
@@ -8992,7 +8999,7 @@ async function loadRecommendedTracks(videoId) {
       title: item.snippet.title,
       channel: item.snippet.channelTitle,
       thumb: item.snippet.thumbnails?.medium?.url || item.snippet.thumbnails?.default?.url
-    })).filter(t => t.id && t.id !== videoId));
+    })).filter(t => t.id && t.id !== videoId && !trackSkipped(t)));
 
     if (!tracks.length) { haltPlayback('Plus rien à lire — aucune suite trouvée'); return; }
 
@@ -9016,7 +9023,7 @@ async function preloadNext() {
     const libres = shuffleCandidates();
     nextIndex = libres.length ? libres[Math.floor(Math.random() * libres.length)] : S.queue.length;
   } else {
-    nextIndex = S.currentIndex + 1;
+    nextIndex = nextLiveIndex(S.currentIndex) ?? S.queue.length;
   }
   
   if (nextIndex >= S.queue.length) return;
@@ -9089,6 +9096,9 @@ const _XFADE_DEBUG = false;
 // Une piste dont l'audio est introuvable. On la GARDE dans la file (l'utilisatrice
 // l'a choisie, elle doit la voir) mais la lecture automatique ne s'arrête plus
 // dessus. Sans ça, une seule piste injouable stoppait toute la session.
+// Titre que la lecture automatique doit sauter : injouable, artiste non diffusé, ou
+// masqué dans la playlist en cours (spTrackOff, bloc sp-menus).
+function trackSkipped(t) { return !t || !!t.dead || (typeof spTrackOff === 'function' && spTrackOff(t)); }
 function markTrackDead(track, reason) {
   if (!track) return;
   track.dead = true;
@@ -9100,7 +9110,7 @@ function markTrackDead(track, reason) {
 // ne peut pas boucler, renvoie null si plus rien de jouable derrière.
 function nextLiveIndex(from) {
   for (let i = from + 1; i < S.queue.length; i++) {
-    if (S.queue[i] && !S.queue[i].dead) return i;
+    if (!trackSkipped(S.queue[i])) return i;
   }
   return null;
 }
@@ -9111,7 +9121,7 @@ function prevLiveIndex(from) {
   if (from == null || S.queue.length === 0) return null;
   for (let k = 1; k < S.queue.length; k++) {
     const i = (from - k + S.queue.length) % S.queue.length;
-    if (S.queue[i] && !S.queue[i].dead) return i;
+    if (!trackSkipped(S.queue[i])) return i;
   }
   return null;
 }
@@ -9300,7 +9310,7 @@ async function preresolveUpcoming(indices) {
   for (const i of indices) {
     if (faits >= NATIVE_PRERESOLVE_MAX) break;
     const t = S.queue[i];
-    if (!t || t.id || t.dead || !t.meta) continue;
+    if (trackSkipped(t) || t.id || !t.meta) continue;
     try {
       // Pas d'extraction audio ici : le natif prépare lui-même le titre suivant.
       // (iPhone seulement ; Android garde son comportement validé.)
@@ -9345,6 +9355,7 @@ async function extendQueueAhead() {
     if (S.queue !== q) return false;   // l'utilisateur a lancé autre chose entre-temps
     if (!more.length) { _queueExtendFailed = q; return false; }
     S.queue = [...q, ...more];
+    if (typeof spQueueMoved === 'function') spQueueMoved(q);
     console.log('[Queue] suite ajoutée d\'avance :', more.length, 'titres');
     return true;
   } catch (e) {
@@ -9381,13 +9392,13 @@ async function pushUpcomingToNative() {
         next = libres[Math.floor(Math.random() * libres.length)];
       } else {
         next = nextLiveIndex(idx);
-        if (next === null && S.repeat === 1) next = S.queue.findIndex(t => t && !t.dead);
+        if (next === null && S.repeat === 1) next = S.queue.findIndex(t => !trackSkipped(t));
       }
       if (next === null || next < 0 || vus.has(next)) break;
       vus.add(next); idx = next;
       parcourus.push(next);
       const t = S.queue[next];
-      if (t && t.id && !t.dead) tracks.push(t);
+      if (!trackSkipped(t) && t.id) tracks.push(t);
     }
 
     // Trop peu de pistes résolues d'avance : on en résout quelques-unes
@@ -9398,7 +9409,7 @@ async function pushUpcomingToNative() {
       sendUpcoming(plugin, tracks);
       const gagnees = await preresolveUpcoming(parcourus);
       if (gagnees) {
-        tracks = parcourus.map(i => S.queue[i]).filter(t => t && t.id && !t.dead);
+        tracks = parcourus.map(i => S.queue[i]).filter(t => !trackSkipped(t) && t.id);
       }
     }
   }
@@ -9453,7 +9464,7 @@ function resetShuffleSeen() {
 // Tour fini : on recommence si « répéter tout », sinon liste vide.
 function shuffleCandidates(exclude = new Set()) {
   const pick = () => S.queue
-    .map((t, i) => (t && !t.dead && i !== S.currentIndex && !exclude.has(i) && !S._shuffleSeen.has(t)) ? i : -1)
+    .map((t, i) => (!trackSkipped(t) && i !== S.currentIndex && !exclude.has(i) && !S._shuffleSeen.has(t)) ? i : -1)
     .filter(i => i >= 0);
   let libres = pick();
   if (!libres.length && S.repeat === 1) { resetShuffleSeen(); libres = pick(); }
@@ -9475,7 +9486,7 @@ function computeAutoNextIndex(force = false) {
   // -1 = plus rien de jouable devant : on enchaîne sur les recommandations
   // (radio infinie). C'est bien un fondu, mais vers une piste pas encore là.
   if (S.repeat === 1) {
-    const first = S.queue.findIndex(t => t && !t.dead);
+    const first = S.queue.findIndex(t => !trackSkipped(t));
     return first >= 0 ? first : -1;
   }
   return -1;
@@ -9667,7 +9678,7 @@ async function loadRecommendedTracksForCrossfade(videoId) {
       title: item.snippet.title,
       channel: item.snippet.channelTitle,
       thumb: item.snippet.thumbnails?.medium?.url || item.snippet.thumbnails?.default?.url
-    })).filter(t => t.id);
+    })).filter(t => t.id && !trackSkipped(t));
     
     if (tracks.length === 0) {
       console.warn('[Crossfade] No valid tracks in recommendations');
@@ -9676,7 +9687,9 @@ async function loadRecommendedTracksForCrossfade(videoId) {
     
     // Update queue and load first track for crossfade
     const insertIndex = S.queue.length; // position de la 1re reco dans la file
-    S.queue = [...S.queue, ...tracks];
+    const q = S.queue;
+    S.queue = [...q, ...tracks];
+    if (typeof spQueueMoved === 'function') spQueueMoved(q);
 
     const nextTrack = tracks[0];
     await window.Capacitor.Plugins.AudioPlayerPlugin.loadNextTrack({
@@ -9960,18 +9973,14 @@ function playPlaylistFromHome(id) {
   const pls = S.playlists;
   const pl = pls.find(p => p.id === id);
   if (!pl || !pl.tracks.length) return;
-  S.queue = [...pl.tracks];
-  S.currentIndex = 0;
-  playTrack(0);
+  playPlaylist(id);
 }
 
 function playPlaylistTrack(id, index) {
   const pls = S.playlists;
   const pl = pls.find(p => p.id === id);
   if (!pl || !pl.tracks[index]) return;
-  S.queue = [...pl.tracks];
-  S.currentIndex = index;
-  playTrack(index);
+  playFromPlaylist(id, index);
 }
 
 function removeFromPlaylistHome(id, index, quiet) {
@@ -10221,7 +10230,8 @@ function _menuRegister(entry) {
 function trackMenuBtn(track, opts = {}) {
   const n = _menuRegister({ track, opts });
   const title = esc(track?.title || track?.meta?.title || '');
-  return `<button class="track-more" type="button" aria-label="Plus d’options pour ${title}" onclick="event.stopPropagation();openTrackMenuById(${n})"><i class="ti ti-dots"></i></button>`;
+  const off = typeof spOffState === 'function' ? spOffState(track, opts) : '';
+  return `<button class="track-more${off ? ' is-off is-' + off : ''}" type="button" aria-label="Plus d’options pour ${title}${off ? (off === 'hidden' ? ' (masqué dans cette playlist)' : ' (artiste non diffusé)') : ''}" onclick="event.stopPropagation();openTrackMenuById(${n})"><i class="ti ti-dots"></i></button>`;
 }
 function openTrackMenuById(n) {
   const e = _menuRegistry?.get(n);
@@ -11202,24 +11212,6 @@ function toggleLibraryPin(key){ const pins=libraryPins(); const was=pins.has(key
 function libPressStart(el){ _libPressFired=false; clearTimeout(_libPressTimer); _libPressTimer=setTimeout(()=>{_libPressFired=true; openLibraryItemMenu(+el.dataset.i);},500); }
 function libPressEnd(){ clearTimeout(_libPressTimer); }
 function libPressConsumed(){ const f=_libPressFired; _libPressFired=false; return f; }
-function openLibraryItemMenu(i){
-  const item=_libItems[i]; if(!item)return;
-  const pinned=libraryPins().has(item.key), artist=item.type==='artist', following=artist&&isFollowingArtist(item.name);
-  // Mêmes libellés et même ordre que l'appui long de Spotify, limités à ce que SEVENZ sait faire.
-  const pl=item.type==='playlist'?item.pl:null, what=artist?'l’artiste':item.type==='album'?'l’album':'la playlist';
-  const sharePl=()=>{ const text=`Écoute "${pl.name}" sur SEVENZ ! ${(pl.tracks||[]).length} titres`; if(navigator.share)navigator.share({title:pl.name,text}).catch(()=>{}); else if(navigator.clipboard)navigator.clipboard.writeText(text).then(()=>showToast('Playlist copiée')); else showToast('Partage non disponible'); };
-  _openSheet({cls:'lib-sheet',label:`Options pour ${item.name}`,cover:item.type==='liked'?'':item.thumb,round:artist,icon:item.type==='liked'?'ti-heart-filled':artist?'ti-user':'ti-music',title:item.name,sub:pl?item.meta.replace(/^Playlist • (?!\d+ titres?$)(.+)$/,'par $1 • Playlist'):item.meta,items:[
-    pl&&{icon:'ti-share',label:'Partager',run:sharePl},
-    pl&&{icon:'ti-circle-plus',label:'Ajouter à cette playlist',run:()=>openAddToPlaylistScreen(pl.id)},
-    pl&&{icon:'ti-pencil',label:'Nom et informations',run:()=>CPL_MOBILE.matches&&_plMine(pl)?plInfoOpen(pl.id):openEditModal(pl.id)},
-    pl&&{icon:'ti-trash',label:'Supprimer la playlist',run:()=>confirmDelete(pl.id).then(()=>renderLibraryView())},
-    {icon:pinned?'ti-pinned-off':'ti-pin',label:`${pinned?'Désépingler':'Épingler'} ${what}`,on:pinned,run:()=>toggleLibraryPin(item.key)},
-    artist&&(following?{icon:'ti-user-check',label:'Ne plus suivre',on:true,run:()=>{toggleFollowArtist(item.name);renderLibraryView();}}:{icon:'ti-user-plus',label:'Suivre',run:()=>{toggleFollowArtist(item.name);renderLibraryView();}}),
-    artist&&{icon:'ti-broadcast',label:'Lancer la radio de l’artiste',run:()=>startRadio(item.name,radioSeedTitleForArtist(item.name),{kind:'artist'})},
-    item.type==='album'&&item.artist&&{icon:'ti-user',label:'Accéder à l’artiste',run:()=>openArtistPage(item.artist)},
-    item.type==='album'&&{icon:'ti-circle-minus',label:'Retirer de la bibliothèque',run:()=>removeLibraryAlbum(item)},
-  ]});
-}
 function renderLibraryView(filter=libraryFilter){
   if(!['all','playlists','artists','albums'].includes(filter))filter='all';
   libraryFilter=filter;
@@ -13161,8 +13153,9 @@ function playFromPlaylist(plId, index) {
     console.warn("playFromPlaylist: playlist or track not found", plId, index);
     return;
   }
+  if (spHiddenTap(pl.tracks[index], plId)) return;
   // Même ordre que l'affichage (« Trier ») ; copie : ne pas muter pl.tracks via la queue.
-  const order = plOrder(pl);
+  const order = spVisibleOrder(pl);
   S.queue = order.map(i => pl.tracks[i]);
   S.currentIndex = Math.max(0, order.indexOf(index));
   plMarkQueue(pl);
@@ -13172,7 +13165,9 @@ function playFromPlaylist(plId, index) {
 function playPlaylist(id) {
   const pl = S.playlists.find(p => p.id === id);
   if (!pl || !pl.tracks.length) return;
-  S.queue = plOrder(pl).map(i => pl.tracks[i]); // ordre affiché ; copie de pl.tracks
+  const order = spVisibleOrder(pl);
+  if (!order.length) { showToast('Tous les titres de cette playlist sont masqués', 'info'); return; }
+  S.queue = order.map(i => pl.tracks[i]); // ordre affiché ; copie de pl.tracks
   S.currentIndex = 0;
   plMarkQueue(pl);
   playTrack(0);
@@ -14269,7 +14264,7 @@ async function fetchSmartTracks(artist, max = 12) {
         title: item.snippet.title,
         channel: item.snippet.channelTitle,
         thumb: item.snippet.thumbnails.medium?.url || item.snippet.thumbnails.default?.url || ''
-      }));
+      })).filter(t => !trackSkipped(t));
   } catch(e) { return []; }
 }
 
@@ -14842,6 +14837,7 @@ function buildRadioStations() {
     if (!artistThumb[t.channel] && t.thumb) artistThumb[t.channel] = t.thumb;
   });
   return Object.entries(artistCount)
+    .filter(([artist]) => !(typeof isArtistBlocked === 'function' && isArtistBlocked(artist)))
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5)
     .map(([artist]) => ({ name: artist, type: 'radio', thumb: artistThumb[artist] || '' }));
@@ -15244,7 +15240,7 @@ async function startRadio(artistName, excludeTitle, opts = {}) {
       const seedTrack = keepCurrent ? current
         : data.seed ? mapRadioTrack({ ...data.seed, title: excludeTitle, artist: data.seed.artist || artistName })
         : null;
-      S.queue = [seedTrack, ...data.tracks.map(mapRadioTrack)].filter(Boolean);
+      S.queue = [seedTrack, ...data.tracks.map(mapRadioTrack).filter(t => !trackSkipped(t))].filter(Boolean);
       S.currentIndex = 0;
       S.radioMode = true;
       S.radioSeed = { artist: artistName, title: excludeTitle, kind: opts.kind === 'artist' ? 'artist' : 'track' };
@@ -15847,7 +15843,7 @@ async function maybeExtendRadio() {
       }
       if (!isCurrent()) return;
       // Station : le serveur a déjà écarté la file, sauf quand sa source est épuisée.
-      more = more.filter(t => (station || !existing.has(radioTrackKey(t))) && !(t.id && disliked.has(t.id)));
+      more = more.filter(t => !trackSkipped(t) && (station || !existing.has(radioTrackKey(t))) && !(t.id && disliked.has(t.id)));
       // push() conserve la référence ; la purge ne retire que les titres précédents.
       if (more.length) {
         queue.push(...more);
@@ -16922,6 +16918,10 @@ document.addEventListener('DOMContentLoaded', () => {
       <i class="ti ti-adjustments-horizontal"></i>
       <span>Égaliseur</span>
     </div>
+    <div class="md-item" role="button" tabindex="0" onclick="closeMobileMenu();openBlockedArtists();" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}">
+      <i class="ti ti-circle-minus"></i>
+      <span>Artistes non diffusés</span>
+    </div>
     <div class="md-item md-separator" onclick="closeMobileMenu();_currentUser?logOut():openAuthModal();">
       <i class="ti ti-login" id="mdAuthIcon"></i>
       <span id="mdAuthLabel">Connexion</span>
@@ -17433,6 +17433,7 @@ async function addTrackToPlaylistFromMenu(track) {
 // « Ajouter à la file » façon Spotify : après le titre en cours et après les
 // titres déjà ajoutés à la main, dans l'ordre d'ajout.
 function addTrackToQueue(track) {
+  if (typeof spRefuseBlocked === 'function' && spRefuseBlocked(track)) return;
   const copy = { ...track };
   delete copy.dead;
   if (!S.currentTrack || !S.queue.length) {
@@ -17521,106 +17522,7 @@ async function shareTrack(track) {
   _shareLink(title, artist ? `${title} — ${artist}` : title, vid ? `https://www.youtube.com/watch?v=${vid}` : '');
 }
 
-function openTrackMenu(track, opts = {}) {
-  if (!track) return;
-  const ctx = opts.context || '';
-  const title = decodeEntities(track.title || track.meta?.title || '') || '—';
-  const artist = _trackArtist(track);
-  const liked = isTrackLiked(track);
-  const albumId = track.albumId || track.meta?.albumId;
-  const albumName = track.album || track.meta?.album;
-  const qi = opts.index;
-  const inQueue = ctx === 'queue' && Number.isInteger(qi) && qi !== S.currentIndex && _sameTrack(S.queue[qi], track);
-  // Recherche : la piste est S.queue[index] sans videoId ; on la résout d'abord
-  // (comme les anciens boutons de ligne) et on agit sur l'entrée résolue.
-  const withTrack = fn => async () => {
-    let t = track;
-    if (ctx === 'search' && !t.id && Number.isInteger(qi) && _sameTrack(S.queue[qi], t)) {
-      await ensureVideoId(qi).catch(() => null);
-      t = S.queue[qi] || t;
-    }
-    return fn(t);
-  };
-  // Titre d'une playlist [observé, captures iPhone 17/12] : feuille flottante, « artiste • Ajouté par … »,
-  // puis Partager, Ajouter à la playlist, Exclure le titre du profil d'écoute, Supprimer de cette
-  // playlist, Ajouter à la file d'attente, Accéder à la file d'attente. « Ajouter une note » : pas
-  // d'équivalent dans SEVENZ.
-  if (ctx === 'playlist' && opts.playlistId) {
-    const excl = typeof plTrackExcluded === 'function' && plTrackExcluded(track);
-    _openSheet({
-      cls: 'sz-float', label: `Options pour ${title}`,
-      cover: track.thumb || track.meta?.coverUrl || (track.id ? hqThumb(track.id) : ''),
-      icon: 'ti-music', title, sub: artist + (track.addedBy?.name ? ` • Ajouté par ${track.addedBy.name}` : ''),
-      items: [
-        { icon: 'ti-share-2', label: 'Partager', run: withTrack(shareTrack) },
-        { icon: 'ti-circle-plus', label: 'Ajouter à la playlist', run: withTrack(addTrackToPlaylistFromMenu) },
-        { icon: excl ? 'ti-circle-check' : 'ti-circle-x', label: excl ? 'Inclure le titre dans le profil d’écoute' : 'Exclure le titre du profil d’écoute', run: () => plToggleTrackExcluded(track) },
-        { icon: 'ti-circle-minus', label: 'Supprimer de cette playlist', run: () => removeTrackFromPlaylistMenu(track, opts) },
-        { icon: 'ti-playlist-add', label: 'Ajouter à la file d’attente', run: withTrack(addTrackToQueue) },
-        { icon: 'ti-list', label: 'Accéder à la file d’attente', run: () => openQueueManager() },
-        liked
-          ? { icon: 'ti-heart-filled', label: 'Retirer des titres likés', on: true, run: withTrack(toggleTrackLike) }
-          : { icon: 'ti-heart', label: 'Ajouter aux titres likés', run: withTrack(toggleTrackLike) },
-        artist && { icon: 'ti-broadcast', label: 'Lancer la radio du titre', run: () => startRadio(artist, title) },
-        (albumId || albumName) && { icon: 'ti-disc', label: 'Accéder à l’album', run: () => {
-          if (albumId) { openAlbum(attrEnc(albumId)); return; }
-          searchAlbumTracks(attrEnc(artist), attrEnc(albumName));
-        } },
-        artist && { icon: 'ti-user', label: 'Accéder à l’artiste', run: () => openArtistPage(artist) },
-      ],
-    });
-    return;
-  }
-  _openSheet({
-    label: `Options pour ${title}`,
-    cover: track.thumb || track.meta?.coverUrl || (track.id ? hqThumb(track.id) : ''),
-    icon: 'ti-music', title, sub: artist,
-    items: [
-      { icon: 'ti-circle-plus', label: 'Ajouter à une playlist', run: withTrack(addTrackToPlaylistFromMenu) },
-      liked
-        ? { icon: 'ti-heart-filled', label: 'Retirer des titres likés', on: true, run: withTrack(toggleTrackLike) }
-        : { icon: 'ti-heart', label: 'Ajouter aux titres likés', run: withTrack(toggleTrackLike) },
-      { icon: 'ti-list-details', label: 'Ajouter à la file d’attente', run: withTrack(addTrackToQueue) },
-      inQueue && { icon: 'ti-circle-minus', label: 'Retirer de la file d’attente', run: () => removeFromQueue(qi) },
-      ctx === 'playlist' && opts.playlistId && { icon: 'ti-circle-minus', label: 'Retirer de cette playlist', run: () => removeTrackFromPlaylistMenu(track, opts) },
-      ctx === 'radio' && { icon: 'ti-circle-x', label: 'Ne plus recommander', run: () => dislikeTrack(track, opts) },
-      artist && { icon: 'ti-broadcast', label: 'Lancer la radio du titre', run: () => startRadio(artist, title) },
-      ctx !== 'album' && (albumId || albumName) && { icon: 'ti-disc', label: 'Accéder à l’album', run: () => {
-        if (albumId) { openAlbum(attrEnc(albumId)); return; }
-        dismissNowPlayingOverlay();
-        searchAlbumTracks(attrEnc(artist), attrEnc(albumName));
-      } },
-      artist && { icon: 'ti-user', label: 'Accéder à l’artiste', run: () => openArtistPage(artist) },
-      { icon: 'ti-share-3', label: 'Partager', run: withTrack(shareTrack) },
-      // Depuis le lecteur plein écran : les réglages de lecture de l'ancien menu.
-      ...(ctx === 'nowplaying' ? [
-        { icon: 'ti-list', label: 'Ouvrir la file d’attente', run: () => openQueueManager() },
-        { icon: 'ti-moon', label: 'Minuterie d’arrêt', run: () => openSleepTimer() },
-        { icon: 'ti-arrow-merge', label: 'Transitions', run: () => openTransitions() },
-        { icon: 'ti-adjustments-horizontal', label: 'Égaliseur', run: () => openEqualizer() },
-      ] : []),
-    ],
-  });
-}
-
-function openArtistMenu(name, opts = {}) {
-  name = String(name || '').trim();
-  if (!name) return;
-  const following = isFollowingArtist(name);
-  _openSheet({
-    label: `Options pour ${name}`,
-    cover: opts.thumb || '', round: true, icon: 'ti-user',
-    title: name, sub: 'Artiste',
-    items: [
-      following
-        ? { icon: 'ti-user-check', label: 'Ne plus suivre', on: true, run: () => toggleFollowArtist(name) }
-        : { icon: 'ti-user-plus', label: 'Suivre', run: () => toggleFollowArtist(name) },
-      { icon: 'ti-broadcast', label: 'Lancer la radio de l’artiste', run: () => startRadio(name, radioSeedTitleForArtist(name), { kind: 'artist' }) },
-      { icon: 'ti-share-3', label: 'Partager', run: () => _shareLink(name, name, `https://music.youtube.com/search?q=${encodeURIComponent(name)}`) },
-    ],
-  });
-}
-
+// openTrackMenu et openArtistMenu : bloc sp-menus, en fin de fichier.
 async function openAudioOutputPicker() {
   try {
     if (isNativeAudio() && window.Capacitor.Plugins.AudioPlayerPlugin.openAudioSettings) {
@@ -21645,6 +21547,408 @@ body.sz-edge-page .edge-back-ind { display: none; }
   window.closeWrapStory = closeStory;
   window.wrapHomeBanner = homeBanner;
 })();
+</script>
+<!-- ══ MENUS ⋮ : titre, artiste, bibliothèque ; artistes non diffusés ; titres masqués ══ -->
+<style id="sp-menus">
+/* Mesures relevées sur Spotify Android (1 px CSS = 3 px) : poignée 36 × 4 à 10 du haut,
+   vignette 48 à 32, filet à 96, lignes de 56, icône de 24 à 16 du bord, texte à 52. */
+.tsheet-overlay { background: rgba(0,0,0,.72); }
+.tsheet:not(.sz-float):not(.lib-sort-sheet) { background: var(--c-surface); padding: 10px 0 calc(8px + var(--safe-bottom)); max-height: 62svh; border-radius: 16px 16px 0 0; scrollbar-width: none; }
+.tsheet::-webkit-scrollbar { display: none; }
+.tsheet:not(.sz-float):not(.lib-sort-sheet) .tsheet-handle { margin: 0 auto 18px; background: #636363; }
+.tsheet:not(.sz-float):not(.lib-sort-sheet) .tsheet-head { gap: 12px; padding: 0 16px 16px; margin: 0; border-bottom: 1px solid #3f3f3f; }
+.tsheet:not(.sz-float):not(.lib-sort-sheet) .tsheet-cover { background-color: var(--c-surface-2); }
+.tsheet:not(.sz-float):not(.lib-sort-sheet) .tsheet-cover:not(.round) { border-radius: 3px; }
+.tsheet:not(.sz-float):not(.lib-sort-sheet) .tsheet-meta { gap: 5px; }
+.tsheet:not(.sz-float):not(.lib-sort-sheet) .tsheet-title { font-size: var(--fs-title-s); font-weight: var(--fw-medium); }
+.tsheet:not(.sz-float):not(.lib-sort-sheet) .tsheet-sub { font-size: 14px; }
+.tsheet:not(.sz-float):not(.lib-sort-sheet) .tsheet-item { min-height: 56px; gap: 12px; padding: 0 16px; font-size: var(--fs-title-s); font-weight: var(--fw-medium); text-align: left; }
+.tsheet:not(.lib-sort-sheet) .tsheet-item i { color: var(--c-text-subdued); }
+.tsheet:not(.lib-sort-sheet) .tsheet-item.on i { color: var(--accent-primary); }
+.tsheet.sp-wrap .tsheet-sub { white-space: normal; }
+
+/* ⋮ vertical partout, en un seul endroit (Spotify Android). */
+.ti-dots::before { content: "\ea94"; }
+
+/* Titre masqué ou artiste non diffusé : ligne grisée, le bouton ⋮ reste net. */
+:is(.track, .album-track, .pl-track-row, .rp-row, .queue-row, .np-q-item, .artist-track, .home-track-card):has(> .track-more.is-off) > :not(.track-more),
+.result-item:has(.track-more.is-off) > :not(.result-actions) { opacity: .45; }
+:is(.track, .pl-track-row):has(> .track-more.is-hidden) :is(.t-artist, .pl-track-artist)::before { content: "\ecf0"; font: 400 15px/1 "tabler-icons"; margin-right: 5px; vertical-align: -2px; }
+</style>
+<script id="sp-menus-js">
+// ── ARTISTES NON DIFFUSÉS ───────────────────────────────────────────
+// Règle : un titre n'est pas diffusé quand l'artiste bloqué en est l'artiste PRINCIPAL,
+// c'est-à-dire le nom entier, ou ce qui précède « feat. », ou le premier d'une liste
+// (« A, B », « A & B », « A x B »). Invité sur le titre d'un autre, il ne bloque rien.
+// Comparaison sans casse, accents ni ponctuation, dans tous les alphabets.
+const _SP_BLOCK_KEY = 'sevenz_blocked_artists';
+const _SP_FEAT = /\s*[(\[]?\s*\b(?:feat|ft|featuring)\b\.?\s+/i;
+let _spBlocked = null;   // Map clé → nom affiché
+function _spKey(s) {
+  const t = decodeEntities(s).toLowerCase();
+  return t.normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]/gu, '') || t.trim();
+}
+function _spBlockedMap() {
+  if (!_spBlocked) _spBlocked = new Map(lsParse(_SP_BLOCK_KEY, []).filter(n => typeof n === 'string' && n).map(n => [_spKey(n), n]));
+  return _spBlocked;
+}
+function _spStoreBlocked() {
+  try { localStorage.setItem(_SP_BLOCK_KEY, JSON.stringify([..._spBlockedMap().values()])); } catch (e) {}
+}
+// Nom bloqué correspondant à cet intitulé d'artiste, ou ''.
+function _spBlockedName(name) {
+  const map = _spBlockedMap();
+  if (!map.size || !name) return '';
+  const full = cleanArtistName(name), lead = full.split(_SP_FEAT)[0];
+  for (const n of [full, lead, lead.split(/\s*[,;&]\s*|\s+x\s+/i)[0]]) {
+    const hit = n && map.get(_spKey(n));
+    if (hit) return hit;
+  }
+  return '';
+}
+function isArtistBlocked(name) { return !!_spBlockedName(name); }
+function _spTrackBlocker(t) { return _spBlockedMap().size && t ? _spBlockedName(_trackArtist(t)) || _spBlockedName(t.channel) : ''; }
+
+function toggleBlockArtist(name) {
+  name = cleanArtistName(name);
+  const map = _spBlockedMap(), k = _spKey(name);
+  if (!k) return;
+  const hit = _spBlockedName(name), was = !!hit;
+  if (was) map.delete(_spKey(hit)); else map.set(k, name);
+  _spStoreBlocked();
+  _spQueueChanged();
+  haptic(was ? 'light' : 'medium');
+  showToast(was ? `${hit} peut de nouveau être diffusé` : `${name} ne sera plus diffusé`, was ? 'success' : 'info',
+    { action: { label: 'Annuler', run: () => { if (isArtistBlocked(name) !== was) toggleBlockArtist(name); } } });
+}
+
+function openBlockedArtists() {
+  const names = [..._spBlockedMap().values()].sort((a, b) => a.localeCompare(b, 'fr'));
+  _openSheet({ cls: 'sp-wrap', label: 'Artistes non diffusés', icon: 'ti-circle-minus', title: 'Artistes non diffusés',
+    sub: names.length ? 'Touchez un artiste pour autoriser de nouveau sa diffusion.' : 'Aucun artiste pour le moment. « Ne pas diffuser cet artiste » se trouve dans le menu ⋮ d’un artiste.',
+    items: names.map(n => ({ icon: 'ti-user', label: n, run: () => toggleBlockArtist(n) })) });
+}
+
+// ── TITRES MASQUÉS DANS UNE PLAYLIST ────────────────────────────────
+// Rangés dans la playlist (pl.hiddenTracks) : ils suivent sa synchronisation. La clé ne
+// dépend pas de l'identifiant YouTube, qui n'est connu qu'à la première lecture.
+function _spTrackKey(t) { return `${_spKey(t?.meta?.artist || t?.channel || t?.artist || '')}|${_spKey(t?.title || t?.meta?.title || '')}`; }
+// Playlist d'où vient la file en cours, '' sinon (repérée par référence, comme plMarkQueue).
+function currentQueuePlaylistId() { return S._queuePl && S._queuePl.queue === S.queue ? S._queuePl.id : ''; }
+function spQueueMoved(old) { if (S._queuePl?.queue === old) S._queuePl.queue = S.queue; }
+function isTrackHidden(track, playlistId = currentQueuePlaylistId()) {
+  if (!track || !playlistId) return false;
+  const hidden = S.playlists.find(p => p.id === playlistId)?.hiddenTracks;
+  return !!hidden?.length && hidden.includes(_spTrackKey(track));
+}
+function spVisibleOrder(pl) { return plOrder(pl).filter(i => !isTrackHidden(pl.tracks[i], pl.id)); }
+
+function toggleHideTrack(track, playlistId = currentQueuePlaylistId()) {
+  const pl = S.playlists.find(p => p.id === playlistId);
+  if (!pl || !track) return;
+  const k = _spTrackKey(track), was = isTrackHidden(track, playlistId);
+  const list = (pl.hiddenTracks || []).filter(x => x !== k);
+  if (!was) list.push(k);
+  if (list.length) pl.hiddenTracks = list; else delete pl.hiddenTracks;
+  pl.updatedAt = Date.now();
+  savePlaylists();
+  if (was) _spRequeue(pl, track);
+  _spQueueChanged();
+  haptic(was ? 'light' : 'medium');
+  showToast(was ? 'De nouveau affiché dans cette playlist' : 'Masqué dans cette playlist', was ? 'success' : 'info',
+    { action: { label: 'Annuler', run: () => { if (isTrackHidden(track, playlistId) !== was) toggleHideTrack(track, playlistId); } } });
+}
+// Titre réaffiché alors que sa playlist joue : il était absent de la file, on l'y remet à sa place.
+function _spRequeue(pl, track) {
+  if (currentQueuePlaylistId() !== pl.id || S.queue.some(t => _sameTrack(t, track))) return;
+  const order = plOrder(pl).map(i => pl.tracks[i]), at = order.findIndex(t => _sameTrack(t, track));
+  if (at < 0) return;
+  let pos = 0;
+  for (let i = at - 1; i >= 0; i--) { const q = S.queue.indexOf(order[i]); if (q >= 0) { pos = q + 1; break; } }
+  S.queue.splice(pos, 0, order[at]);
+  if (pos <= S.currentIndex) S.currentIndex++;
+}
+// Toucher un titre masqué ne le lance pas : on propose de l'afficher.
+function spHiddenTap(track, playlistId) {
+  if (!isTrackHidden(track, playlistId)) return false;
+  showToast('Titre masqué dans cette playlist', 'info', { action: { label: 'Afficher', run: () => { if (isTrackHidden(track, playlistId)) toggleHideTrack(track, playlistId); } } });
+  return true;
+}
+
+// ── LECTURE ─────────────────────────────────────────────────────────
+// Lu par trackSkipped() : suivant, précédent, aléatoire, répétition, fondu, file native.
+// Un titre ajouté à la main dans la file reste lu même s'il est masqué dans la playlist.
+function spTrackOff(t) { return !!_spTrackBlocker(t) || (isTrackHidden(t) && !S._userQueued?.has(t)); }
+
+// Dernier appui, avec l'état de la file AVANT son effet : un refus la remet en place.
+let _spTap = null;
+function _spNoteTap(e) {
+  if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
+  _spTap = { el: e.target, at: Date.now(), queue: S.queue, index: S.currentIndex, pl: S._queuePl, mood: S._moodQueue,
+    noProfile: typeof _plNoProfileQueue === 'undefined' ? null : _plNoProfileQueue };
+}
+document.addEventListener('click', _spNoteTap, true);
+document.addEventListener('keydown', _spNoteTap, true);
+// L'appui portait-il sur ce titre précis (sa ligne, sa carte), et non sur un bouton de lecture ?
+function _spTappedTrack(track) {
+  if (!_spTap || Date.now() - _spTap.at > 1500 || _spTap.at < _lastAdvanceAt) return false;
+  const row = _spTap.el?.closest?.('[onclick], button, [role="button"], .result-item, .bubble-card');
+  const flat = s => decodeEntities(s).replace(/\s+/g, ' ').trim();
+  const title = flat(track.title || track.meta?.title);
+  return !!row && !!title && flat(row.textContent).includes(title);
+}
+function _spRefuse(name) {
+  const tap = _spTap;
+  if (tap && Date.now() - tap.at < 1500) {
+    S.queue = tap.queue; S._queuePl = tap.pl; S._moodQueue = tap.mood; _plNoProfileQueue = tap.noProfile;
+    const i = S.currentTrack ? S.queue.indexOf(S.currentTrack) : -1;
+    S.currentIndex = i >= 0 ? i : tap.index;
+  }
+  haptic('warning');
+  showToast(`${name} n’est pas diffusé`, 'info', { action: { label: 'Autoriser', run: () => { if (isArtistBlocked(name)) toggleBlockArtist(name); } } });
+}
+function spRefuseBlocked(track) {
+  const name = _spTrackBlocker(track);
+  if (!name) return false;
+  _spTap = null;
+  _spRefuse(name);
+  return true;
+}
+// Porte d'entrée de playTrack et resolveAndPlay. Rend l'index à jouer, ou -1 si refusé.
+// Titre touché : refus avec message, comme Spotify. Sinon : premier titre diffusable.
+const _spPurged = new WeakSet();
+function spPlayGate(index) {
+  if (!_spBlockedMap().size) return index;
+  const track = S.queue[index], name = _spTrackBlocker(track);
+  if (name) {
+    if (_spTappedTrack(track)) { _spRefuse(name); return -1; }
+    let next = nextLiveIndex(index);
+    if (next === null) next = S.queue.findIndex(t => !trackSkipped(t));
+    if (next < 0) { _spRefuse(name); return -1; }
+    index = next;
+  }
+  // Radio, station ou ambiance qui démarre : les titres non diffusés quittent la file.
+  const auto = (S.radioMode && S.queue === S._radioQueueRef) || S._moodQueue?.queue === S.queue;
+  if (auto && !_spPurged.has(S.queue)) {
+    _spPurged.add(S.queue);
+    const target = S.queue[index], current = S.currentTrack;   // un titre qui joue déjà reste
+    for (let i = S.queue.length - 1; i >= 0; i--) if (S.queue[i] !== current && _spTrackBlocker(S.queue[i])) S.queue.splice(i, 1);
+    index = S.queue.indexOf(target);
+    S.currentIndex = Math.max(0, S.queue.indexOf(current));
+  }
+  return index;
+}
+
+// Une règle a changé : file native renvoyée, titre en cours quitté s'il est concerné, lignes repeintes.
+function _spQueueChanged() {
+  spPaintOff();
+  if (!S.currentTrack || !S.queue.length) return;
+  nativeQueueChanged();
+  S._autoNextIndex = null;
+  if (!(S.isPlaying || S.audioLoading) || !trackSkipped(S.queue[S.currentIndex])) return;
+  _lastAdvanceAt = Date.now();
+  const next = computeAutoNextIndex(true);
+  if (next !== null && next >= 0) playTrack(next);
+  else loadRecommendedTracks(S.currentTrack.id);
+}
+
+// État d'une ligne, porté par son bouton ⋮ (trackMenuBtn) : 'hidden', 'blocked' ou ''.
+function spOffState(track, opts = {}) {
+  const pl = opts.playlistId || (opts.context === 'queue' ? currentQueuePlaylistId() : '');
+  return isTrackHidden(track, pl) ? 'hidden' : _spTrackBlocker(track) ? 'blocked' : '';
+}
+function spPaintOff() {
+  document.querySelectorAll('.track-more').forEach(b => {
+    const e = _menuRegistry?.get(+(/openTrackMenuById\((\d+)\)/.exec(b.getAttribute('onclick') || '')?.[1]));
+    if (!e) return;
+    const off = spOffState(e.track, e.opts);
+    b.classList.toggle('is-off', !!off);
+    b.classList.toggle('is-hidden', off === 'hidden');
+    b.classList.toggle('is-blocked', off === 'blocked');
+    b.setAttribute('aria-label', `Plus d’options pour ${decodeEntities(e.track?.title || e.track?.meta?.title || '')}` + (off === 'hidden' ? ' (masqué dans cette playlist)' : off ? ' (artiste non diffusé)' : ''));
+  });
+}
+
+// ── MENU D'UN TITRE ─────────────────────────────────────────────────
+// Artistes crédités : l'artiste principal, puis les invités lus dans le nom ou le titre.
+function trackArtistNames(track) {
+  const main = _trackArtist(track), out = [];
+  const add = n => { n = cleanArtistName(decodeEntities(n)).replace(/^[\s(\[]+|[\s)\]]+$/g, ''); if (n && !out.some(o => _spKey(o) === _spKey(n))) out.push(n); };
+  const guests = s => String(s || '').split(/\s*[,&;]\s*|\s+(?:x|et|and)\s+/i).forEach(add);
+  const [lead, ...feat] = main.split(_SP_FEAT);
+  // « Tyler, The Creator » et « Earth, Wind & Fire » sont UN nom.
+  if (/[,;]/.test(lead) && !/&|,\s*the\b/i.test(lead)) lead.split(/\s*[,;]\s*/).forEach(add); else add(lead);
+  feat.forEach(guests);
+  (Array.isArray(track?.meta?.artists) ? track.meta.artists : []).forEach(a => add(typeof a === 'string' ? a : a?.name));
+  const inTitle = decodeEntities(track?.title || track?.meta?.title || '').match(/(?:^|[\s(\[])(?:feat|ft|featuring)\.?\s+([^()\[\]]+)/i);
+  if (inTitle) guests(inTitle[1].split(/\s[-–|]\s/)[0]);
+  return out;
+}
+function _spArtistItem(track, cover) {
+  const names = trackArtistNames(track);
+  if (!names.length) return null;
+  if (names.length === 1) return { icon: 'ti-user', label: 'Accéder à l’artiste', run: () => openArtistPage(names[0]) };
+  return { icon: 'ti-users', label: 'Accéder aux artistes', run: () => _openSheet({ label: 'Artistes du titre', cover, icon: 'ti-music',
+    title: decodeEntities(track.title || track.meta?.title || ''), sub: names.join(', '),
+    items: names.map(n => ({ icon: 'ti-user', label: n, run: () => openArtistPage(n) })) }) };
+}
+
+function openTrackMenu(track, opts = {}) {
+  if (!track) return;
+  const ctx = opts.context || '';
+  const title = decodeEntities(track.title || track.meta?.title || '') || '—';
+  const artist = _trackArtist(track);
+  const albumId = track.albumId || track.meta?.albumId, albumName = track.album || track.meta?.album;
+  const cover = track.thumb || track.meta?.coverUrl || (track.id ? hqThumb(track.id) : '');
+  const qi = opts.index;
+  const inQueue = ctx === 'queue' && Number.isInteger(qi) && qi !== S.currentIndex && _sameTrack(S.queue[qi], track);
+  // Recherche : la piste est S.queue[index] sans videoId ; on la résout d'abord
+  // (comme les anciens boutons de ligne) et on agit sur l'entrée résolue.
+  const withTrack = fn => async () => {
+    let t = track;
+    if (ctx === 'search' && !t.id && Number.isInteger(qi) && _sameTrack(S.queue[qi], t)) {
+      await ensureVideoId(qi).catch(() => null);
+      t = S.queue[qi] || t;
+    }
+    return fn(t);
+  };
+  // Masquer : depuis la playlist, ou depuis le lecteur et la file quand elle en vient.
+  const inPl = ctx === 'playlist' && opts.playlistId;
+  const plId = inPl || ((ctx === 'nowplaying' || ctx === 'queue') && currentQueuePlaylistId()) || '';
+  const canHide = plId && S.playlists.find(p => p.id === plId)?.tracks.some(t => _sameTrack(t, track));
+  const hidden = canHide && isTrackHidden(track, plId), excl = plTrackExcluded(track);
+  const it = {
+    share: { icon: inPl ? 'ti-share-2' : 'ti-share', label: 'Partager', run: withTrack(shareTrack) },
+    like: isTrackLiked(track)
+      ? { icon: 'ti-heart-filled', label: 'Supprimer des Titres likés', on: true, run: withTrack(toggleTrackLike) }
+      : { icon: 'ti-heart', label: 'Ajouter aux Titres likés', run: withTrack(toggleTrackLike) },
+    add: { icon: 'ti-circle-plus', label: 'Ajouter à la playlist', run: withTrack(addTrackToPlaylistFromMenu) },
+    hide: canHide && { icon: hidden ? 'ti-eye' : 'ti-eye-off', label: hidden ? 'Afficher dans cette playlist' : 'Masquer dans cette playlist', run: () => toggleHideTrack(track, plId) },
+    dislike: ctx === 'radio' && { icon: 'ti-circle-x', label: 'Ne plus recommander', run: () => dislikeTrack(track, opts) },
+    remove: inPl && { icon: 'ti-circle-minus', label: 'Supprimer de cette playlist', run: () => removeTrackFromPlaylistMenu(track, opts) },
+    queue: { icon: 'ti-playlist-add', label: 'Ajouter à la file d’attente', run: withTrack(addTrackToQueue) },
+    unqueue: inQueue && { icon: 'ti-circle-minus', label: 'Retirer de la file d’attente', run: () => removeFromQueue(qi) },
+    // Déjà dans la file ouverte : openQueueManager() la refermerait.
+    seeQueue: !document.getElementById('queueManagerPanel') && { icon: 'ti-list', label: 'Accéder à la file d’attente', run: () => openQueueManager() },
+    album: ctx !== 'album' && (albumId || albumName) && { icon: 'ti-disc', label: 'Accéder à l’album', run: () => albumId ? openAlbum(attrEnc(albumId)) : openAlbumNamed(artist, albumName) },
+    artist: _spArtistItem(track, cover),
+    profile: { icon: excl ? 'ti-circle-check' : 'ti-circle-x', label: excl ? 'Inclure le titre dans le profil d’écoute' : 'Exclure le titre du profil d’écoute', run: () => plToggleTrackExcluded(track) },
+    radio: artist && { icon: 'ti-broadcast', label: 'Accéder à la radio liée au titre', run: () => startRadio(artist, title) },
+    credits: typeof openTrackCredits === 'function' && { icon: 'ti-file-info', label: 'Afficher les crédits du titre', run: () => openTrackCredits(track) },
+  };
+  // Titre d'une playlist : ordre des captures iPhone validées (17/12), complété.
+  const items = inPl
+    ? [it.share, it.add, it.profile, it.remove, it.hide, it.queue, it.seeQueue, it.like, it.radio, it.album, it.artist, it.credits]
+    // Partout ailleurs : ordre de Spotify Android (relevé du 18/12).
+    : [it.share, it.like, it.add, it.hide, it.dislike, it.queue, it.unqueue, it.seeQueue, it.album, it.artist, it.profile,
+      ...(ctx === 'nowplaying' ? [{ icon: 'ti-moon', label: 'Minuteur de veille', run: () => openSleepTimer() }] : []),
+      it.radio, it.credits,
+      ...(ctx === 'nowplaying' ? [
+        { icon: 'ti-arrow-merge', label: 'Transitions', run: () => openTransitions() },
+        { icon: 'ti-adjustments-horizontal', label: 'Égaliseur', run: () => openEqualizer() },
+      ] : [])];
+  _openSheet({ cls: inPl ? 'sz-float' : '', label: `Options pour ${title}`, cover, icon: 'ti-music', title,
+    sub: artist + (inPl && track.addedBy?.name ? ` • Ajouté par ${track.addedBy.name}` : ''), items });
+}
+
+// ── MENU D'UN ARTISTE ───────────────────────────────────────────────
+function _spArtistItems(name, after) {
+  const following = isFollowingArtist(name), blocked = isArtistBlocked(name);
+  const then = fn => () => { fn(); after?.(); };
+  return [
+    { icon: 'ti-share', label: 'Partager', run: () => _shareLink(name, name, `https://music.youtube.com/search?q=${encodeURIComponent(name)}`) },
+    { icon: following ? 'ti-user-check' : 'ti-user-plus', label: following ? 'Se désabonner' : 'S’abonner', on: following, run: then(() => toggleFollowArtist(name)) },
+    { icon: 'ti-circle-minus', label: blocked ? 'Autoriser la diffusion de cet artiste' : 'Ne pas diffuser cet artiste', on: blocked, run: then(() => toggleBlockArtist(name)) },
+    { icon: 'ti-broadcast', label: 'Accéder à la radio liée à l’artiste', run: () => startRadio(name, radioSeedTitleForArtist(name), { kind: 'artist' }) },
+  ];
+}
+function openArtistMenu(name, opts = {}) {
+  name = String(name || '').trim();
+  if (!name) return;
+  _openSheet({ label: `Options pour ${name}`, cover: opts.thumb || (typeof radioArtistPhoto === 'function' && radioArtistPhoto(name)) || '',
+    round: true, icon: 'ti-user', title: name, items: _spArtistItems(name) });
+}
+
+// ── AJOUTER PLUSIEURS TITRES À UNE PLAYLIST ─────────────────────────
+function addTracksToPlaylistSheet(tracks, { exceptId, name } = {}) {
+  const list = (tracks || []).filter(Boolean);
+  if (!list.length) { showToast('Aucun titre à ajouter', 'info'); return; }
+  const put = pl => {
+    const fresh = list.filter(t => !pl.tracks.some(x => _sameTrack(x, t)));
+    if (!fresh.length) { showToast(`Déjà dans « ${pl.name} »`, 'info'); return; }
+    const by = _currentUser ? { uid: _currentUser.uid, name: _currentUser.displayName || _currentUser.email || 'Membre' } : null;
+    pl.tracks.push(...fresh.map(t => ({ ...t, addedBy: by, addedAt: Date.now() })));
+    pl.updatedAt = Date.now();
+    savePlaylists(); renderSidebarPlaylists();
+    if (_currentView() === 'library') renderLibraryView();
+    showToast(`${fresh.length} titre${fresh.length > 1 ? 's' : ''} ajouté${fresh.length > 1 ? 's' : ''} à « ${pl.name} »`);
+  };
+  _openSheet({ label: 'Ajouter à une playlist', icon: 'ti-playlist-add', title: 'Ajouter à une playlist', sub: `${list.length} titre${list.length > 1 ? 's' : ''}`,
+    items: [
+      { icon: 'ti-plus', label: 'Nouvelle playlist', run: () => {
+        const pl = createPlaylistFromTracks(list, { name: name || 'Nouvelle playlist', description: '' });
+        if (pl) { showToast(`Playlist « ${pl.name} » créée`); if (_currentView() === 'library') renderLibraryView(); }
+      } },
+      ...S.playlists.filter(p => p.id !== exceptId && _plMine(p)).map(p => ({ icon: 'ti-playlist', label: p.name, run: () => put(p) })),
+    ] });
+}
+
+// ── BIBLIOTHÈQUE : appui long ───────────────────────────────────────
+// Titres d'un album de la Bibliothèque, par le même cache que sa page.
+async function _spAlbumTracks(item) {
+  try {
+    const id = item.albumId || await findAlbumId(item.artist, item.name);
+    if (!id) return [];
+    if (!_albumCache[id]) {
+      const r = await fetch(`${PROXY_URL}/album/${encodeURIComponent(id)}`, { signal: proxySignal() });
+      if (!r.ok) return [];
+      _albumCache[id] = await r.json();
+    }
+    return (_albumCache[id].tracks || []).map(metaToTrack);
+  } catch (e) { return []; }
+}
+function openLibraryItemMenu(i) {
+  const item = _libItems[i]; if (!item) return;
+  const { type, pl } = item, pinned = libraryPins().has(item.key), mine = pl && _plMine(pl);
+  const pin = { icon: pinned ? 'ti-pinned-off' : 'ti-pin', on: pinned, run: () => toggleLibraryPin(item.key),
+    label: `${pinned ? 'Désépingler' : 'Épingler'} ${type === 'artist' ? 'l’artiste' : type === 'album' ? 'l’album' : 'la playlist'}` };
+  const albumTracks = fn => async () => {
+    const t = await _spAlbumTracks(item);
+    if (t.length) fn(t); else showToast('Titres de l’album indisponibles', 'error');
+  };
+  let items = [pin];   // « Titres likés »
+  if (type === 'artist') items = [..._spArtistItems(item.name, () => renderLibraryView()), pin];
+  else if (type === 'album') items = [
+    { icon: 'ti-share', label: 'Partager', run: () => _shareLink(item.name, `${item.name} — ${item.artist || ''}`, item.albumId ? `https://www.deezer.com/album/${encodeURIComponent(item.albumId)}` : '') },
+    { icon: 'ti-circle-check-filled', on: true, label: 'Supprimer de la Bibliothèque', run: () => removeLibraryAlbum(item) },
+    item.artist && { icon: 'ti-user', label: 'Accéder à l’artiste', run: () => openArtistPage(item.artist) },
+    // Comme Spotify : la radio de l'artiste, amorcée par un titre de l'album.
+    item.artist && { icon: 'ti-broadcast', label: 'Accéder à la radio liée à l’album', run: async () => startRadio(item.artist, (await _spAlbumTracks(item))[0]?.title || radioSeedTitleForArtist(item.artist), { kind: 'artist' }) },
+    { icon: 'ti-circle-plus', label: 'Ajouter à la playlist', run: albumTracks(t => addTracksToPlaylistSheet(t, { name: item.name })) },
+    pin,
+  ];
+  else if (pl) {
+    const text = `Écoute "${pl.name}" sur SEVENZ ! ${pl.tracks.length} titres`;
+    const saved = pl.tracks.length && pl.tracks.every(isDownloaded);
+    items = [
+      { icon: 'ti-share', label: 'Partager', run: () => _shareLink(pl.name, text, '') },
+      { icon: mine ? 'ti-trash' : 'ti-circle-check-filled', on: !mine, label: mine ? 'Supprimer la playlist' : 'Supprimer de la Bibliothèque', run: () => confirmDelete(pl.id).then(() => renderLibraryView()) },
+      pl.tracks.length && (saved
+        ? { icon: 'ti-circle-arrow-down-filled', on: true, label: 'Supprimer le téléchargement', run: () => removePlaylistDownload(pl.id) }
+        : { icon: 'ti-circle-arrow-down', label: 'Télécharger', run: () => downloadPlaylistOffline(pl.id) }),
+      mine && { icon: 'ti-music-plus', label: 'Ajouter à cette playlist', run: () => openAddToPlaylistScreen(pl.id) },
+      mine && { icon: 'ti-pencil', label: 'Nom et informations', run: () => CPL_MOBILE.matches ? plInfoOpen(pl.id) : openEditModal(pl.id) },
+      pl.tracks.length && { icon: 'ti-circle-plus', label: 'Ajouter à une autre playlist', run: () => addTracksToPlaylistSheet(pl.tracks, { exceptId: pl.id, name: `${pl.name} (copie)` }) },
+      { icon: pl.noProfile ? 'ti-circle-check' : 'ti-circle-x', label: pl.noProfile ? 'Inclure la playlist dans le profil d’écoute' : 'Exclure la playlist du profil d’écoute', run: () => plToggleProfile(pl.id) },
+      pin,
+    ];
+  }
+  _openSheet({ label: `Options pour ${item.name}`, cover: type === 'liked' ? '' : item.thumb || (pl && playlistArtworks(pl, 1)[0]) || '', round: type === 'artist',
+    icon: type === 'liked' ? 'ti-heart-filled' : type === 'artist' ? 'ti-user' : 'ti-music', title: item.name,
+    sub: type === 'artist' ? '' : type === 'album' ? item.artist : pl ? item.meta.replace(/^Playlist • (?!\d+ titres?$)(.+)$/, 'par $1 • Playlist') : item.meta, items });
+}
+
+spPaintOff();   // lignes déjà affichées avant ce script
 </script>
 </body>
 </html>

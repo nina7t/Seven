@@ -102,15 +102,20 @@ function pickBatch(pool, excludeKeys = [], limit = BATCH, rand = Math.random) {
   return out;
 }
 
+/** Vivier d'une décennie, chaque titre une fois. `stable` : sans les radios, retirées au sort à chaque appel. */
+async function loadDecadePool(decade, { stable = false } = {}) {
+  const groups = await Promise.all(decade.sources.filter(([type]) => !stable || type === 'playlist').map(fetchSource));
+  const byKey = new Map();
+  groups.flat().forEach(t => { if (!byKey.has(t.normalizedKey)) byKey.set(t.normalizedKey, t); });
+  return [...byKey.values()];
+}
+
 async function nextDecadeBatch(decadeId, { excludeKeys = [], limit = BATCH } = {}) {
   const decade = findDecade(decadeId);
   if (!decade) return null;
-  const groups = await Promise.all(decade.sources.map(fetchSource));
-  const byKey = new Map();
-  groups.flat().forEach(t => { if (!byKey.has(t.normalizedKey)) byKey.set(t.normalizedKey, t); });
-  const pool = [...byKey.values()];
+  const pool = await loadDecadePool(decade);
   const tracks = pickBatch(pool, excludeKeys, Math.min(Math.max(limit, 1), 40)).map((t, i) => ({ ...t, index: i + 1 }));
   return { decade: { id: decade.id, label: decade.label, color: decade.color }, tracks, poolSize: pool.length };
 }
 
-module.exports = { DECADES, listDecades, findDecade, pickBatch, nextDecadeBatch, normalizeTrack };
+module.exports = { DECADES, listDecades, findDecade, loadDecadePool, pickBatch, nextDecadeBatch, normalizeTrack };

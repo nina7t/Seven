@@ -251,4 +251,4 @@ async function buildMix(kind, { artists = [], likedTracks = [], blockedArtists =
   return mix && mix.tracks.length >= (kind === 'thisis' ? 1 : MIN_TRACKS) ? { kind, ...mix } : null;
 }
 
-module.exports = { KINDS, LIMIT, songKey, uniqueSongs, pickMixTracks, arrange, relatedOf, buildMix };
+module.exports = { KINDS, LIMIT, MIN_TRACKS, UNPLAYABLE, NOEL, patient, inBatches, neighbours, likedTracksOf, songKey, uniqueSongs, pickMixTracks, arrange, relatedOf, buildMix };

@@ -23,6 +23,15 @@ if (fs.existsSync(fontsSrc)) {
   console.log('Fonts copied');
 }
 
+// config.js n'est pas versionné : publiée sans lui, l'app n'a plus ni serveur ni compte.
+// C'est arrivé le 19/12/2026 (construction depuis GitHub), sans aucun message.
+const configSrc = path.join(__dirname, 'config.js');
+if (!fs.existsSync(configSrc) || !/proxyUrl/.test(fs.readFileSync(configSrc, 'utf8'))) {
+  console.error('config.js absent ou incomplet (voir config.example.js) : construction arrêtée.');
+  process.exit(1);
+}
+fs.copyFileSync(configSrc, path.join(destDir, 'config.js'));
+
 // version.json : liste des fichiers de www/ avec leur SHA-256. L'app iOS le lit au
 // démarrage (plugin LiveUpdate) pour savoir s'il faut télécharger une nouvelle version
 // du code web. La version dérive du contenu : rien ne change => pas de mise à jour.

@@ -214,4 +214,4 @@ async function fetchTrackIsrc(trackId) {
   return cache.set('search', String(trackId), 'deezer-isrc', isrc);
 }
 
-module.exports = { searchArtists, findArtist, findArtistById, fetchSimilarArtistsById, fetchSimilarArtists, fetchTopTracks, fetchAlbumGenres, fetchGenresOfAlbums, fetchArtistGenres, fetchTrackIsrc };
+module.exports = { deezerGet, searchArtists, findArtist, findArtistById, fetchSimilarArtistsById, fetchSimilarArtists, fetchTopTracks, fetchAlbumGenres, fetchGenresOfAlbums, fetchArtistGenres, fetchTrackIsrc };

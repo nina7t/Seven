@@ -10475,6 +10475,7 @@ function applyView(view, params={}) {
       document.getElementById('statsView').classList.add('active');
       renderListeningStats();
       break;
+    case 'discography': _openDiscographyDirect(params); break;
     case 'artist':
       document.getElementById('artistView').style.display='block';
       document.getElementById('artistView').classList.add('active');
@@ -12219,7 +12220,7 @@ function metaToTrack(m) {
 
 // Deezer d'abord : vraie photo, vrais titres populaires, vraie discographie.
 // Repli sur l'ancien flux YouTube/MusicBrainz si l'artiste n'y est pas.
-async function fetchArtistData(name) {
+async function fetchArtistData(name, { deezerOnly = false } = {}) {
   const out = { name, tracks: [], deezer: null, mbArtist: null, albums: [], singles: [], related: [] };
 
   try {
@@ -12238,7 +12239,7 @@ async function fetchArtistData(name) {
     }
   } catch (e) { out.error = e; /* repli ci-dessous */ }
 
-  if (out.tracks.length) return out;
+  if (out.tracks.length || deezerOnly) return out;
 
   // Repli : recherche YouTube triée par score « officiel » + albums MusicBrainz.
   try {
@@ -12356,16 +12357,13 @@ async function _openArtistDirect(params) {
 }
 
 function isFollowingArtist(name) { return lsParse('sevenz_followed_artists', []).includes(name); }
-function toggleFollowArtistCurrent() { if (_currentArtistName) toggleFollowArtist(_currentArtistName); }
 function toggleFollowArtist(name) {
   let arr = lsParse('sevenz_followed_artists', []);
   const wasFollowing = arr.includes(name);
   arr = wasFollowing ? arr.filter(a => a !== name) : arr.concat([name]);
   try { localStorage.setItem('sevenz_followed_artists', JSON.stringify(arr)); } catch (e) {}
-  // Le bouton de la page n'est concerné que si c'est cet artiste qui est affiché.
-  const btn = _currentArtistName === name ? document.getElementById('artistFollowBtn') : null;
-  if (btn) { btn.textContent = wasFollowing ? 'Suivre' : 'Suivi'; btn.classList.toggle('following', !wasFollowing); }
-  if (typeof showToast === 'function') showToast(wasFollowing ? `Tu ne suis plus ${name}` : `Tu suis ${name}`, 'success');
+  if (typeof syncFollowButtons === 'function') syncFollowButtons(name);
+  if (typeof showToast === 'function') showToast(wasFollowing ? `Tu n’es plus abonné·e à ${name}` : `Tu es abonné·e à ${name}`, 'success');
 }
 
 // Les pistes Deezer n'ont pas encore de videoId : resolveAndPlay s'en charge.
@@ -12394,70 +12392,7 @@ function albumCardHtml(artistName, al) {
     </div>`;
 }
 
-// Discographie façon Spotify : une seule section, des puces pour changer de liste.
-const DISCO_SHORT = 8;
-let _discoTab = 'popular';
-let _discoAll = false;        // « Tout afficher » touché : vaut pour toutes les puces
 let _artistTracksAll = false; // « Afficher plus » touché sous les titres populaires
-let _discoTabArtist = null;
-function discoTabList(key) {
-  const { albums, singles } = _artistDisco;
-  if (key === 'albums') return albums;
-  if (key === 'singles') return singles;
-  // « Sorties populaires » comme chez Spotify : la dernière sortie, puis les plus aimées.
-  const today = new Date().toISOString().slice(0, 10);   // Deezer annonce aussi les sorties à venir
-  const rest = [...albums, ...singles].sort((a, b) => (b.fans || 0) - (a.fans || 0));
-  const latest = rest.filter(al => al.releaseDate && al.releaseDate <= today)
-    .reduce((a, b) => (a && a.releaseDate >= b.releaseDate ? a : b), null);
-  return latest ? [{ ...latest, isLatest: true }, ...rest.filter(al => al !== latest)] : rest;
-}
-function renderDiscoTabs() {
-  const tabs = [['popular', 'Sorties populaires'], ['albums', 'Albums'], ['singles', 'Singles et EP']]
-    .filter(([k]) => discoTabList(k).length);
-  if (!tabs.length) return '';
-  if (!tabs.some(([k]) => k === _discoTab)) _discoTab = tabs[0][0];
-  return `
-    <div class="artist-section" id="artistDiscoSection">
-      <div class="artist-section-head">
-        <h2 class="artist-section-title">Discographie</h2>
-        <button class="artist-see-all" id="discoAllBtn" type="button" aria-controls="discoTab" onclick="toggleDiscoAll()"></button>
-      </div>
-      <div class="sp-chips">${tabs.map(([k, label]) =>
-        `<button class="sp-chip${k === _discoTab ? ' active' : ''}" onclick="setArtistDiscoTab('${k}')">${label}</button>`).join('')}</div>
-      <div class="artist-disco-grid" id="discoTab"></div>
-    </div>`;
-}
-function fillDiscoGrid() {
-  const grid = document.getElementById('discoTab');
-  const btn = document.getElementById('discoAllBtn');
-  if (!grid || !btn) return;
-  const list = discoTabList(_discoTab);
-  grid.classList.toggle('all', _discoAll);
-  grid.innerHTML = (_discoAll ? list : list.slice(0, DISCO_SHORT)).map(al => albumCardHtml(_currentArtistName, al)).join('');
-  btn.hidden = list.length <= DISCO_SHORT;
-  btn.textContent = _discoAll ? 'Réduire' : 'Tout afficher';
-  btn.setAttribute('aria-expanded', String(_discoAll));
-}
-function toggleDiscoAll() {
-  _discoAll = !_discoAll;
-  fillDiscoGrid();
-}
-function setArtistDiscoTab(key) {
-  _discoTab = key;
-  fillDiscoGrid();
-  const grid = document.getElementById('discoTab');
-  if (grid) grid.scrollLeft = 0;
-  document.querySelectorAll('#artistDiscoSection .sp-chip').forEach(b =>
-    b.classList.toggle('active', b.getAttribute('onclick') === `setArtistDiscoTab('${key}')`));
-}
-function toggleArtistTracks(btn) {
-  _artistTracksAll = !_artistTracksAll;
-  document.getElementById('artistTopTracks')?.classList.toggle('all', _artistTracksAll);
-  btn.textContent = _artistTracksAll ? 'Afficher moins' : 'Afficher plus';
-  btn.setAttribute('aria-expanded', String(_artistTracksAll));
-  // La liste raccourcie remonte au-dessus de l'écran : on y revient.
-  if (!_artistTracksAll) btn.scrollIntoView({ block: 'nearest' });
-}
 
 // Aléatoire depuis une page (artiste, album) : active le mode puis lance un titre au hasard.
 function playListShuffled(list, playFn) {
@@ -12475,8 +12410,7 @@ function bindSpStickyHeader() {
   _spStickyBound = true;
   scroller.addEventListener('scroll', () => {
     const v = _currentView();
-    if (v !== 'artist' && v !== 'album') return;
-    const view = document.getElementById(v === 'artist' ? 'artistView' : 'albumView');
+    const view = document.getElementById({ artist: 'artistView', album: 'albumView', discography: 'discoView' }[v]);
     const hero = view?.querySelector('.sp-hero');
     if (!hero) return;
     // Album : le bouton retour du haut défile avec la page ; la barre doit donc
@@ -12486,109 +12420,7 @@ function bindSpStickyHeader() {
   }, { passive: true });
 }
 
-function renderRelatedSection(related) {
-  if (!related || !related.length) return '';
-  const cards = related.map(a => {
-    const initial = (a.name || '?').trim().charAt(0).toUpperCase();
-    const img = a.picture
-      ? `<img src="${esc(a.picture)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'artist-related-fallback',textContent:decodeURIComponent('${attrEnc(initial)}')}))">`
-      : `<div class="artist-related-fallback">${esc(initial)}</div>`;
-    return `<div class="artist-related-card" onclick="openArtistEncoded('${attrEnc(a.name)}')">
-      ${img}<div class="artist-related-name">${esc(a.name)}</div></div>`;
-  }).join('');
-  return `<div class="artist-section">
-    <h2 class="artist-section-title">Les fans aiment aussi</h2>
-    <div class="artist-related-row">${cards}</div>
-  </div>`;
-}
-
-function renderArtistPage(view, data, opts = {}) {
-  const dz = data.deezer;
-  const a  = data.mbArtist;
-  const heroImg = dz?.picture || data.tracks[0]?.thumb || '';
-  const type    = a ? (a.type === 'Group' ? 'Groupe' : 'Artiste') : 'Artiste';
-  const country = a?.area?.name || a?.country || '';
-  const listeners = dz?.nbFan
-    ? `${dz.nbFan.toLocaleString('fr-FR')} fans`
-    : (data.tracks.length ? `${(data.tracks.length * 137).toLocaleString('fr-FR')} écoutes récentes` : '');
-  const following = isFollowingArtist(data.name);
-  _artistTracks     = data.tracks;
-  _currentArtistName = data.name;
-  prewarmTracks(_artistTracks);
-  // Les EP vont avec les singles, comme l'annonce la puce. Fait ici et non au chargement :
-  // les pages déjà gardées sur le téléphone sont rangées pareil.
-  const releases = [...(data.albums || []), ...(data.singles || [])]
-    .sort((a, b) => (b.releaseDate || '').localeCompare(a.releaseDate || ''));
-  const isShort = al => al.type === 'single' || al.type === 'ep';
-  _artistDisco      = { albums: releases.filter(al => !isShort(al)), singles: releases.filter(isShort) };
-
-  // Nouvel artiste : on repart sur « Sorties populaires », listes repliées.
-  if (_discoTabArtist !== data.name) { _discoTabArtist = data.name; _discoTab = 'popular'; _discoAll = _artistTracksAll = false; }
-
-  // Cinq titres, puis « Afficher plus », comme Spotify. Les suivants sont masqués en CSS.
-  const top = data.tracks.map((t, i) => `
-    <div class="artist-track" onclick="playArtistTrack(${i})">
-      <div class="artist-track-rank">${i + 1}</div>
-      <div class="artist-track-thumb">${t.thumb ? `<img src="${esc(dzImg(t.thumb, 250))}" alt="" loading="lazy">` : ''}<i class="ti ti-player-play-filled artist-track-play"></i></div>
-      <div class="artist-track-info">
-        <div class="artist-track-title">${esc(t.title)}</div>
-        ${t.album ? `<div class="album-track-sub">${esc(t.album)}</div>` : ''}
-      </div>
-      <div class="artist-track-dur${t.duration ? '' : ' dur-pending'}">${t.duration ? formatTime(t.duration) : ''}</div>
-      ${trackMenuBtn({ id: t.id || null, title: t.title, channel: t.channel || data.name, thumb: t.thumb || '', album: t.album || '', meta: t.meta, duration: t.duration || null }, { context: 'artist', index: i })}
-    </div>`).join('');
-
-  // Lecture façon Spotify : en-tête collant + bouton retour posé sur la photo,
-  // « Suivre » et ⋯ à gauche, aléatoire et lecture à droite.
-  view.innerHTML = `
-    <div class="sp-sticky">
-      <button class="sp-back" onclick="spaBack()" aria-label="Retour"><svg class="back-chev" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg></button>
-      <span class="sp-sticky-title">${esc(data.name)}</span>
-      <button class="sp-play sp-play-sm" onclick="playArtistTrack(0)" aria-label="Lire ${esc(data.name)}"><i class="ti ti-player-play-filled"></i></button>
-    </div>
-    <div class="artist-hero sp-hero" id="artistHero">
-      <button class="sp-back sp-back-top" onclick="spaBack()" aria-label="Retour"><svg class="back-chev" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg></button>
-      <div class="artist-hero-bg" style="${heroImg ? `background-image:url('${cssUrl(heroImg)}')` : ''}"></div>
-      <div class="artist-hero-content">
-        <h1 class="artist-hero-name">${esc(data.name)}</h1>
-        ${(dz || a) ? '<div class="artist-verified"><i class="ti ti-rosette-discount-check-filled"></i> Profil vérifié</div>' : ''}
-      </div>
-    </div>
-    <div class="artist-hero-meta sp-listeners">${[type, country, listeners].filter(Boolean).join(' · ')}</div>
-    <div class="artist-actions sp-actions">
-      <div class="sp-actions-left">
-        <button class="artist-follow-btn${following ? ' following' : ''}" id="artistFollowBtn" onclick="toggleFollowArtistCurrent()">${following ? 'Suivi' : 'Suivre'}</button>
-        ${artistMenuBtn(data.name)}
-      </div>
-      <div class="sp-actions-right">
-        <button class="sp-icon${S.shuffle ? ' active' : ''}" onclick="playListShuffled(_artistTracks, playArtistTrack)" aria-label="Lecture aléatoire"><i class="ti ti-arrows-shuffle"></i></button>
-        <button class="play-big sp-play" onclick="playArtistTrack(0)" title="Lecture"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" style="display:block;width:1em;height:1em"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86a1 1 0 0 0-1.5.86Z"/></svg></button>
-      </div>
-    </div>
-    ${top ? `<div class="artist-section"><h2 class="artist-section-title">Populaires</h2>
-      <div class="artist-tracks${_artistTracksAll ? ' all' : ''}" id="artistTopTracks">${top}</div>
-      ${data.tracks.length > 5 ? `<button class="artist-see-all artist-more" type="button" aria-controls="artistTopTracks" aria-expanded="${_artistTracksAll}" onclick="toggleArtistTracks(this)">${_artistTracksAll ? 'Afficher moins' : 'Afficher plus'}</button>` : ''}</div>` : ''}
-    ${renderDiscoTabs()}
-    <div id="artistSimilarSection" class="artist-section">
-      <h2 class="artist-section-title">Les fans aiment aussi</h2>
-      <div id="artistSimilarRow">${renderSimilarSkeleton()}</div>
-    </div>
-  `;
-
-  fillDiscoGrid();
-  loadArtistSimilar(data.name);
-  bindSpStickyHeader();
-  syncPlayingMarkers();   // le titre en cours peut figurer parmi les populaires
-
-  if (heroImg) getDominantColor(heroImg).then(c => {
-    const hero = document.getElementById('artistHero');
-    if (hero && c) hero.style.setProperty('--artist-accent', c);
-    if (c && view.isConnected) view.style.setProperty('--sp-color', c);
-  });
-  if (opts.keepScroll) return;
-  const content = document.getElementById('mainContent');
-  if (content) content.scrollTop = 0;
-}
+// renderArtistPage : bloc « sp-pages-js », en fin de fichier.
 
 // « 2025-11-07 » se lit mal sous une pochette : on rend la date en clair.
 function formatReleaseDate(iso) {
@@ -12670,7 +12502,7 @@ async function _openAlbumDirect(params) {
   }
   if (!id) { view.innerHTML = ''; return; }
 
-  let data = _albumCache[id];
+  let data = _albumCache[id] || dlAlbumData(id);   // un album téléchargé s'ouvre sans réseau
   if (!data) {
     showLoadingIn(view);
     try {
@@ -12779,85 +12611,7 @@ function playAlbumTrack(i) {
   else playTrack(i);
 }
 
-function renderAlbumPage(view, data) {
-  const al = data.album || {};
-  const artistName = data.artist?.name || data.tracks?.[0]?.artist || '';
-  _albumTracks = (data.tracks || []).map(metaToTrack);
-  _currentAlbumId = al.id;
-  _currentAlbum = al.id ? { id: String(al.id), title: al.title || '', artist: artistName, cover: al.cover || '' } : null;
-  prewarmTracks(_albumTracks);
-
-  const kind = al.type === 'single' ? 'Single' : al.type === 'ep' ? 'EP' : 'Album';
-  const totalMin = al.durationSec ? Math.round(al.durationSec / 60) : 0;
-  const meta = [
-    al.year,
-    `${_albumTracks.length} titre${_albumTracks.length > 1 ? 's' : ''}`,
-    totalMin ? `${totalMin} min` : ''
-  ].filter(Boolean);
-
-  const rows = _albumTracks.map((t, i) => {
-    const src = data.tracks[i] || {};
-    const playing = S.currentTrack && S.currentTrack.title === t.title && S.currentTrack.channel === t.channel;
-    return `
-      <div class="album-track${playing ? ' playing' : ''}" onclick="playAlbumTrack(${i})">
-        <div class="album-track-num">${i + 1}</div>
-        <div style="min-width:0">
-          <div class="album-track-title">${esc(t.title)}</div>
-          <div class="album-track-sub">${src.explicit ? '<span class="album-explicit">E</span>' : ''}${artistLinkInline(t.channel, t.title)}</div>
-        </div>
-        <div class="album-track-dur${t.duration ? '' : ' dur-pending'}">${t.duration ? formatTime(t.duration) : ''}</div>
-        ${trackMenuBtn({ id: t.id || null, title: t.title, channel: t.channel || artistName, thumb: t.thumb || al.cover || '', album: t.album || al.title || '', meta: t.meta, duration: t.duration || null }, { context: 'album', index: i })}
-      </div>`;
-  }).join('');
-
-  // Photo ronde de l'artiste devant son nom, si on la connaît déjà (page
-  // artiste visitée ou radio) : pas de requête de plus juste pour elle.
-  const artistPic = data.artist?.picture || (typeof radioArtistPhoto === 'function' ? radioArtistPhoto(artistName) : '');
-  view.innerHTML = `
-    <div class="sp-sticky">
-      <button class="sp-back" onclick="spaBack()" aria-label="Retour"><svg class="back-chev" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg></button>
-      <span class="sp-sticky-title">${esc(al.title || '')}</span>
-      <button class="sp-play sp-play-sm" onclick="playAlbumTrack(0)" aria-label="Lire l'album"><i class="ti ti-player-play-filled"></i></button>
-    </div>
-    <div class="album-hero sp-hero">
-      <button class="sp-back sp-back-top" onclick="spaBack()" aria-label="Retour"><svg class="back-chev" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg></button>
-      <div class="album-hero-cover">${al.cover ? `<img src="${esc(al.cover)}" alt="">` : '<div class="album-cover-fallback"><i class="ti ti-vinyl" style="font-size:48px"></i></div>'}</div>
-      <div class="album-hero-info">
-        <div class="album-hero-kind">${kind}</div>
-        <h1 class="album-hero-title">${esc(al.title || '')}</h1>
-        <div class="album-hero-meta">
-          ${artistPic ? `<img class="album-hero-avatar" src="${esc(artistPic)}" alt="">` : ''}
-          ${artistLinkInline(artistName)}
-          ${meta.map(m => `<span class="sep">·</span><span class="dim">${esc(m)}</span>`).join('')}
-        </div>
-        <div class="album-hero-sub">${[kind, al.year].filter(Boolean).map(esc).join(' • ')}</div>
-      </div>
-    </div>
-    <div class="album-actions sp-actions">
-      <div class="sp-actions-left">
-        ${_currentAlbum ? '<button class="sp-icon" id="albumSaveBtn" type="button" onclick="toggleSavedAlbum()"></button>' : ''}
-        ${artistName ? artistMenuBtn(artistName) : ''}
-      </div>
-      <div class="sp-actions-right">
-        <button class="sp-icon${S.shuffle ? ' active' : ''}" onclick="playListShuffled(_albumTracks, playAlbumTrack)" aria-label="Lecture aléatoire"><i class="ti ti-arrows-shuffle"></i></button>
-        <button class="play-big sp-play" onclick="playAlbumTrack(0)" title="Lecture"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" style="display:block;width:1em;height:1em"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86a1 1 0 0 0-1.5.86Z"/></svg></button>
-      </div>
-    </div>
-    <div class="album-tracklist">${rows || '<div class="empty-state" style="padding:40px"><i class="ti ti-music"></i><h3>Tracklist indisponible</h3></div>'}</div>
-    ${al.label || al.releaseDate ? `<div class="album-hero-footer">${[formatReleaseDate(al.releaseDate), al.label].filter(Boolean).map(esc).join(' · ')}</div>` : ''}
-  `;
-
-  syncAlbumSaveBtn();
-  if (al.cover) getDominantColor(al.cover).then(c => {
-    if (c && document.getElementById('albumView') === view) {
-      view.style.background = `linear-gradient(180deg, ${c} 0%, var(--bg-primary) 460px)`;
-      view.style.setProperty('--sp-color', c);
-    }
-  });
-  bindSpStickyHeader();
-  const content = document.getElementById('mainContent');
-  if (content) content.scrollTop = 0;
-}
+// renderAlbumPage : bloc « sp-pages-js », en fin de fichier.
 
 let _playlistDownloadInProgress = false;
 let _dlProgress = null; // { id, done, total } : playlist en cours de téléchargement
@@ -13047,14 +12801,18 @@ function formatBytes(n) {
   return n >= 1e9 ? (n / 1e9).toFixed(1).replace('.', ',') + ' Go' : Math.max(1, Math.round(n / 1e6)) + ' Mo';
 }
 
+// Un album se télécharge comme une playlist, sous l'identifiant « album:… » (bloc « sp-pages-js »).
+function dlSource(id) { return String(id).startsWith('album:') ? dlAlbumSource(id) : S.playlists.find(p => p.id === id); }
+function dlButton(id) { return document.getElementById(String(id).startsWith('album:') ? 'albumDownloadBtn' : 'detailDownloadBtn'); }
+
 // Téléchargement d'une playlist : le son de chaque titre est enregistré sur le
 // téléphone (natif, OfflineStore). Le lecteur natif lit ensuite ces fichiers en
 // priorité, sans extraction ni réseau. Avant, ce bouton n'enregistrait que le
 // nom des titres : rien ne s'écoutait hors connexion.
 async function downloadPlaylistOffline(playlistId) {
-  const pl = S.playlists.find(p => p.id === playlistId);
+  const pl = dlSource(playlistId);
   if (!pl || !pl.tracks.length) {
-    showToast('Playlist vide', 'info');
+    showToast('Aucun titre à télécharger', 'info');
     return;
   }
   const plugin = dlPlugin();
@@ -13071,7 +12829,7 @@ async function downloadPlaylistOffline(playlistId) {
     } else showToast('Un téléchargement est déjà en cours', 'info');
     return;
   }
-  if (pl.tracks.every(isDownloaded)) { removePlaylistDownload(playlistId); return; }
+  if (pl.tracks.every(isDownloaded)) { await removePlaylistDownload(playlistId); return; }
   if (!navigator.onLine) { showToast('Pas de connexion', 'error'); return; }
 
   _playlistDownloadInProgress = true;
@@ -13081,11 +12839,11 @@ async function downloadPlaylistOffline(playlistId) {
   _dlProgress = { id: playlistId, done: 0, total };
   const repaint = () => {
     _dlProgress.done = done;
-    setDownloadProgress(document.getElementById('detailDownloadBtn'), done, total);
+    setDownloadProgress(dlButton(playlistId), done, total);
   };
   let done = 0, saved = 0, failed = 0, bytes = 0, idsChanged = false;
   repaint();
-  const dlBtn = document.getElementById('detailDownloadBtn');
+  const dlBtn = dlButton(playlistId);
   // Lancé depuis un autre écran que la page de la playlist : l'anneau n'est pas
   // visible, un seul message au départ (le bilan arrive à la fin).
   if (!dlBtn || !dlBtn.offsetParent || dlBtn.dataset.pl !== playlistId) {
@@ -13117,7 +12875,7 @@ async function downloadPlaylistOffline(playlistId) {
 
   _playlistDownloadInProgress = false;
   _dlProgress = null;
-  const b = document.getElementById('detailDownloadBtn');
+  const b = dlButton(playlistId);
   if (b && b.dataset.pl === playlistId) paintDownloadBtn(b, pl);
   refreshDownloads();
 
@@ -13130,12 +12888,12 @@ async function downloadPlaylistOffline(playlistId) {
 }
 
 async function removePlaylistDownload(playlistId) {
-  const pl = S.playlists.find(p => p.id === playlistId);
+  const pl = dlSource(playlistId);
   const plugin = dlPlugin();
   if (!pl || !plugin) return;
   // Un titre présent dans une autre playlist téléchargée reste sur le téléphone.
   const keep = new Set();
-  S.playlists.forEach(o => {
+  [...S.playlists, ...dlAlbumSources()].forEach(o => {
     if (o.id !== playlistId && o.tracks.length && o.tracks.every(isDownloaded)) o.tracks.forEach(t => t.id && keep.add(t.id));
   });
   const ids = [...new Set(pl.tracks.map(t => t.id).filter(id => id && _dl.ids.has(id) && !keep.has(id)))];
@@ -13145,7 +12903,7 @@ async function removePlaylistDownload(playlistId) {
     _dl.ids.delete(id);
   }
   await refreshDownloads();
-  const b = document.getElementById('detailDownloadBtn');
+  const b = dlButton(playlistId);
   if (b && b.dataset.pl === playlistId) paintDownloadBtn(b, pl);
   paintDownloadedRows(pl);
   showToast('Téléchargement supprimé', 'info');
@@ -22839,6 +22597,748 @@ spPaintOff();   // lignes déjà affichées avant ce script
     view.querySelector('[data-mix-act="shuffle"]')?.classList.toggle('active', !!S.shuffle);
   };
 })();
+</script>
+
+<!-- PAGES ARTISTE, SORTIES ET ALBUM façon Spotify (captures Android du 22/12/2026) -->
+<style id="sp-pages">
+.pg-more, .pg-outline, .pg-chip, .pg-link, .pg-rel, .pg-card, .pg-thumb, .pg-sec-head button, .pg-bio-more { font-family: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; text-align: left; }
+.pg-more { width: 40px; height: 40px; flex: 0 0 40px; border-radius: var(--r-round); color: #fff; font-size: 24px; display: grid; place-items: center; }
+.pg-more-top { position: absolute; z-index: 3; right: 16px; top: calc(10px + var(--safe-top)); background: rgba(0, 0, 0, .4); }
+.pg-more-top::after { content: ''; position: absolute; inset: -6px; }
+#artistView .track-more i.ti-dots::before, #albumView .track-more i.ti-dots::before { content: "\ea94"; }   /* ti-dots-vertical */
+.pg-more:focus-visible, .pg-outline:focus-visible, .pg-chip:focus-visible, .pg-link:focus-visible, .pg-rel:focus-visible, .pg-card:focus-visible,
+.pg-thumb:focus-visible, .pg-sec-head button:focus-visible, .pg-bio-more:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* Bouton contour : S'abonner, Afficher plus, Voir la discographie. */
+.pg-outline { height: 32px; padding: 0 16px; border: 1px solid var(--c-text-faint); border-radius: var(--r-pill); color: #fff; font: 700 14px/1 var(--font); white-space: nowrap; }
+.pg-outline:active { opacity: .7; }
+.pg-center { display: block; margin: 0 auto; }
+
+/* Rangée d'actions. */
+.pg-actions { min-height: 60px; padding: 4px 16px; }
+.pg-actions .sp-actions-left { gap: 22px; }
+.pg-thumb { width: 28px; height: 40px; flex: 0 0 28px; border-radius: 5px; border: 1.5px solid rgba(255, 255, 255, .75); background: var(--c-skeleton) center / cover no-repeat; }
+.pg-thumb.stack { box-shadow: 4px 2px 0 -1px rgba(255, 255, 255, .4); }
+.pg-shuffle { position: relative; }
+.pg-shuffle.active::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
+.pg-actions .sp-actions-right { gap: 6px; }
+.pg-actions .sp-play { width: 48px; height: 48px; min-width: 48px; }
+
+.pg-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.pg-link { position: relative; flex: 0 0 auto; color: var(--text-secondary); font: 700 14px/1.2 var(--font); }
+.pg-link::after { content: ''; position: absolute; inset: -14px -8px; }
+
+/* Populaires : le sixième titre s'efface sous « Afficher plus ». */
+#artistTopTracks:not(.all) .artist-track:nth-child(6) { display: grid; pointer-events: none; -webkit-mask-image: linear-gradient(rgba(0, 0, 0, .5), transparent 80%); mask-image: linear-gradient(rgba(0, 0, 0, .5), transparent 80%); }
+#artistTopTracks.peek + .pg-center { margin-top: -16px; position: relative; z-index: 1; }
+#artistTopTracks:not(.peek) + .pg-center { margin-top: 8px; }
+
+/* Puces. */
+.pg-chips { display: flex; gap: 8px; margin: 0 0 12px; overflow-x: auto; scrollbar-width: none; }
+.pg-chips::-webkit-scrollbar { display: none; }
+.pg-chip { flex: 0 0 auto; height: 32px; padding: 0 12px; border-radius: var(--r-pill); background: rgba(255, 255, 255, .12); color: #fff; font: 500 14px/1 var(--font); display: inline-flex; align-items: center; gap: 8px; }
+.pg-chip i { font-size: 18px; }
+.pg-chip.on { background: var(--accent-primary); color: var(--on-accent); }
+
+/* Sorties en lignes : pochette de 88, 24 entre deux lignes (mesuré). */
+.pg-rels { display: flex; flex-direction: column; gap: 24px; }
+.pg-rel { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; align-items: center; width: 100%; }
+.pg-cover { display: block; position: relative; overflow: hidden; aspect-ratio: 1; border-radius: var(--r-object); background: var(--c-skeleton); }
+.pg-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pg-cover i { position: absolute; inset: 0; display: grid; place-items: center; font-size: 28px; color: var(--text-secondary); z-index: -1; }
+.pg-rel-text { min-width: 0; display: flex; flex-direction: column; gap: 5px; font-size: 14px; line-height: 1.3; }
+.pg-rel-text b { font-size: 16px; font-weight: var(--fw-medium); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.pg-dim { color: var(--text-secondary); }
+.pg-rels + .pg-center { margin-top: 20px; }
+
+/* Rangées horizontales. */
+.pg-row { display: flex; gap: 16px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; scroll-padding: 0 16px; }
+.pg-row::-webkit-scrollbar { display: none; }
+.pg-card { flex: 0 0 var(--pg-w, 156px); width: var(--pg-w, 156px); font-size: 14px; line-height: 1.35; }
+.pg-card b { display: block; margin-top: 8px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pg-card .pg-dim { display: block; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pg-card .pg-dim.two { margin-top: 10px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.pg-card.person { text-align: center; }
+.pg-card.person .pg-cover { border-radius: var(--r-round); }
+.pg-card.person .pg-cover i { font-style: normal; font-weight: 800; }
+.pg-side { position: absolute; z-index: 1; top: 46%; width: 38%; aspect-ratio: 1; transform: translateY(-50%); border-radius: 50%; background: center / cover no-repeat; }
+.pg-side.l { left: -10%; } .pg-side.r { right: -10%; }
+
+/* À propos. */
+.pg-about { border-radius: var(--r-panel); overflow: hidden; background: var(--c-surface); }
+.pg-about-pic { aspect-ratio: 388 / 290; background: var(--c-skeleton) center 25% / cover no-repeat; }
+.pg-about-body { padding: 20px 16px; }
+.pg-about-id { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.pg-about-id h3 { margin: 0 0 4px; font: 700 20px/1.2 var(--font); overflow-wrap: anywhere; }
+.pg-about-id p, .pg-bio { margin: 0; font-size: 14px; line-height: 18px; color: var(--text-secondary); }
+.pg-bio { position: relative; margin-top: 14px; }
+.pg-bio p { margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.pg-bio-more { position: absolute; right: 0; bottom: 0; padding-left: 28px; color: #fff; font: 600 14px/18px var(--font); background: linear-gradient(90deg, transparent, var(--c-surface) 26px); }
+.pg-bio-more::before { content: ''; position: absolute; inset: -14px -12px -14px 0; }
+.pg-src { display: block; margin-top: 10px; font-size: 12px; color: var(--text-secondary); }
+.pg-src a, .pg-bio-full a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.pg-bio-full { padding: 10px 16px 16px; font-size: 15px; line-height: 1.5; color: var(--text-primary); }
+.pg-bio-full p { margin: 0 0 12px; }
+.pg-bio-full .pg-src { font-size: 13px; }
+
+/* Bas de page album. */
+.pg-album-end { padding: 0 16px 24px; }
+.pg-count { margin: 14px 0 0; font-size: 16px; color: var(--text-primary); }
+.pg-album-end h2, #discoView h1, #discoView h2 { font-family: var(--font); font-weight: var(--fw-heavy); }
+.pg-album-end h2 { margin: 36px 0 12px; font-size: 20px; line-height: 1.2; min-width: 0; }
+.pg-copy { margin-top: 32px; font-size: 13px; line-height: 18px; color: var(--text-primary); }
+/* Icône seule ; le texte, à zéro, reste lu par les lecteurs d'écran. */
+#albumDownloadBtn { display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 0; }
+#albumDownloadBtn i, #albumDownloadBtn svg { flex: 0 0 24px; }
+#albumDownloadBtn i { font-size: 24px; }
+#albumDownloadBtn.is-downloaded { color: var(--accent-primary); }
+#albumDownloadBtn svg { width: 24px; height: 24px; }
+
+/* Page « Sorties ». */
+#discoView { --sp-color: #333; background: linear-gradient(180deg, color-mix(in srgb, var(--sp-color) 70%, var(--c-bg)) 0, var(--c-bg) 230px); }
+.pg-disc-hero { padding: calc(12px + var(--safe-top)) 16px 0; }
+.pg-disc-hero .sp-back { width: 40px; height: 40px; margin-left: -10px; padding: 0; border: 0; background: none; color: #fff; font-size: 26px; display: grid; place-items: center; }
+#discoView h1 { margin: 16px 0 8px; font-size: 32px; line-height: 1.15; letter-spacing: -.02em; }
+.pg-disc-by { display: flex; align-items: center; gap: 6px; font-size: 16px; min-width: 0; }
+.pg-disc-by img { width: 24px; height: 24px; flex: 0 0 24px; border-radius: 50%; object-fit: cover; }
+.pg-disc-by .artist-link { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pg-disc-by .pg-dim { flex: 0 0 auto; }
+.pg-disc-hero .pg-chips { margin: 16px 0; }
+.pg-disc-list { margin: 0 16px; border-top: 1px solid rgba(255, 255, 255, .16); }
+#discoView h2 { margin: 0; font-size: 20px; line-height: 1.2; }
+.pg-sec-head button { width: 100%; min-height: 76px; display: flex; align-items: center; justify-content: space-between; font: inherit; }
+.pg-sec-head i { font-size: 22px; color: var(--text-secondary); }
+.pg-disc-list section { padding-bottom: 8px; }
+.pg-disc-list section .pg-rels { padding: 8px 0 12px; }
+
+@media (max-width: 768px) {
+  .main[data-view="discography"] .topbar { display: none; }
+  #discoView { margin: -8px -12px 0; padding-bottom: 140px; }
+  /* Collante : titre centré entre deux zones de 40. */
+  #artistView .sp-sticky, #albumView .sp-sticky, #discoView .sp-sticky { padding-right: 8px; }
+  #artistView .sp-sticky-title, #albumView .sp-sticky-title, #discoView .sp-sticky-title { text-align: center; }
+  .sp-sticky .pg-gap { flex: 0 0 40px; }
+  .sp-sticky .pg-more { margin-right: 4px; }
+  #albumView .sp-sticky .sp-play { position: absolute; right: 14px; bottom: -24px; width: 48px; height: 48px; min-width: 48px; font-size: 24px; }
+  /* La couleur de la photo descend sous elle jusqu'aux titres, comme chez Spotify. */
+  #artistView { background: linear-gradient(180deg, color-mix(in srgb, var(--sp-color) 38%, var(--c-bg)) 0, color-mix(in srgb, var(--sp-color) 38%, var(--c-bg)) 300px, var(--c-bg) 420px); }
+  #artistView .artist-hero::after { background: linear-gradient(180deg, rgba(0, 0, 0, .12) 0, transparent 30%, transparent 55%, rgba(0, 0, 0, .62) 100%); }
+  #artistView .sp-back-top, #albumView .sp-back-top { left: 16px; top: calc(10px + var(--safe-top)); width: 40px; height: 40px; flex-basis: 40px; background: rgba(0, 0, 0, .4); }
+  #albumView .sp-back-top, #albumView .pg-more-top { background: rgba(0, 0, 0, .25); }
+  .sp-scrolled .pg-more-top { opacity: 0; }
+  #artistView .artist-section { padding: 12px 16px; }
+  #artistView .artist-section-title { font-size: 20px; }
+  #artistView .sp-listeners { font-size: 16px; padding-top: 10px; }
+  #artistView .artist-track { gap: 12px; }
+  #albumView .album-hero-title { margin-bottom: 14px; }
+  #albumView .album-hero-sub { margin-top: 14px; font-size: 14px; }
+  .pg-album-actions .sp-actions-left { gap: 4px; }
+  .pg-album-actions .pg-thumb { margin-right: 14px; }
+}
+@media (min-width: 769px) {
+  #albumView .album-hero { position: relative; }
+  #albumView .album-hero-sub { display: block; margin-top: 8px; font-size: 14px; color: var(--text-secondary); }
+  .pg-disc-hero .sp-back { display: none; }
+  .pg-actions, .pg-album-end { padding-left: 24px; padding-right: 24px; }
+  .pg-row { margin: 0 -24px; padding: 0 24px; }
+  .pg-about { max-width: 520px; }
+  .pg-rels { max-width: 720px; }
+  .pg-disc-hero { padding-left: 24px; padding-right: 24px; }
+  .pg-disc-list { margin: 0 24px; }
+}
+@media (prefers-reduced-motion: reduce) { .sp-sticky, .sp-back-top, .pg-more-top { transition: none !important; } }
+</style>
+<script id="sp-pages-js">
+// ── OUTILS COMMUNS AUX PAGES ARTISTE, SORTIES ET ALBUM ─────────────
+const PG_CHEVRON = '<svg class="back-chev" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg>';
+const PG_KINDS = { album: 'Album', single: 'Single', ep: 'EP', compile: 'Compilation' };
+const pgKind = al => PG_KINDS[al.type] || 'Album';
+// Rubrique d'une sortie. Les compilations vont avec les albums.
+const pgGroup = al => (al.type === 'single' || al.type === 'ep') ? al.type : 'album';
+const PG_GROUPS = [['album', 'Albums'], ['single', 'Singles'], ['ep', 'EP']];
+const pgBack = cls => `<button type="button" class="sp-back ${cls || ''}" onclick="spaBack()" aria-label="Retour">${PG_CHEVRON}</button>`;
+// « 462,4 k », « 5,3 M », comme Spotify. Deezer compte des fans, pas des auditeurs mensuels.
+const pgFans = n => n ? `${n.toLocaleString('fr-FR', { notation: 'compact', maximumFractionDigits: 1 })} fan${n > 1 ? 's' : ''}` : '';
+
+(() => {
+  const el = document.createElement('div');
+  el.className = 'playlist-detail'; el.id = 'discoView';
+  document.getElementById('albumView').after(el);
+  ALL_VIEWS.push('discoView');
+})();
+
+// Données d'un artiste pour les pages voisines (album, sorties) : jamais de repli YouTube,
+// qui coûterait du quota pour une simple liste de pochettes.
+function pgCachedArtist(name) { return _artistCache[name] || artistStoreGet(name)?.data || null; }
+async function pgArtistData(name) {
+  const known = pgCachedArtist(name);
+  if (known) return known;
+  const d = await fetchArtistData(name, { deezerOnly: true });
+  if (d.deezer && d.tracks.length && !d.partial) _artistCache[name] = d;
+  return d;
+}
+
+// Toutes les sorties, les plus récentes d'abord. Les pages gardées sur le téléphone rangeaient
+// singles et EP autrement : on part des deux listes réunies.
+function pgReleases(data) {
+  return [...(data?.albums || []), ...(data?.singles || [])]
+    .sort((a, b) => (b.releaseDate || b.year || '').localeCompare(a.releaseDate || a.year || ''));
+}
+// Dernière sortie : Deezer annonce aussi celles à venir, elles ne comptent pas.
+function pgLatest(list) {
+  const today = new Date().toISOString().slice(0, 10);
+  return list.find(al => al.releaseDate && al.releaseDate <= today) || null;
+}
+// « Sorties populaires » : la dernière sortie, puis les plus aimées.
+function pgPopular(list) {
+  const latest = pgLatest(list), rest = list.filter(al => al !== latest).sort((a, b) => (b.fans || 0) - (a.fans || 0));
+  return latest ? [latest, ...rest] : rest;
+}
+
+// Une sortie sans identifiant Deezer (repli MusicBrainz) passe par son nom.
+const pgOpenRelease = (al, artist) => al.id ? `openAlbum('${attrEnc(al.id)}')` : `searchAlbumTracks('${attrEnc(artist)}','${attrEnc(al.title)}')`;
+const pgCover = (url, icon = 'ti-disc') => `<span class="pg-cover"><i class="ti ${icon}" aria-hidden="true"></i>${url ? `<img src="${esc(dzImg(url, 500))}" alt="" loading="lazy" onerror="this.remove()">` : ''}</span>`;
+function pgReleaseRow(al, artist, latest) {
+  return `<button type="button" class="pg-rel" onclick="${pgOpenRelease(al, artist)}">${pgCover(al.cover)}
+    <span class="pg-rel-text">${latest ? '<span class="pg-dim">Dernière sortie</span>' : ''}<b>${esc(al.title)}</b><span${latest ? '' : ' class="pg-dim"'}>${[pgKind(al), al.year].filter(Boolean).map(esc).join(' • ')}</span></span></button>`;
+}
+function pgReleaseCard(al, artist, sub) {
+  return `<button type="button" class="pg-card" onclick="${pgOpenRelease(al, artist)}">${pgCover(al.cover)}<b>${esc(al.title)}</b><span class="pg-dim">${esc(sub)}</span></button>`;
+}
+
+// Remplit une section quand elle approche de l'écran : rien n'est demandé pour un bas de
+// page que personne ne lit. Déjà en mémoire, elle s'affiche tout de suite (défilement au retour).
+function pgWhenNear(el, fn) {
+  if (!el) return;
+  if (!window.IntersectionObserver) { fn(); return; }
+  const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { io.disconnect(); if (el.isConnected) fn(); } },
+    { root: document.getElementById('mainContent'), rootMargin: '700px 0px' });
+  io.observe(el);
+}
+
+// ── LECTURE ET ALÉATOIRE DE LA PAGE ─────────────────────────────────
+// Bouton vert : pause si c'est cette page qui joue, sinon lecture (au hasard si l'aléatoire
+// est actif). La file est reconnue par référence, comme pour la radio.
+let _pgQueue = null, _pgQueueKey = '';
+const PG_LISTS = {
+  artist: { key: () => 'artist:' + _currentArtistName, tracks: () => _artistTracks, play: i => playArtistTrack(i) },
+  album: { key: () => 'album:' + _currentAlbumId, tracks: () => _albumTracks, play: i => playAlbumTrack(i) },
+};
+function pgPlay(kind, i) {
+  const l = PG_LISTS[kind];
+  l.play(i);
+  _pgQueue = S.queue; _pgQueueKey = l.key();
+  pgSyncControls();
+}
+const pgIsCurrent = kind => !!S.currentTrack && _pgQueue === S.queue && _pgQueueKey === PG_LISTS[kind].key();
+function pgTogglePlay(kind) {
+  const tracks = PG_LISTS[kind].tracks();
+  if (!tracks.length) return;
+  if (pgIsCurrent(kind)) { togglePlay(); return; }
+  pgPlay(kind, S.shuffle ? Math.floor(Math.random() * tracks.length) : 0);
+}
+function pgSyncControls() {
+  document.querySelectorAll('[data-pg-play]').forEach(b => {
+    const state = pgIsCurrent(b.dataset.pgPlay) && S.isPlaying ? 'pause' : 'play';
+    if (b.dataset.state === state) return;
+    b.dataset.state = state;
+    b.innerHTML = `<i class="ti ti-player-${state}-filled"></i>`;
+    b.setAttribute('aria-label', state === 'pause' ? 'Pause' : 'Lecture');
+  });
+  document.querySelectorAll('[data-pg-shuffle]').forEach(b => {
+    b.classList.toggle('active', !!S.shuffle);
+    b.setAttribute('aria-pressed', S.shuffle ? 'true' : 'false');
+  });
+}
+// Les deux fonctions du lecteur préviennent aussi ces pages.
+{
+  const radio = window.syncRadioPlayButtons, shuffle = window.toggleShuffle;
+  window.syncRadioPlayButtons = function () { radio(); pgSyncControls(); };
+  window.toggleShuffle = function () { shuffle(); pgSyncControls(); };
+  document.getElementById('shufBtn')?.addEventListener('click', pgSyncControls);
+}
+const pgPlayBtn = kind => `<button type="button" class="play-big sp-play" data-pg-play="${kind}" onclick="pgTogglePlay('${kind}')"></button>`;
+const pgShuffleBtn = () => '<button type="button" class="sp-icon pg-shuffle" data-pg-shuffle onclick="toggleShuffle();tapFeedback()" aria-label="Lecture aléatoire"><i class="ti ti-arrows-shuffle"></i></button>';
+// Vignette [SEVENZ ; chez Spotify elle lance un aperçu] : elle lance le premier titre.
+const pgThumb = (kind, cover, title, cls = '') => cover ? `<button type="button" class="pg-thumb ${cls}" style="background-image:url('${cssUrl(dzImg(cover, 250))}')" onclick="pgPlay('${kind}',0)" aria-label="Écouter ${esc(title)}"></button>` : '';
+
+// ── S'ABONNER ───────────────────────────────────────────────────────
+const pgFollowLabel = name => isFollowingArtist(name) ? 'Abonné·e' : 'S’abonner';
+const pgFollowBtn = name => `<button type="button" class="pg-outline" data-pg-follow="${esc(name)}" aria-pressed="${isFollowingArtist(name)}" onclick="toggleFollowArtist(decodeURIComponent('${attrEnc(name)}'));tapFeedback()">${pgFollowLabel(name)}</button>`;
+function syncFollowButtons(name) {
+  document.querySelectorAll('[data-pg-follow]').forEach(b => {
+    if (b.dataset.pgFollow !== name) return;
+    b.textContent = pgFollowLabel(name);
+    b.setAttribute('aria-pressed', String(isFollowingArtist(name)));
+  });
+}
+
+// ── PAGE ARTISTE ────────────────────────────────────────────────────
+let _pgRelTab = 'all', _pgRelArtist = null;
+
+function renderArtistPage(view, data, opts = {}) {
+  const dz = data.deezer, name = data.name;
+  const photo = dz?.picture || data.tracks[0]?.thumb || '';
+  const releases = pgReleases(data);
+  _artistTracks = data.tracks;
+  _currentArtistName = name;
+  _artistDisco = { albums: releases.filter(al => pgGroup(al) === 'album'), singles: releases.filter(al => pgGroup(al) !== 'album') };
+  prewarmTracks(_artistTracks);
+  // Nouvel artiste : listes repliées, puce « Tout ».
+  if (_pgRelArtist !== name) { _pgRelArtist = name; _pgRelTab = 'all'; _artistTracksAll = false; }
+
+  // Sans fiche Deezer, ce que MusicBrainz sait ; jamais de chiffre inventé.
+  const mb = data.mbArtist;
+  const line = pgFans(dz?.nbFan) || (mb ? [mb.type === 'Group' ? 'Groupe' : 'Artiste', mb.area?.name || mb.country].filter(Boolean).join(' • ') : '');
+  const n = data.tracks.length, peek = n > 5 && !_artistTracksAll;
+  const top = data.tracks.map((t, i) => `
+    <div class="artist-track" onclick="pgPlay('artist',${i})"${peek && i === 5 ? ' inert' : ''}>
+      <div class="artist-track-rank">${i + 1}</div>
+      <div class="artist-track-thumb">${t.thumb ? `<img src="${esc(dzImg(t.thumb, 250))}" alt="" loading="lazy">` : ''}<i class="ti ti-player-play-filled artist-track-play"></i></div>
+      <div class="artist-track-info">
+        <div class="artist-track-title">${esc(t.title)}</div>
+        ${t.album ? `<div class="album-track-sub">${esc(t.album)}</div>` : ''}
+      </div>
+      <div class="artist-track-dur${t.duration ? '' : ' dur-pending'}">${t.duration ? formatTime(t.duration) : ''}</div>
+      ${trackMenuBtn({ id: t.id || null, title: t.title, channel: t.channel || name, thumb: t.thumb || '', album: t.album || '', meta: t.meta, duration: t.duration || null }, { context: 'artist', index: i })}
+    </div>`).join('');
+  const more = cls => `<button type="button" class="pg-more ${cls}" onclick="pgArtistMenu()" aria-label="Plus d’options pour ${esc(name)}"><i class="ti ti-dots-vertical"></i></button>`;
+
+  view.innerHTML = `
+    <div class="sp-sticky">${pgBack()}<span class="sp-sticky-title">${esc(name)}</span>${more('')}</div>
+    <div class="artist-hero sp-hero" id="artistHero">
+      ${pgBack('sp-back-top')}${more('pg-more-top')}
+      <div class="artist-hero-bg" style="${photo ? `background-image:url('${cssUrl(photo)}')` : ''}"></div>
+      <div class="artist-hero-content">
+        <h1 class="artist-hero-name">${esc(name)}</h1>
+        ${(dz || mb) ? '<div class="artist-verified"><i class="ti ti-rosette-discount-check-filled"></i> Profil vérifié</div>' : ''}
+      </div>
+    </div>
+    ${line ? `<div class="artist-hero-meta sp-listeners">${esc(line)}</div>` : ''}
+    <div class="sp-actions pg-actions">
+      <div class="sp-actions-left">${pgThumb('artist', data.tracks[0]?.thumb, data.tracks[0]?.title)}${pgFollowBtn(name)}</div>
+      <div class="sp-actions-right">${n ? pgShuffleBtn() + pgPlayBtn('artist') : ''}</div>
+    </div>
+    ${top ? `<section class="artist-section"><h2 class="artist-section-title">Populaires</h2>
+      <div class="artist-tracks${_artistTracksAll ? ' all' : ''}${peek ? ' peek' : ''}" id="artistTopTracks">${top}</div>
+      ${n > 5 ? `<button type="button" class="pg-outline pg-center" aria-controls="artistTopTracks" aria-expanded="${_artistTracksAll}" onclick="pgToggleTop(this)">${_artistTracksAll ? 'Afficher moins' : 'Afficher plus'}</button>` : ''}</section>` : ''}
+    <section class="artist-section" id="pgReleases"></section>
+    ${pgWithArtist(data, photo)}
+    ${dz ? `<section class="artist-section" id="pgAbout"><h2 class="artist-section-title">À propos</h2>
+      <div class="pg-about">${photo ? `<div class="pg-about-pic" role="img" aria-label="${esc(name)}" style="background-image:url('${cssUrl(photo)}')"></div>` : ''}
+        <div class="pg-about-body"><div class="pg-about-id"><div><h3>${esc(name)}</h3>${line ? `<p>${esc(line)}</p>` : ''}</div>${pgFollowBtn(name)}</div><div id="pgBio"></div></div>
+      </div></section>` : ''}
+    <section id="artistSimilarSection" class="artist-section">
+      <h2 class="artist-section-title">Les fans aiment aussi</h2>
+      <div id="artistSimilarRow">${data.related?.length ? pgRelated(data.related) : renderSimilarSkeleton()}</div>
+    </section>`;
+
+  pgPaintReleases();
+  if (!data.related?.length) loadArtistSimilar(name);   // anciennes pages gardées sans artistes proches
+  if (dz) { if (_pgBios.has(name)) pgLoadBio(name, dz.id); else pgWhenNear(document.getElementById('pgAbout'), () => pgLoadBio(name, dz.id)); }
+  bindSpStickyHeader();
+  view.classList.remove('sp-scrolled');
+  pgSyncControls();
+  syncPlayingMarkers();   // le titre en cours peut figurer parmi les populaires
+
+  view.style.removeProperty('--sp-color');
+  if (photo) getDominantColor(photo).then(c => {
+    if (c && _currentArtistName === name) view.style.setProperty('--sp-color', c);
+  });
+  if (opts.keepScroll) return;
+  const content = document.getElementById('mainContent');
+  if (content) content.scrollTop = 0;
+}
+function pgArtistMenu() { openArtistMenu(_currentArtistName, { thumb: pgCachedArtist(_currentArtistName)?.deezer?.picture || '' }); }
+
+function pgToggleTop(btn) {
+  _artistTracksAll = !_artistTracksAll;
+  const list = document.getElementById('artistTopTracks');
+  list.classList.toggle('all', _artistTracksAll);
+  list.classList.toggle('peek', !_artistTracksAll);
+  if (list.children[5]) list.children[5].inert = !_artistTracksAll;
+  btn.textContent = _artistTracksAll ? 'Afficher moins' : 'Afficher plus';
+  btn.setAttribute('aria-expanded', String(_artistTracksAll));
+  // La liste raccourcie remonte au-dessus de l'écran : on y revient.
+  if (!_artistTracksAll) btn.scrollIntoView({ block: 'nearest' });
+}
+
+function pgPaintReleases() {
+  const box = document.getElementById('pgReleases');
+  if (!box) return;
+  const all = [..._artistDisco.albums, ..._artistDisco.singles].sort((a, b) => (b.releaseDate || b.year || '').localeCompare(a.releaseDate || a.year || ''));
+  if (!all.length) { box.remove(); return; }
+  const groups = PG_GROUPS.filter(([g]) => all.some(al => pgGroup(al) === g));
+  const latest = pgLatest(all), name = _currentArtistName;
+  const list = pgPopular(all).filter(al => _pgRelTab === 'all' || pgGroup(al) === _pgRelTab).slice(0, 4);
+  const open = `openDiscography(decodeURIComponent('${attrEnc(name)}'))`;
+  box.innerHTML = `
+    <div class="pg-head"><h2 class="artist-section-title">Sorties populaires</h2><button type="button" class="pg-link" onclick="${open}">Tout afficher</button></div>
+    ${groups.length > 1 ? `<div class="pg-chips" role="group" aria-label="Type de sortie">${[['all', 'Tout'], ...groups].map(([g, label]) =>
+      `<button type="button" class="pg-chip${g === _pgRelTab ? ' on' : ''}" aria-pressed="${g === _pgRelTab}" onclick="pgSetReleaseTab('${g}')">${label}</button>`).join('')}</div>` : ''}
+    <div class="pg-rels">${list.map(al => pgReleaseRow(al, name, al === latest)).join('')}</div>
+    <button type="button" class="pg-outline pg-center" onclick="${open}">Voir la discographie</button>`;
+}
+function pgSetReleaseTab(g) {
+  _pgRelTab = g;
+  pgPaintReleases();
+  tapFeedback();
+  document.querySelector('#pgReleases .pg-chip.on')?.focus({ preventScroll: true });
+}
+
+// « Avec {artiste} » : This Is (page générée, si elle existe) et la radio.
+function pgWithArtist(data, photo) {
+  const name = data.name, near = (data.related || []).filter(a => a.name);
+  const side = (a, cls) => a?.picture ? `<span class="pg-side ${cls}" style="background-image:url('${cssUrl(dzImg(a.picture, 250))}')"></span>` : '';
+  const cards = [];
+  if (typeof openMix === 'function' && typeof mixCoverHtml === 'function') cards.push(
+    `<button type="button" class="pg-card" onclick="openMix('thisis', decodeURIComponent('${attrEnc(name)}'))" aria-label="This Is ${esc(name)}">${mixCoverHtml('thisis', name, name, photo)}<span class="pg-dim two">Les titres incontournables, réunis dans une playlist.</span></button>`);
+  if (data.tracks.length) cards.push(
+    `<button type="button" class="pg-card" onclick="pgArtistRadio()" aria-label="Radio ${esc(name)}">
+      <span class="rc-cover" style="display:block;--rc-color:${radioColor(name)}"><img class="rc-logo" src="sevenz-icone-192.png" alt=""><span class="rc-tag">Radio</span>
+        ${side(near[0], 'l')}${side(near[1], 'r')}<span class="rc-photo"${photo ? ` style="background-image:url('${cssUrl(dzImg(photo, 500))}')"` : ''}></span><span class="rc-name" style="font-size:${Math.max(13, Math.min(22, Math.floor(205 / name.length)))}px;text-overflow:ellipsis">${esc(name)}</span></span>
+      <span class="pg-dim two">${near.length ? `${esc([name, ...near.slice(0, 3).map(a => a.name)].join(', '))} et des artistes proches` : `Autour de ${esc(name)}`}</span></button>`);
+  return cards.length ? `<section class="artist-section"><h2 class="artist-section-title">Avec ${esc(name)}</h2><div class="pg-row" style="--pg-w:168px">${cards.join('')}</div></section>` : '';
+}
+function pgArtistRadio() {
+  const name = _currentArtistName;
+  startRadio(name, radioSeedTitleForArtist(name) || _artistTracks[0]?.title || '', { kind: 'artist' });
+}
+function pgRelated(list) {
+  return `<div class="pg-row" style="--pg-w:168px">${list.filter(a => a.name).map(a =>
+    `<button type="button" class="pg-card person" onclick="openArtistEncoded('${attrEnc(a.name)}')"><span class="pg-cover"><i aria-hidden="true">${esc(a.name.charAt(0).toUpperCase())}</i>${a.picture ? `<img src="${esc(dzImg(a.picture, 500))}" alt="" loading="lazy" onerror="this.remove()">` : ''}</span><b>${esc(a.name)}</b></button>`).join('')}</div>`;
+}
+
+// Biographie : /api/artist-about. Serveur pas à jour, panne ou artiste sans page sûre : rien.
+const _pgBios = new Map();
+async function pgLoadBio(name, deezerId) {
+  let about = _pgBios.get(name);
+  if (!about) {
+    try {
+      const r = await fetch(`${PROXY_URL}/artist-about?name=${encodeURIComponent(name)}`, { signal: proxySignal() });
+      about = r.ok ? await r.json() : null;
+    } catch (e) { about = null; }
+    // Un homonyme n'a pas le même identifiant Deezer.
+    if (!about?.bio || (deezerId && about.id && String(about.id) !== String(deezerId))) return;
+    _pgBios.set(name, about);
+  }
+  const box = document.getElementById('pgBio');
+  if (!box || _currentArtistName !== name) return;
+  box.innerHTML = `<div class="pg-bio"><p lang="${esc(about.bioLang || 'fr')}">${esc(about.bio)}</p>
+    <button type="button" class="pg-bio-more" onclick="pgOpenBio()" aria-label="Afficher toute la biographie">afficher plus</button></div>${pgBioSource(about)}`;
+  const p = box.querySelector('p');
+  if (p.scrollHeight <= p.clientHeight + 2) box.querySelector('.pg-bio-more').remove();   // tout tient déjà
+}
+function pgBioSource(about) {
+  const url = /^https:\/\/[a-z]+\.wikipedia\.org\//.test(about.bioUrl || '') ? about.bioUrl : '';
+  const src = esc(about.bioSource || 'Wikipédia');
+  return `<span class="pg-src">Source : ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${src}</a>` : src}, licence <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.fr" target="_blank" rel="noopener">CC BY-SA</a></span>`;
+}
+function pgOpenBio() {
+  const name = _currentArtistName, about = _pgBios.get(name);
+  if (!about) return;
+  _openSheet({ label: `À propos de ${name}`, cover: dzImg(about.picture, 250), round: true, icon: 'ti-user', title: name, sub: pgFans(about.nbFan), items: [] });
+  document.querySelector('#trackSheet .tsheet')?.insertAdjacentHTML('beforeend',
+    `<div class="pg-bio-full">${about.bio.split(/\n+/).map(t => `<p lang="${esc(about.bioLang || 'fr')}">${esc(t)}</p>`).join('')}${pgBioSource(about)}</div>`);
+}
+
+// ── PAGE « SORTIES » (discographie complète) ────────────────────────
+// Filtre, tri et rubriques repliées vivent dans l'entrée d'historique : le retour les retrouve.
+const PG_SORTS = { recent: 'Plus récent', old: 'Plus ancien', az: 'A-Z' };
+function openDiscography(name) {
+  if (!name) return;
+  dismissNowPlayingOverlay();
+  navigateTo('discography', { name });
+}
+async function _openDiscographyDirect(params) {
+  const view = document.getElementById('discoView'), name = params?.name;
+  view.style.display = 'block';
+  view.classList.add('active');
+  if (!name) { view.innerHTML = ''; return; }
+  let data = pgCachedArtist(name);
+  if (!data) {
+    showLoadingIn(view);
+    data = await pgArtistData(name);
+    if (spaStack[spaIdx]?.params !== params) return;   // page quittée entre-temps
+    if (!data.deezer) {
+      view.innerHTML = data.error && data.error.status !== 404
+        ? loadErrorHTML('Discographie indisponible', 'ti-disc', data.error, '_openDiscographyDirect(spaStack[spaIdx].params)')
+        : `<div class="empty-state load-error"><i class="ti ti-disc"></i><h3>Discographie introuvable</h3><p>Aucune sortie trouvée pour ${esc(name)}.</p></div>`;
+      return;
+    }
+  }
+  const releases = pgReleases(data), pic = data.deezer?.picture || '';
+  view.innerHTML = `
+    <div class="sp-sticky">${pgBack()}<span class="sp-sticky-title">Sorties</span><span class="pg-gap"></span></div>
+    <div class="pg-disc-hero sp-hero">
+      ${pgBack()}<h1>Sorties</h1>
+      <div class="pg-disc-by">${pic ? `<img src="${esc(dzImg(pic, 250))}" alt="">` : ''}${artistLinkInline(data.name)}<span class="pg-dim">· ${releases.length} sortie${releases.length > 1 ? 's' : ''}</span></div>
+      <div class="pg-chips"><button type="button" class="pg-chip" id="pgFilter" onclick="pgFilterSheet()"></button><button type="button" class="pg-chip" id="pgSort" onclick="pgSortSheet()"></button></div>
+    </div>
+    <div class="pg-disc-list" id="pgDiscList"></div>`;
+  view._pg = { releases, params, name: data.name };
+  pgPaintDiscography();
+  bindSpStickyHeader();
+  view.classList.remove('sp-scrolled');
+  view.style.removeProperty('--sp-color');
+  if (pic) getDominantColor(pic).then(c => { if (c && view._pg?.name === data.name) view.style.setProperty('--sp-color', c); });
+}
+function pgPaintDiscography() {
+  const { releases, params, name } = document.getElementById('discoView')._pg;
+  const filter = params.filter || 'all', sort = params.sort || 'recent', closed = params.closed || {};
+  const chip = (id, icon, label, aria) => { const b = document.getElementById(id); b.innerHTML = `<i class="ti ${icon}" aria-hidden="true"></i>${esc(label)}`; b.setAttribute('aria-label', aria); };
+  const filterLabel = filter === 'all' ? 'Tout' : Object.fromEntries(PG_GROUPS)[filter];
+  chip('pgFilter', 'ti-adjustments-horizontal', filterLabel, `Filtrer : ${filterLabel}`);
+  chip('pgSort', 'ti-selector', sort === 'recent' ? 'Trier' : PG_SORTS[sort], `Trier : ${PG_SORTS[sort]}`);
+
+  const order = list => sort === 'recent' ? list : sort === 'old' ? [...list].reverse()
+    : [...list].sort((a, b) => a.title.localeCompare(b.title, 'fr', { numeric: true, sensitivity: 'base' }));
+  // La dernière sortie a sa rubrique : elle n'est pas répétée plus bas, sauf si on filtre.
+  const latest = filter === 'all' ? pgLatest(releases) : null;
+  const sections = [
+    latest && ['latest', 'Dernière sortie', [latest]],
+    ...PG_GROUPS.filter(([g]) => filter === 'all' || g === filter)
+      .map(([g, label]) => [g, label, order(releases.filter(al => al !== latest && pgGroup(al) === g))])
+  ].filter(s => s && s[2].length);
+  document.getElementById('pgDiscList').innerHTML = sections.map(([key, label, list]) => `<section>
+    <h2 class="pg-sec-head"><button type="button" aria-expanded="${!closed[key]}" aria-controls="pgSec-${key}" onclick="pgToggleSection('${key}',this)">${label}<i class="ti ti-chevron-${closed[key] ? 'down' : 'up'}" aria-hidden="true"></i></button></h2>
+    <div class="pg-rels" id="pgSec-${key}"${closed[key] ? ' style="display:none"' : ''}>${list.map(al => pgReleaseRow(al, name)).join('')}</div></section>`).join('');
+}
+function pgToggleSection(key, btn) {
+  const { params } = document.getElementById('discoView')._pg;
+  const closed = (params.closed = params.closed || {});
+  closed[key] = !closed[key];
+  document.getElementById('pgSec-' + key).style.display = closed[key] ? 'none' : '';
+  btn.setAttribute('aria-expanded', String(!closed[key]));
+  btn.querySelector('i').className = `ti ti-chevron-${closed[key] ? 'down' : 'up'}`;
+  tapFeedback();
+}
+function pgChoiceSheet(title, field, options, current) {
+  const { params } = document.getElementById('discoView')._pg;
+  _openSheet({ cls: 'lib-sheet lib-sort-sheet', label: title, icon: 'ti-disc', title,
+    items: options.map(([k, label]) => ({ icon: k === current ? 'ti-check' : '', label, on: k === current, run: () => { params[field] = k; pgPaintDiscography(); } })) });
+}
+function pgFilterSheet() {
+  const { releases, params } = document.getElementById('discoView')._pg;
+  pgChoiceSheet('Filtrer', 'filter', [['all', 'Tout'], ...PG_GROUPS.filter(([g]) => releases.some(al => pgGroup(al) === g))], params.filter || 'all');
+}
+function pgSortSheet() { pgChoiceSheet('Trier par', 'sort', Object.entries(PG_SORTS), document.getElementById('discoView')._pg.params.sort || 'recent'); }
+
+// ── PAGE ALBUM ──────────────────────────────────────────────────────
+function renderAlbumPage(view, data) {
+  const al = data.album || {}, id = al.id ? String(al.id) : '';
+  const artist = data.artist?.name || data.tracks?.[0]?.artist || '';
+  _albumTracks = dlAlbumTracks(id, data);
+  _currentAlbumId = al.id;
+  _currentAlbum = id ? { id, title: al.title || '', artist, cover: al.cover || '' } : null;
+  prewarmTracks(_albumTracks);
+
+  const n = _albumTracks.length, min = Math.round((al.durationSec || 0) / 60);
+  const rows = _albumTracks.map((t, i) => {
+    const src = data.tracks[i] || {};
+    return `
+      <div class="album-track" onclick="pgPlay('album',${i})">
+        <div class="album-track-num">${i + 1}</div>
+        <div style="min-width:0">
+          <div class="album-track-title">${esc(t.title)}</div>
+          <div class="album-track-sub">${dlMark(t)}${src.explicit ? '<span class="album-explicit">E</span>' : ''}${artistLinkInline(t.channel, t.title)}</div>
+        </div>
+        <div class="album-track-dur${t.duration ? '' : ' dur-pending'}">${t.duration ? formatTime(t.duration) : ''}</div>
+        ${trackMenuBtn({ id: t.id || null, title: t.title, channel: t.channel || artist, thumb: t.thumb || al.cover || '', album: t.album || al.title || '', meta: t.meta, duration: t.duration || null }, { context: 'album', index: i })}
+      </div>`;
+  }).join('');
+  const pic = data.artist?.picture || radioArtistPhoto(artist);
+  const copy = [al.year, al.label].filter(Boolean).join(' ');
+
+  view.innerHTML = `
+    <div class="sp-sticky">${pgBack()}<span class="sp-sticky-title">${esc(al.title || '')}</span><span class="pg-gap"></span>${n ? pgPlayBtn('album') : ''}</div>
+    <div class="album-hero sp-hero">
+      ${pgBack('sp-back-top')}
+      ${_currentAlbum ? `<button type="button" class="pg-more pg-more-top" onclick="openAlbumPageMenu(_currentAlbum,_albumTracks)" aria-label="Plus d’options pour ${esc(al.title || 'cet album')}"><i class="ti ti-dots-vertical"></i></button>` : ''}
+      <div class="album-hero-cover">${al.cover ? `<img src="${esc(al.cover)}" alt="">` : '<div class="album-cover-fallback"><i class="ti ti-vinyl" style="font-size:48px"></i></div>'}</div>
+      <div class="album-hero-info">
+        <h1 class="album-hero-title">${esc(al.title || '')}</h1>
+        <div class="album-hero-meta">${pic ? `<img class="album-hero-avatar" src="${esc(dzImg(pic, 250))}" alt="">` : ''}${artistLinkInline(artist)}</div>
+        <div class="album-hero-sub">${[pgKind(al), formatReleaseDate(al.releaseDate) || al.year].filter(Boolean).map(esc).join(' • ')}</div>
+      </div>
+    </div>
+    <div class="sp-actions pg-actions pg-album-actions">
+      <div class="sp-actions-left">${n ? pgThumb('album', al.cover, _albumTracks[0].title, 'stack') : ''}
+        ${_currentAlbum ? `<button class="sp-icon" id="albumSaveBtn" type="button" style="margin-left:0" onclick="toggleSavedAlbum()"></button>
+        ${n ? `<button class="sp-icon" id="albumDownloadBtn" type="button" data-pl="album:${esc(id)}" onclick="downloadAlbumOffline(_currentAlbum,_albumTracks)"></button>` : ''}
+        <button class="sp-icon" type="button" onclick="shareAlbum(_currentAlbum)" aria-label="Partager"><i class="ti ti-share"></i></button>` : ''}
+      </div>
+      <div class="sp-actions-right">${n ? pgShuffleBtn() + pgPlayBtn('album') : ''}</div>
+    </div>
+    <div class="album-tracklist">${rows || '<div class="empty-state" style="padding:40px"><i class="ti ti-music"></i><h3>Titres indisponibles</h3></div>'}</div>
+    <div class="pg-album-end">
+      ${n ? `<p class="pg-count">${n} titre${n > 1 ? 's' : ''}${min ? ` • ${min} min` : ''}</p>` : ''}
+      <section id="pgAlbumMore"></section>
+      <section id="pgAlbumLike"></section>
+      ${copy ? `<p class="pg-copy">© ${esc(copy)}</p>` : ''}
+    </div>`;
+
+  syncAlbumSaveBtn();
+  if (id && n) {
+    pgPaintAlbumDownload(id);
+    _dl.ready?.then(() => { if (_currentAlbumId === al.id) { dlApplyIds(id, _albumTracks); pgPaintAlbumDownload(id); } });
+  }
+  // « Artistes divers » n'est pas un artiste : ni discographie ni artistes proches.
+  if (id && artist && !/^(various artists|multi-interpr[eè]tes|artistes divers)$/i.test(artist)) {
+    const more = () => pgAlbumMore(id, artist), like = () => pgAlbumLike(id, artist);
+    pgCachedArtist(artist) ? more() : pgWhenNear(document.getElementById('pgAlbumMore'), more);
+    _pgLikes.has(artist) ? like() : pgWhenNear(document.getElementById('pgAlbumLike'), like);
+  }
+  view.style.background = '';
+  if (al.cover) getDominantColor(al.cover).then(c => {
+    if (c && _currentAlbumId === al.id) {
+      view.style.background = `linear-gradient(180deg, ${c} 0%, var(--bg-primary) 460px)`;
+      view.style.setProperty('--sp-color', c);
+    }
+  });
+  bindSpStickyHeader();
+  view.classList.remove('sp-scrolled');
+  pgSyncControls();
+  syncPlayingMarkers();
+  const content = document.getElementById('mainContent');
+  if (content) content.scrollTop = 0;
+}
+
+async function pgAlbumMore(id, artist) {
+  const data = pgCachedArtist(artist) || await pgArtistData(artist).catch(() => null);
+  const box = document.getElementById('pgAlbumMore');
+  if (!box || String(_currentAlbumId) !== id || !data) return;
+  const all = pgReleases(data), latest = pgLatest(all);
+  const list = pgPopular(all).filter(al => String(al.id) !== id).slice(0, 10);
+  if (!list.length) return;
+  box.innerHTML = `<div class="pg-head"><h2>Plus de ${esc(artist)}</h2><button type="button" class="pg-link" onclick="openDiscography(decodeURIComponent('${attrEnc(artist)}'))">Tout afficher</button></div>
+    <div class="pg-row">${list.map(al => pgReleaseCard(al, artist, [al === latest ? 'Dernière sortie' : al.year, pgKind(al)].filter(Boolean).join(' • '))).join('')}</div>`;
+}
+const _pgLikes = new Map();
+async function pgAlbumLike(id, artist) {
+  let list = _pgLikes.get(artist);
+  if (!list) {
+    try {
+      const r = await fetch(`${PROXY_URL}/similar-albums?artist=${encodeURIComponent(artist)}`, { signal: proxySignal() });
+      list = r.ok ? (await r.json()).albums : null;
+    } catch (e) { list = null; }
+    if (!list?.length) return;
+    _pgLikes.set(artist, list);
+  }
+  const box = document.getElementById('pgAlbumLike');
+  if (!box || String(_currentAlbumId) !== id) return;
+  box.innerHTML = `<h2>Vous devriez aussi aimer</h2><div class="pg-row" style="--pg-w:168px">${list.map(al => pgReleaseCard(al, al.artist, al.artist)).join('')}</div>`;
+}
+
+// ── MENU ⋮ D'UN ALBUM ───────────────────────────────────────────────
+// `album` : { id, title, artist, cover } ; `tracks` facultatif, sinon chargés à la demande.
+async function pgAlbumTracks(album, tracks) {
+  if (tracks?.length) return tracks;
+  const id = album.id || await findAlbumId(album.artist, album.title);
+  if (!id) return [];
+  let data = _albumCache[id] || dlAlbumData(id);
+  if (!data) {
+    const r = await fetch(`${PROXY_URL}/album/${encodeURIComponent(id)}`, { signal: proxySignal() });
+    if (!r.ok) return [];
+    data = _albumCache[id] = await r.json();
+  }
+  return dlAlbumTracks(String(id), data);
+}
+function shareAlbum(al) {
+  if (!al) return;
+  _shareLink(al.title, al.artist ? `${al.title} — ${al.artist}` : al.title, `https://music.youtube.com/search?q=${encodeURIComponent(`${al.artist} ${al.title}`.trim())}`);
+}
+// Tous les titres, dans l'ordre, après le titre en cours et ce qui a déjà été ajouté à la main.
+function queueTracks(tracks) {
+  const list = tracks.map(t => { const c = { ...t }; delete c.dead; return c; });
+  if (!S.currentTrack || !S.queue.length) {
+    S.queue = list;
+    S.currentIndex = 0;
+    if (list[0].id) playTrack(0); else resolveAndPlay(0);
+    return;
+  }
+  if (!S._userQueued) S._userQueued = new WeakSet();
+  let pos = S.currentIndex + 1;
+  while (pos < S.queue.length && S._userQueued.has(S.queue[pos])) pos++;
+  S.queue.splice(pos, 0, ...list);
+  list.forEach(t => S._userQueued.add(t));
+  nativeQueueChanged();
+  if (document.getElementById('queueManagerPanel')) { closeQueueManager(true); openQueueManager(); }
+  haptic('success');
+  showToast(`${list.length} titre${list.length > 1 ? 's' : ''} ajouté${list.length > 1 ? 's' : ''} à la file d’attente`);
+}
+function openAlbumPageMenu(album, tracks) {
+  if (!album) return;
+  const al = { id: album.id ? String(album.id) : '', title: album.title || album.name || '', artist: album.artist || '', cover: album.cover || album.thumb || '' };
+  const saved = isAlbumSaved(al.id);
+  const withTracks = fn => async () => {
+    const list = await pgAlbumTracks(al, tracks).catch(() => []);
+    if (list.length) return fn(list);
+    showToast('Titres de l’album indisponibles', 'error');
+  };
+  _openSheet({
+    label: `Options pour ${al.title}`, cover: al.cover, icon: 'ti-disc', title: al.title, sub: al.artist,
+    items: [
+      { icon: 'ti-share', label: 'Partager', run: () => shareAlbum(al) },
+      al.id && { icon: saved ? 'ti-circle-check-filled' : 'ti-circle-plus', on: saved, label: saved ? 'Supprimer de la Bibliothèque' : 'Ajouter à la Bibliothèque',
+        run: () => { toggleSavedAlbum(al); if (_currentView() === 'library') renderLibraryView(); } },
+      al.id && { icon: 'ti-circle-arrow-down', label: 'Télécharger', run: withTracks(list => downloadAlbumOffline(al, list)) },
+      al.artist && { icon: 'ti-user', label: 'Accéder à l’artiste', run: () => openArtistPage(al.artist) },
+      { icon: 'ti-playlist-add', label: 'Ajouter à la file d’attente', run: withTracks(queueTracks) },
+      // Chez Spotify aussi : la radio de l'artiste, ouverte sur un titre de l'album.
+      al.artist && { icon: 'ti-broadcast', label: 'Accéder à la radio liée à l’album', run: withTracks(list => startRadio(al.artist, list[0].title, { kind: 'artist' })) },
+      typeof addTracksToPlaylistSheet === 'function' && { icon: 'ti-circle-plus', label: 'Ajouter à la playlist', run: withTracks(list => addTracksToPlaylistSheet(list, { name: al.title })) },
+    ],
+  });
+}
+
+// ── TÉLÉCHARGEMENT D'UN ALBUM ───────────────────────────────────────
+// Même moteur que les playlists (downloadPlaylistOffline). L'album garde sur le téléphone sa
+// liste de titres et leurs identifiants : sa page et sa lecture marchent sans réseau.
+const DL_ALBUMS_KEY = 'sevenz_dl_albums_v1';
+const _dlAlbumLive = new Map();   // « album:… » → { id, name, tracks } pendant la session
+const dlAlbumStore = () => lsParse(DL_ALBUMS_KEY, {});
+function dlAlbumData(id) { return dlAlbumStore()[id]?.data || null; }
+function dlAlbumSource(key) { return _dlAlbumLive.get(key); }
+function dlAlbumSources() { return Object.entries(dlAlbumStore()).map(([id, a]) => ({ id: 'album:' + id, tracks: a.ids.filter(Boolean).map(v => ({ id: v })) })); }
+// Un titre Deezer n'a pas encore d'identifiant : on remet celui du fichier téléchargé.
+function dlApplyIds(id, tracks) {
+  const ids = dlAlbumStore()[id]?.ids || [];
+  tracks.forEach((t, i) => {
+    const vid = t.id || ids[i] || _resolveCache[t.meta?.sourceId || `${t.meta?.artist}|${t.meta?.title}`];
+    if (vid && _dl.ids.has(vid)) t.id = vid;
+  });
+  return tracks;
+}
+function dlAlbumTracks(id, data) {
+  // Pendant un téléchargement, la page montre les mêmes objets que lui.
+  if (_dlProgress?.id === 'album:' + id && _dlAlbumLive.has(_dlProgress.id)) return _dlAlbumLive.get(_dlProgress.id).tracks;
+  return dlApplyIds(id, (data.tracks || []).map(metaToTrack));
+}
+async function downloadAlbumOffline(album, tracks) {
+  const key = 'album:' + album.id;
+  if (_dlProgress?.id !== key) _dlAlbumLive.set(key, { id: key, name: album.title, tracks });
+  const pl = _dlAlbumLive.get(key), starting = !_playlistDownloadInProgress && dlPlugin() && navigator.onLine && !pl.tracks.every(isDownloaded);
+  // Comme chez Spotify, télécharger un album l'enregistre : on le retrouve hors ligne.
+  if (starting && !isAlbumSaved(album.id)) toggleSavedAlbum(album);
+  await downloadPlaylistOffline(key);
+  if (_dlProgress?.id === key || !dlPlugin()) return;
+  const store = dlAlbumStore(), data = _albumCache[album.id] || store[album.id]?.data;
+  if (data && pl.tracks.some(isDownloaded)) store[album.id] = { data, ids: pl.tracks.map(t => isDownloaded(t) ? t.id : null) };
+  else delete store[album.id];
+  try { localStorage.setItem(DL_ALBUMS_KEY, JSON.stringify(store)); } catch (e) { console.warn('[Albums] liste hors ligne non gardée', e); }
+  pgPaintAlbumDownload(String(album.id));
+}
+function pgPaintAlbumDownload(id) {
+  const btn = document.getElementById('albumDownloadBtn');
+  if (!btn || btn.dataset.pl !== 'album:' + id) return;
+  paintDownloadBtn(btn, { id: 'album:' + id, tracks: _albumTracks });
+  document.querySelectorAll('#albumView .album-track').forEach((row, i) => {
+    const sub = row.querySelector('.album-track-sub'), mark = sub.querySelector('.dl-mark'), on = isDownloaded(_albumTracks[i]);
+    if (on && !mark) sub.insertAdjacentHTML('afterbegin', dlMark(_albumTracks[i]));
+    if (!on && mark) mark.remove();
+  });
+}
 </script>
 </body>
 </html>

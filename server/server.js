@@ -280,7 +280,8 @@ function durationSecToMs(sec) { return (sec || 0) * 1000; }
 // mapDeezerTrackToResult (et ses helpers) vit dans search-suggest.js :
 // utilisé aussi bien par les suggestions que par les routes.
 const { mapDeezerTrackToResult, rankSuggestions, phoneticVariant, mergePayloads } = require('./search-suggest');
-const { ALBUMS_LIMIT, dedupeReleases } = require('./artist-albums');
+const { ALBUMS_LIMIT, dedupeReleases, topRelease } = require('./artist-albums');
+const { createAboutFinder } = require('./artist-about');
 
 // PROXY: Recherche de métadonnées sur Deezer (pas de clé API requise)
 app.get('/api/search', rateLimit, async (req, res) => {
@@ -487,6 +488,81 @@ app.get('/api/artist', rateLimit, async (req, res) => {
   } catch (error) {
     console.error('[DEEZER ARTIST ERROR]', error.message);
     res.status(502).json({ error: "Erreur lors du chargement de l'artiste", details: error.message });
+  }
+});
+
+// GET /api/artist-about?name=<nom>  → photo, fans Deezer et biographie Wikipédia
+// Sans biographie sûre, la réponse n'en contient pas (voir artist-about.js).
+const aboutCache = new NodeCache({ stdTTL: 30 * 86400, checkperiod: 3600 });
+const aboutInflight = new Map();
+const aboutFinder = createAboutFinder();
+
+async function loadArtistAbout(name) {
+  // Quota Deezer (50 appels par 5 s) : il se libère vite, on réessaie une fois.
+  const found = await resolveDeezerArtist(name)
+    .catch(() => new Promise(r => setTimeout(r, 2500)).then(() => resolveDeezerArtist(name)));
+  if (!found) return null;
+  const { nbAlbum, ...artist } = mapDeezerArtist(found);
+  const albumTitles = async () => {
+    const page = artistCache.get(`artist:${name.toLowerCase()}`);
+    return (page?.albums || (await deezerGet(`/artist/${found.id}/albums?limit=100`)).data || []).map(al => al.title);
+  };
+  try {
+    const bio = await aboutFinder.findBio({ id: found.id, name: found.name, albumTitles });
+    return { payload: { ...artist, bio: null, bioSource: null, bioUrl: null, ...bio }, ttl: (bio ? 30 : 7) * 86400 };
+  } catch (e) {
+    // MusicBrainz ou Wikimedia en panne ou saturés : on retentera vite.
+    console.warn('[ARTIST ABOUT] biographie indisponible :', e.message);
+    return { payload: { ...artist, bio: null, bioSource: null, bioUrl: null }, ttl: e.retryAfter ? e.retryAfter + 5 : 600 };
+  }
+}
+
+app.get('/api/artist-about', rateLimit, async (req, res) => {
+  const name = String(req.query.name || '').trim().slice(0, 120);
+  if (!name) return res.status(400).json({ error: 'Paramètre name requis' });
+  const key = name.toLowerCase();
+  const cached = aboutCache.get(key);
+  if (cached) return res.json({ ...cached, cached: true });
+  try {
+    if (!aboutInflight.has(key)) aboutInflight.set(key, loadArtistAbout(name).finally(() => aboutInflight.delete(key)));
+    const out = await aboutInflight.get(key);
+    if (!out) return res.status(404).json({ error: 'Artiste introuvable', name });
+    aboutCache.set(key, out.payload, out.ttl);
+    res.json(out.payload);
+  } catch (error) {
+    console.error('[ARTIST ABOUT ERROR]', error.message);
+    res.status(502).json({ error: 'À propos indisponible' });
+  }
+});
+
+// GET /api/similar-albums?artist=<nom>  → un album par artiste proche (six au plus)
+// Huit appels Deezer la première fois, puis une semaine de cache.
+const similarAlbumsCache = new NodeCache({ stdTTL: 7 * 86400, checkperiod: 3600 });
+
+app.get('/api/similar-albums', rateLimit, async (req, res) => {
+  const name = String(req.query.artist || '').trim().slice(0, 120);
+  if (!name) return res.status(400).json({ error: 'Paramètre artist requis' });
+  const key = name.toLowerCase();
+  const cached = similarAlbumsCache.get(key);
+  if (cached) return res.json({ ...cached, cached: true });
+  try {
+    let related = artistCache.get(`artist:${key}`)?.related;
+    if (!related) {
+      const found = await resolveDeezerArtist(name);
+      if (!found) return res.status(404).json({ error: 'Artiste introuvable', name });
+      related = ((await deezerGet(`/artist/${found.id}/related?limit=8`)).data || []).map(mapDeezerArtist);
+    }
+    let failed = false;
+    const albums = (await Promise.all(related.slice(0, 6).map(a =>
+      deezerGet(`/artist/${a.id}/albums?limit=100`)
+        .then(d => { const al = topRelease((d.data || []).map(mapDeezerAlbumSummary)); return al && { ...al, artist: a.name }; })
+        .catch(() => { failed = true; return null; })))).filter(Boolean);
+    const payload = { albums };
+    similarAlbumsCache.set(key, payload, failed ? 60 : 7 * 86400);
+    res.json(payload);
+  } catch (error) {
+    console.error('[SIMILAR ALBUMS ERROR]', error.message);
+    res.status(502).json({ error: 'Albums proches indisponibles' });
   }
 });
 

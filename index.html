@@ -20910,7 +20910,9 @@ body.sz-edge-page .edge-back-ind { display: none; }
     a11yPass();
     new MutationObserver(() => { if (!a11yT) a11yT = setTimeout(() => (window.requestIdleCallback || setTimeout)(a11yPass), 400); }).observe(document.body, { childList: true, subtree: true });
     // Entrée / Espace activent un rôle « button » non natif (clavier, TalkBack, commutateurs).
+    // Une ligne qui a déjà traité la touche a appelé preventDefault : ne pas cliquer une deuxième fois.
     document.addEventListener('keydown', e => {
+      if (e.defaultPrevented) return;
       const t = e.target; if ((e.key !== 'Enter' && e.key !== ' ') || !t || t.getAttribute?.('role') !== 'button' || /^(BUTTON|A|INPUT)$/.test(t.tagName)) return;
       e.preventDefault(); t.click();
     });

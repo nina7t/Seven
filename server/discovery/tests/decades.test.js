@@ -13,9 +13,13 @@ describe('radios par décennie', () => {
   });
 
   test('lot : 2 titres max par artiste, jamais le même artiste de suite', () => {
-    const batch = pickBatch(pool, [], 20);
-    assert.equal(batch.length, 6); // 3 artistes × 2
-    for (let i = 1; i < batch.length; i++) assert.notEqual(batch[i].artist, batch[i - 1].artist);
+    // Le tirage est au hasard : la règle doit tenir à chaque fois, le nombre de titres peut varier (6 au plus).
+    for (let n = 0; n < 300; n++) {
+      const names = pickBatch(pool, [], 20).map(t => t.artist);
+      assert.ok(names.length >= 3 && names.length <= 6, names.join());
+      for (const a of 'ABC') assert.ok(names.filter(x => x === a).length <= 2, names.join());
+      for (let i = 1; i < names.length; i++) assert.notEqual(names[i], names[i - 1]);
+    }
   });
 
   test('ne rejoue pas un titre déjà joué tant qu\'il y en a des neufs', () => {

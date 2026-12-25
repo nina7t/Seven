@@ -230,7 +230,7 @@ async function releaseTracks(release, artist) {
   if (!list) {
     const data = await patient(() => deezer.deezerGet(`/album/${encodeURIComponent(id)}/tracks?limit=50`));
     list = cache.set('search', id, 'mix-release', (data?.data || []).filter(t => t?.title && t.artist?.name)
-      .map(t => ({ title: t.title, artist: t.artist.name, duration: t.duration || null, rank: t.rank || 0 })), { ttl: 24 * 60 * 60 * 1000 });
+      .map(t => ({ title: t.title, artist: t.artist.name, duration: t.duration || null, rank: t.rank || 0, deezerId: t.id ? String(t.id) : null })), { ttl: 24 * 60 * 60 * 1000 });
   }
   const fine = list.filter(t => !UNPLAYABLE.test(t.title) && !NOEL.test(t.title) && !OLD_NEWS.test(t.title));
   const own = fine.filter(t => artistKey(t.artist) === artistKey(artist));
@@ -308,4 +308,4 @@ async function buildTasteMix(kind, key, { artists = [], taste = [], likedTracks 
   return null;
 }
 
-module.exports = { KINDS, MOMENTS, indexPools, rankTastes, pickTasteMixes, drawTracks, lastFriday, buildTasteMix };
+module.exports = { KINDS, MOMENTS, indexPools, rankTastes, pickTasteMixes, drawTracks, lastFriday, freshTracks, buildTasteMix };

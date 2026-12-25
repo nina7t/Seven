@@ -9020,6 +9020,7 @@ async function loadRecommendedTracks(videoId) {
   if (S.radioMode && S.queue === S._radioQueueRef) {
     const queue = S.queue;
     const current = S.currentTrack;
+    if (_radioFetching?.queue === queue) showToast('La suite de la radio arrive…', 'info');
     await maybeExtendRadio();
     if (S.queue !== queue || S.currentTrack !== current) return;
     const next = computeAutoNextIndex(true);
@@ -14815,6 +14816,9 @@ function ensureRadioPhoto(name) {
   }).catch(() => {}).finally(() => _radioPhotoPending.delete(name));
 }
 
+// Titre de départ lancé, suite pas encore arrivée.
+function radioPreparing() { return S.queue.length < 2 && _radioFetching?.queue === S.queue; }
+
 function radioDuration(tracks) {
   const sec = tracks.reduce((s, t) => s + (Number(t.duration) || 0), 0);
   if (!sec) return '';
@@ -14864,7 +14868,8 @@ function renderRadioView() {
   document.getElementById('radioDesc').textContent = !names.length ? ''
     : more ? `Avec ${names.join(', ')} et bien d'autres artistes`
     : `Avec ${names.length > 1 ? names.slice(0, -1).join(', ') + ' et ' + names[names.length - 1] : names[0]}`;
-  document.getElementById('radioInfo').textContent = active
+  const preparing = active && radioPreparing();
+  document.getElementById('radioInfo').textContent = preparing ? 'Préparation de la radio…' : active
     ? [`${S.queue.length} titre${S.queue.length !== 1 ? 's' : ''}`, radioDuration(S.queue)].filter(Boolean).join(' · ')
     : 'Cette radio n’est plus active';
   document.getElementById('radioShuffleBtn')?.classList.toggle('active', !!S.shuffle);
@@ -15012,6 +15017,7 @@ function saveRadioAsPlaylist() {
     showToast('Lance d’abord une radio', 'info');
     return;
   }
+  if (radioPreparing()) { showToast('La radio se prépare encore', 'info'); return; }
   const existing = radioSavedPlaylist();
   if (existing) { openPlaylist(existing.id); return; }
   const seedArtist = S.radioSeed?.artist;
@@ -15136,61 +15142,11 @@ async function startRadio(artistName, excludeTitle, opts = {}) {
   const isCurrent = () => requestId === _radioStartRequestId && playbackRequestId === _playRequestId;
   showToast(`Radio ${artistName}…`, 'info');
 
-  if (excludeTitle) {
-    try {
-      const res = await fetchWithRetry(`${PROXY_URL}/radio/start`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: excludeTitle, artist: artistName, adventurousness: S.radioAdventurousness ?? 0.35, ...getRadioPersonalization() })
-      });
-      if (!res.ok) throw new Error('radio start failed');
-      const data = await res.json();
-      if (!isCurrent()) return;
-      if (!data.tracks?.length) throw new Error('empty radio');
-
-      // Comme Spotify, la graine ouvre la radio (position 0) : le serveur
-      // place l'artiste de départ aux positions 5, 10, 15… en comptant sur elle.
-      // Si c'est le titre en cours, on le garde tel quel : pas de reprise à zéro.
-      const current = S.currentTrack;
-      const seedKey = `${radioKeyPart(artistName)}|${radioKeyPart(excludeTitle)}`;
-      const keepCurrent = current && S.isPlaying &&
-        `${radioKeyPart(current.channel || current.meta?.artist)}|${radioKeyPart(current.title || current.meta?.title)}` === seedKey;
-      const seedTrack = keepCurrent ? current
-        : data.seed ? mapRadioTrack({ ...data.seed, title: excludeTitle, artist: data.seed.artist || artistName })
-        : null;
-      S.queue = [seedTrack, ...data.tracks.map(mapRadioTrack).filter(t => !trackSkipped(t))].filter(Boolean);
-      S.currentIndex = 0;
-      S.radioMode = true;
-      S.radioSeed = { artist: artistName, title: excludeTitle, kind: opts.kind === 'artist' ? 'artist' : 'track' };
-      S.radioId = data.radioId;
-      S._radioPendingFeedback = [];
-      S._radioQueueRef = S.queue;
-      if (keepCurrent) {
-        nativeQueueChanged();
-        syncPlayingMarkers();
-      } else {
-        playTrack(0);
-      }
-      if (document.querySelector('.main')?.dataset.view === 'radio') applyView('radio');
-      else navigateTo('radio');
-      showToast(S.radioSeed.kind === 'artist' ? `Radio ${artistName}` : `Radio ${excludeTitle}`);
-      return;
-    } catch (e) {
-      if (!isCurrent()) return;
-      console.warn('[radio] titre-based failed', e.message);
-      // Radio d'un titre : on n'élargit pas en silence. Radio d'un artiste : la
-      // radio Deezer du même artiste (plus bas) répond exactement à la demande.
-      if (opts.kind !== 'artist') {
-        showToast('Radio du titre indisponible — réessaie dans un instant', 'error');
-        return;
-      }
-    }
-  }
+  if (excludeTitle) { await startSeededRadio(artistName, excludeTitle, opts.kind === 'artist' ? 'artist' : 'track'); return; }
 
   const disliked = new Set(lsParse('sevenz_disliked', []));
-  const excludedKey = excludeTitle ? trackTitleKey(excludeTitle) : '';
   let tracks = await fetchDeezerRadio(artistName).catch(() => []);
-  tracks = tracks.filter(track => (!track.id || !disliked.has(track.id)) && (!excludedKey || trackTitleKey(track.title) !== excludedKey));
+  tracks = tracks.filter(track => !track.id || !disliked.has(track.id));
 
   if (!tracks.length) {
     tracks = (await fetchSmartTracks(artistName, 12)).filter(track => !disliked.has(track.id));
@@ -15201,7 +15157,6 @@ async function startRadio(artistName, excludeTitle, opts = {}) {
     tracks = one ? [one] : [];
   }
   if (!isCurrent()) return;
-  if (excludedKey) tracks = tracks.filter(track => trackTitleKey(track.title) !== excludedKey);
   if (!tracks.length) { showToast('Impossible de lancer la radio', 'error'); return; }
   S.queue = tracks;
   S.currentIndex = 0;
@@ -15213,6 +15168,52 @@ async function startRadio(artistName, excludeTitle, opts = {}) {
   if (document.querySelector('.main')?.dataset.view === 'radio') applyView('radio');
   else navigateTo('radio');
   showToast(`Radio ${artistName} lancée`);
+}
+
+// Titre de départ d'une radio. Déjà écouté ou aimé : on reprend sa vidéo et sa pochette,
+// il part sans recherche. Sinon playTrack cherchera la vidéo (1 à 3 s).
+function radioSeedTrack(artist, title) {
+  const key = `${radioKeyPart(artist)}|${radioKeyPart(title)}`;
+  const known = [S.currentTrack, ...S.queue, ...lsParse('sevenz_history', []), ...(S.favorites || [])]
+    .find(t => t?.id && !t.dead && `${radioKeyPart(t.channel || t.meta?.artist)}|${radioKeyPart(t.title || t.meta?.title)}` === key);
+  return { ...mapRadioTrack({ title, artist, image: known?.thumb || '', duration: known?.duration || null }), id: known?.id || null };
+}
+
+// Radio à partir d'un titre. Le serveur met 11 à 16 s à composer les 49 suivants : le
+// titre de départ, qui ouvre la radio de toute façon (position 0, comme chez Spotify),
+// se lance tout de suite, et maybeExtendRadio branche la suite quand elle arrive.
+async function startSeededRadio(artist, title, kind) {
+  const current = S.currentTrack;
+  const seedKey = `${radioKeyPart(artist)}|${radioKeyPart(title)}`;
+  // Titre déjà en cours : on le garde tel quel, pas de reprise à zéro.
+  const keepCurrent = current && S.isPlaying &&
+    `${radioKeyPart(current.channel || current.meta?.artist)}|${radioKeyPart(current.title || current.meta?.title)}` === seedKey;
+  const seedTrack = keepCurrent ? current : radioSeedTrack(artist, title);
+  const queue = S.queue = [seedTrack];
+  S.currentIndex = 0;
+  S.radioMode = true;
+  S.radioSeed = { artist, title, kind };
+  S.radioId = null;
+  S._radioPendingFeedback = [];
+  S._radioQueueRef = queue;
+  const ready = maybeExtendRadio();
+  // Artiste non diffusé : son titre ne se lance pas, on attend le premier de la suite.
+  const playable = keepCurrent || !trackSkipped(seedTrack);
+  if (keepCurrent) {
+    nativeQueueChanged();
+    syncPlayingMarkers();
+  } else if (playable) {
+    // Radio d'artiste : ce titre n'a pas été choisi. S'il ne se lit pas, passer au
+    // suivant au lieu de proposer « Réessayer » (cf. notePick).
+    if (kind === 'artist') { _lastAdvanceAt = Date.now(); S._userPick = null; }
+    playTrack(0);
+  }
+  if (document.querySelector('.main')?.dataset.view === 'radio') applyView('radio');
+  else navigateTo('radio');
+  await ready;
+  if (S.queue !== queue) return;   // autre lecture lancée entre-temps
+  if (queue.length < 2) showToast('La suite de la radio n’arrive pas — nouvel essai à la fin du titre', 'error');
+  else if (!playable) playTrack(1);
 }
 
 function radioSeedTitleForArtist(artistName) {
@@ -15878,14 +15879,24 @@ async function maybeExtendRadio() {
           })
         });
         if (!isCurrent()) return;
-        if (!res.ok) throw new Error('radio restart failed');
-        const data = await res.json();
-        if (!isCurrent()) return;
-        S.radioId = data.radioId;
-        more = (data.tracks || []).map(mapRadioTrack);
+        if (res.ok) {
+          const data = await res.json();
+          if (!isCurrent()) return;
+          S.radioId = data.radioId;
+          more = (data.tracks || []).map(mapRadioTrack);
+          const first = queue[0];   // titre de départ lancé sans pochette connue
+          if (data.seed && first && !first.thumb && first.title === stationSeed.title) {
+            first.thumb = data.seed.image || '';
+            first.duration = first.duration || data.seed.duration;
+          }
+        } else if (stationSeed.kind !== 'artist') {
+          throw new Error('radio restart failed');
+        }
       }
 
-      if (!more.length && !stationSeed.title && !station) {
+      // Radio d'un titre : on n'élargit pas en silence. Radio d'un artiste : la radio
+      // Deezer du même artiste répond exactement à la demande.
+      if (!more.length && !station && (!stationSeed.title || stationSeed.kind === 'artist')) {
         more = await fetchDeezerRadio(stationSeed.artist).catch(() => []);
       }
       if (!isCurrent()) return;

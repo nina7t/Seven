@@ -24621,6 +24621,7 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
 (() => {
   const CONFIG_KEY = 'sevenz_ask';      // { bpm: { min, max } | null, styles } : ce que le serveur sait faire
   const MAX_ANSWERS = 8;
+  const LAUNCH = Date.now().toString(36);   // la source d'une écoute reprise ne doit pas ouvrir une autre demande
   const DEFAULT_RANGE = [100, 125];
   const SLIDER = [60, 200];
   let config = lsParse(CONFIG_KEY, null);
@@ -24822,7 +24823,7 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
   /** Nouvelle demande : une page de plus, le bouton retour ramène à la précédente. */
   async function start(body) {
     if (navigator.onLine === false) { showToast('Pas de connexion : les demandes ont besoin d’internet', 'error'); return; }
-    const id = String(++count), mine = ++job;
+    const id = `${LAUNCH}-${++count}`, mine = ++job;
     answers.set(id, {});
     while (answers.size > MAX_ANSWERS) answers.delete(answers.keys().next().value);
     dismissNowPlayingOverlay();

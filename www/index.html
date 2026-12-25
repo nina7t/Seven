@@ -1396,141 +1396,6 @@ body.kb-open .player { display: none !important; }
 /* Hidden */
 .hidden { display: none !important; }
 
-/* ── ONBOARDING ─────────────────────────────────────────── */
-.onboarding {
-  position: fixed; inset: 0; z-index: var(--z-full);
-  background: #0a0a0a;
-  display: flex; flex-direction: column; align-items: center;
-  overflow-y: auto;
-  animation: obFadeIn 0.4s ease;
-}
-.onboarding.closing { animation: obFadeOut 0.4s ease forwards; }
-@keyframes obFadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: none; } }
-@keyframes obFadeOut { to { opacity: 0; transform: translateY(-20px); } }
-
-.ob-inner {
-  width: 100%; max-width: 900px;
-  padding: 48px 32px 120px;
-  display: flex; flex-direction: column; align-items: center; gap: 0;
-}
-
-.ob-logo { font-size: 22px; font-weight: var(--fw-bold); font-family: 'BenzGrotesk', sans-serif; color: var(--accent-primary); letter-spacing: 2px; margin-bottom: 32px; }
-
-.ob-title { font-size: 36px; font-weight: var(--fw-heavy); font-family: 'Albert Sans', sans-serif; color: #fff; text-align: center; margin-bottom: 12px; letter-spacing: -0.02em; }
-.ob-sub { font-size: var(--fs-title-s); color: var(--gray); text-align: center; margin-bottom: 28px; }
-
-.ob-progress-bar {
-  display: flex; align-items: center; gap: 10px;
-  background: rgba(255,255,255,0.06); border-radius: var(--r-pill);
-  padding: 8px 20px; margin-bottom: 40px;
-  font-size: var(--fs-body); color: var(--gray);
-  border: 1px solid rgba(255,255,255,0.1);
-}
-.ob-count { font-weight: var(--fw-bold); color: #fff; font-size: var(--fs-title-s); min-width: 20px; text-align: center; }
-.ob-count.ready { color: var(--accent-primary); }
-
-/* Artist grid */
-.ob-search {
-  display: flex; align-items: center; gap: 10px; width: min(560px, 92%);
-  margin: 0 auto 14px; padding: 8px 8px 8px 16px;
-  background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
-  border-radius: var(--r-pill);
-}
-.ob-search i { font-size: var(--fs-title-m); color: rgba(255,255,255,0.55); flex: 0 0 auto; }
-.ob-search input {
-  flex: 1; min-width: 0; background: none; border: 0; outline: none;
-  color: #fff; font-family: 'Albert Sans', sans-serif; font-size: var(--fs-body);
-}
-.ob-search input::placeholder { color: rgba(255,255,255,0.45); }
-.ob-search-go {
-  flex: 0 0 auto; border: 0; border-radius: var(--r-pill); padding: 9px 16px; cursor: pointer;
-  background: #fff; color: #000; font-family: 'Albert Sans', sans-serif; font-size: var(--fs-small); font-weight: var(--fw-bold);
-}
-@media (hover: hover) { .ob-search-go:hover { transform: scale(1.04); } }
-.ob-search-status { text-align: center; font-size: var(--fs-small); color: rgba(255,255,255,0.55); min-height: 18px; margin-bottom: 10px; }
-.ob-grid {
-  display: flex; flex-wrap: wrap; gap: 20px;
-  justify-content: center; width: 100%;
-  margin-bottom: 48px;
-}
-
-.ob-artist {
-  display: flex; flex-direction: column; align-items: center; gap: 10px;
-  cursor: pointer; width: 110px;
-}
-/* Animation appliquée via classe temporaire, retirée dès la fin → jamais rejouée sur reflow */
-.ob-artist.ob-anim { animation: obBubbleIn 0.35s ease both; }
-@keyframes obBubbleIn { from { opacity: 0; transform: scale(0.7); } to { opacity: 1; transform: scale(1); } }
-
-.ob-avatar {
-  width: 100px; height: 100px; border-radius: var(--r-round);
-  display: flex; align-items: center; justify-content: center;
-  font-size: var(--fs-display); font-weight: var(--fw-heavy); color: rgba(255,255,255,0.9);
-  position: relative; overflow: hidden;
-  border: 3px solid transparent;
-  transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
-  flex-shrink: 0;
-  box-shadow: 0 4px 20px rgba(0,0,0,0.5);
-  background-size: cover; background-position: center;
-}
-.ob-avatar::after {
-  content: '';
-  position: absolute; inset: 0; border-radius: var(--r-round);
-  background: rgba(0,0,0,0.25);
-  pointer-events: none;
-}
-@media (hover: hover) { .ob-artist:hover .ob-avatar { transform: scale(1.07); box-shadow: 0 8px 30px rgba(0,0,0,0.6); } }
-.ob-artist.selected .ob-avatar {
-  border-color: var(--accent-primary);
-  box-shadow: 0 0 0 4px rgba(var(--accent-primary-rgb),0.3), 0 8px 30px rgba(0,0,0,0.5);
-}
-.ob-check {
-  position: absolute; inset: 0; border-radius: var(--r-round);
-  background: rgba(var(--accent-primary-rgb),0.55);
-  display: flex; align-items: center; justify-content: center;
-  font-size: var(--fs-display); color: #fff;
-  opacity: 0; transition: opacity 0.2s; z-index: 1;
-}
-.ob-artist.selected .ob-check { opacity: 1; }
-.ob-artist-name {
-  font-size: var(--fs-caption); font-weight: var(--fw-semibold); color: var(--gray);
-  text-align: center; line-height: 1.3;
-  transition: color 0.2s;
-}
-.ob-artist.selected .ob-artist-name { color: #fff; }
-
-/* New artist badge */
-.ob-new-badge {
-  position: absolute; top: -4px; right: -4px;
-  background: var(--accent-primary); color: #000;
-  font-size: 9px; font-weight: var(--fw-heavy); letter-spacing: 0.04em;
-  padding: 2px 6px; border-radius: var(--r-pill); z-index: 2;
-}
-
-/* Footer */
-.ob-footer {
-  position: fixed; bottom: 0; left: 0; right: 0;
-  padding: 20px 32px calc(20px + var(--safe-bottom)); display: flex; align-items: center; justify-content: center; gap: 16px;
-  background: linear-gradient(to top, #0a0a0a 60%, transparent);
-  z-index: var(--z-ghost);
-}
-.ob-skip {
-  background: none; border: none; color: var(--gray); font-size: var(--fs-body);
-  cursor: pointer; padding: 10px 20px;
-  border-radius: var(--r-pill); transition: color 0.2s;
-}
-@media (hover: hover) { .ob-skip:hover { color: #fff; } }
-.ob-continue {
-  display: flex; align-items: center; gap: 8px;
-  background: var(--accent-primary); border: none; border-radius: var(--r-pill);
-  padding: 14px 32px; color: #000;
-  font-size: 15px; font-weight: var(--fw-bold); cursor: pointer;
-  transition: transform 0.2s, background 0.2s;
-  box-shadow: 0 8px 24px rgba(var(--accent-primary-rgb),0.4);
-}
-@media (hover: hover) { .ob-continue:hover { transform: scale(1.04); background: var(--accent-primary-hover); } }
-.ob-continue i { font-size: var(--fs-title-m); }
-
 /* Add to playlist */
 .add-to-playlist {
   position: fixed;
@@ -3166,13 +3031,6 @@ body.kb-open .player { display: none !important; }
   .modal-row { flex-direction: column; }
   .cover-upload-area { width: 100px; height: 100px; }
 
-  /* Onboarding */
-  .ob-inner { padding: 32px 16px 100px; }
-  .ob-title { font-size: 26px; }
-  .ob-artist { width: 90px; }
-  .ob-avatar { width: 82px; height: 82px; }
-  .ob-grid { gap: 12px; }
-
   /* ══ PULL TO REFRESH ══ */
   .ptr-container {
     position: relative;
@@ -3931,8 +3789,8 @@ body.kb-open .player { display: none !important; }
   --z-nav:     200;    /* barre du bas, menu utilisateur */
   --z-drawer:  300;    /* tiroir latéral (300 voile, 301 panneau) */
   --z-modal:   1000;   /* modales, feuilles d'action */
-  --z-full:    9999;   /* lecteur plein écran, onboarding, toasts */
-  --z-ghost:   10000;  /* pochette partagée, pied d'onboarding */
+  --z-full:    9999;   /* lecteur plein écran, choix des artistes, toasts */
+  --z-ghost:   10000;  /* pochette partagée */
   --z-layer-1: 10001;  /* transitions */
   --z-layer-2: 10020;  /* feuilles du lecteur */
   --z-layer-3: 10030;  /* création de playlist, radio, ajout, file d'attente */
@@ -5410,36 +5268,6 @@ document.addEventListener('keydown', e => {
       <button class="modal-btn cancel" onclick="closeCsvImportModal()">Annuler</button>
       <button class="modal-btn submit" id="csvImportSubmit" onclick="importCsvFiles()">Importer</button>
     </div>
-  </div>
-</div>
-
-<!-- ── ONBOARDING OVERLAY ── -->
-<div class="onboarding hidden" id="onboarding">
-  <div class="ob-inner">
-    <div class="ob-logo">SEVENZ</div>
-    <h1 class="ob-title">Quels artistes tu kiffes ?</h1>
-    <p class="ob-sub">Sélectionne tes artistes préférés — on va personnaliser ta découverte musicale</p>
-    <div class="ob-progress-bar">
-      <i class="ti ti-music" style="font-size:16px"></i>
-      <span id="obCount" class="ob-count">0</span>
-      <span>sélectionné<span id="obPlural"></span></span>
-      <span style="color:rgba(255,255,255,0.3)">·</span>
-      <span id="obHint" style="font-size:13px">Choisis au moins 5 pour continuer</span>
-    </div>
-    <div class="ob-search">
-      <i class="ti ti-search"></i>
-      <input type="text" id="obSearchInput" placeholder="Cherche un autre artiste"
-             onkeydown="if(event.key==='Enter'){event.preventDefault();obRunSearch();}">
-      <button class="ob-search-go" onclick="obRunSearch()">Chercher</button>
-    </div>
-    <div class="ob-search-status" id="obSearchStatus"></div>
-    <div class="ob-grid" id="obGrid"></div>
-  </div>
-  <div class="ob-footer">
-    <button class="ob-skip" onclick="skipOnboarding()">Passer pour l'instant</button>
-    <button class="ob-continue hidden" id="obContinue" onclick="finishOnboarding()">
-      C'est parti <i class="ti ti-arrow-right"></i>
-    </button>
   </div>
 </div>
 
@@ -11377,8 +11205,8 @@ function renderLibraryView(filter=libraryFilter){
   // Récence = dernière écoute (historique, du plus récent au plus ancien).
   const lastPlayed=pred=>{ for(const h of history) if(pred(h)) return h.playedAt||1; return 0; };
   const artists=[], seen=new Set();
-  history.forEach(t=>{const n=cleanArtistName(t.channel);if(t.channel&&!seen.has(n)){seen.add(n);artists.push({name:n,thumb:t.thumb})}});
-  lsParse('sevenz_followed_artists',[]).forEach(n=>{if(n&&!seen.has(n)){seen.add(n);const t=[...S.favorites,...history].find(x=>x.channel===n||cleanArtistName(x.channel)===n);artists.push({name:n,thumb:t?.thumb||''})}});
+  history.forEach(t=>{const n=cleanArtistName(t.channel);if(t.channel&&!seen.has(_spKey(n))){seen.add(_spKey(n));artists.push({name:n,thumb:t.thumb})}});
+  lsParse('sevenz_followed_artists',[]).forEach(n=>{if(n&&!seen.has(_spKey(n))){seen.add(_spKey(n));const t=[...S.favorites,...history].find(x=>x.channel===n||cleanArtistName(x.channel)===n);artists.push({name:n,thumb:homeArtistPic(n)||t?.thumb||''})}});
   const albums=libraryAlbums(history);
   const me=(typeof _currentUser!=='undefined'&&_currentUser)?(_currentUser.displayName?.split(' ')[0]||_currentUser.email?.split('@')[0]||''):'';
   let items=[];
@@ -11400,7 +11228,7 @@ function renderLibraryView(filter=libraryFilter){
   };
   const body=document.getElementById('libraryBody');
   body.classList.toggle('grid',grid);
-  const addRow=(filter==='all'||filter==='artists')&&!query?`<div class="mobile-library-item lib-add" onclick="navigateTo('search')"><div class="mobile-library-cover artist add"><i class="ti ti-plus"></i></div><div class="mobile-library-copy"><strong>Ajouter des artistes</strong></div></div>`:'';
+  const addRow=(filter==='all'||filter==='artists')&&!query?`<div class="mobile-library-item lib-add" role="button" tabindex="0" onclick="openArtistPicker()"><div class="mobile-library-cover artist add"><i class="ti ti-plus"></i></div><div class="mobile-library-copy"><strong>Ajouter des artistes</strong></div></div>`:'';
   const real=items.filter(i=>i.type!=='liked');
   body.innerHTML=(items.length?items.map((item,i)=>`<div class="mobile-library-item" data-i="${i}" onclick="if(libPressConsumed())return;${item.action}" oncontextmenu="event.preventDefault();openLibraryItemMenu(+this.dataset.i)" ontouchstart="libPressStart(this)" ontouchmove="libPressEnd()" ontouchend="libPressEnd()" ontouchcancel="libPressEnd()">${cover(item)}<div class="mobile-library-copy"><strong>${esc(item.name)}</strong><span>${pins.has(item.key)?'<i class="ti ti-pin-filled lib-pinned" aria-label="Épinglé"></i>':''}<em>${esc(filter==='all'?item.meta:item.meta.replace(/^(Playlist|Album) • /,''))}</em></span></div></div>`).join(''):'')
     +(!real.length&&filter!=='all'&&filter!=='playlists'?`<div class="empty-state">${query?'Aucun résultat dans ta bibliothèque':filter==='artists'?'Les artistes que tu écoutes ou suis apparaîtront ici':'Les albums que tu ajoutes ou écoutes apparaîtront ici'}</div>`:'')
@@ -11421,16 +11249,16 @@ function showAlbumsView()    { navigateTo('albums'); }
 // ── ARTISTS VIEW ──────────────────────────────────────────────────
 function renderArtistsView() {
   const history = lsParse('sevenz_history', []);
-  const onboarded = lsParse('sevenz_liked_artists', []);
+  const followed = lsParse('sevenz_followed_artists', []);
 
-  // Construire la liste unique d'artistes depuis historique + onboarding
+  // Construire la liste unique d'artistes depuis historique + artistes suivis
   const seen = new Set();
   const artists = [];
   [...history].forEach(t => {
-    if (t.channel && !seen.has(t.channel)) { seen.add(t.channel); artists.push({ name: t.channel, thumb: t.thumb }); }
+    if (t.channel && !seen.has(_spKey(t.channel))) { seen.add(_spKey(t.channel)); artists.push({ name: t.channel, thumb: t.thumb }); }
   });
-  onboarded.forEach(a => {
-    if (!seen.has(a.name)) { seen.add(a.name); artists.push({ name: a.name, thumb: null, grad: a.grad }); }
+  followed.forEach(name => {
+    if (!seen.has(_spKey(name))) { seen.add(_spKey(name)); artists.push({ name, thumb: homeArtistPic(name) }); }
   });
 
   const grid = document.getElementById('artistsGrid');
@@ -11445,7 +11273,7 @@ function renderArtistsView() {
     const initial = a.name.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
     const bg = a.thumb
       ? `background-image:url('${cssUrl(a.thumb)}'); background-size:cover; background-position:center; background-repeat:no-repeat;`
-      : `background:${a.grad ? 'linear-gradient(135deg,#'+a.grad+')' : 'linear-gradient(135deg,var(--accent-primary),var(--accent-secondary))'}`;
+      : 'background:linear-gradient(135deg,var(--accent-primary),var(--accent-secondary))';
     return `<div class="playlist-card" onclick="openArtistEncoded('${attrEnc(a.name)}')">
       <div class="playlist-cover is-artist" style="${bg}">
         ${a.thumb ? '' : `<span style="font-size:32px;font-weight:800;color:rgba(255,255,255,0.9);position:relative;z-index:1">${initial}</span>`}
@@ -11461,11 +11289,11 @@ async function renderAlbumsView() {
   const grid = document.getElementById('albumsGrid');
   grid.innerHTML = '<div style="padding:40px;text-align:center;color:var(--gray)"><i class="ti ti-loader" style="font-size:28px"></i><br><br>Chargement…</div>';
 
-  // Construire une recherche d'albums basée sur les artistes likés/historique
-  const likedArtists = lsParse('sevenz_liked_artists', []);
+  // Construire une recherche d'albums basée sur les artistes suivis ou l'historique
+  const followed = lsParse('sevenz_followed_artists', []);
   const history = lsParse('sevenz_history', []);
 
-  let seedArtist = likedArtists[0]?.name || history[0]?.channel;
+  let seedArtist = followed[0] || history[0]?.channel;
   const query = seedArtist ? `${seedArtist} album` : 'albums musique 2024';
 
   try {
@@ -12508,7 +12336,7 @@ function toggleFollowArtist(name) {
   let arr = lsParse('sevenz_followed_artists', []);
   const wasFollowing = arr.includes(name);
   arr = wasFollowing ? arr.filter(a => a !== name) : arr.concat([name]);
-  try { localStorage.setItem('sevenz_followed_artists', JSON.stringify(arr)); } catch (e) {}
+  setFollowedArtists(arr);
   if (typeof syncFollowButtons === 'function') syncFollowButtons(name);
   if (typeof showToast === 'function') showToast(wasFollowing ? `Tu n’es plus abonné·e à ${name}` : `Tu es abonné·e à ${name}`, 'success');
 }
@@ -13875,337 +13703,6 @@ document.querySelector('.nav-item[data-page="home"]')?.addEventListener('click',
   document.getElementById('searchResults').innerHTML = '';
 });
 
-// ── ONBOARDING ────────────────────────────────────────────────────
-
-const ARTIST_DB = [
-  // Hip-Hop FR
-  { name:'NTM',           genre:'hiphop-fr',  grad:'#e91e63,#9c27b0' },
-  { name:'Ninho',         genre:'hiphop-fr',  grad:'#9c27b0,#3f51b5' },
-  { name:'Hamza',         genre:'hiphop-fr',  grad:'#673ab7,#1a237e' },
-  { name:'PLK',           genre:'hiphop-fr',  grad:'#3f51b5,#1565c0' },
-  { name:'PNL',           genre:'hiphop-fr',  grad:'#37474f,#1b1b1e' },
-  { name:'Vald',          genre:'hiphop-fr',  grad:'#4a148c,#1a237e' },
-  { name:'Nekfeu',        genre:'hiphop-fr',  grad:'#1565c0,#004d40' },
-  { name:'Damso',         genre:'hiphop-fr',  grad:'#880e4f,#4a148c' },
-  { name:'Freeze Corleone',genre:'hiphop-fr', grad:'#212121,#37474f' },
-  { name:'Kekra',         genre:'hiphop-fr',  grad:'#1a237e,#212121' },
-  { name:'Lomepal',       genre:'hiphop-fr',  grad:'#0277bd,#01579b' },
-  { name:'Orelsan',       genre:'hiphop-fr',  grad:'#558b2f,#1b5e20' },
-  // Drill / Trap FR
-  { name:'Gazo',          genre:'drill-fr',   grad:'#b71c1c,#c62828' },
-  { name:'SDM',           genre:'drill-fr',   grad:'#e65100,#bf360c' },
-  { name:'Sch',           genre:'drill-fr',   grad:'#263238,#1b1b1e' },
-  { name:'Soso Maness',   genre:'trap-fr',    grad:'#f57f17,#e65100' },
-  { name:'Alonzo',        genre:'trap-fr',    grad:'#1a237e,#311b92' },
-  // Afro / RnB FR
-  { name:'Tiakola',       genre:'afro-fr',    grad:'#1b5e20,#004d40' },
-  { name:'Niska',         genre:'afro-fr',    grad:'#ff6f00,#e65100' },
-  { name:'Aya Nakamura',  genre:'pop-fr',     grad:'#c62828,#ad1457', img:'https://cdn-images.dzcdn.net/images/artist/c8bca3e6aed3da8de8cbe0edd91bc156/500x500-000000-80-0-0.jpg' },
-  { name:'Angèle',        genre:'pop-fr',     grad:'#6a1b9a,#4a148c' },
-  { name:'Stromae',       genre:'electro-fr', grad:'#0277bd,#1565c0' },
-  // Rap US
-  { name:'Drake',         genre:'hiphop-us',  grad:'#004d40,#006064', img:'https://upload.wikimedia.org/wikipedia/commons/thumb/2/28/Drake_July_2016.jpg/330px-Drake_July_2016.jpg' },
-  { name:'Travis Scott',  genre:'trap-us',    grad:'#33691e,#1b5e20' },
-  { name:'Kendrick Lamar',genre:'hiphop-us',  grad:'#bf360c,#b71c1c' },
-  { name:'J. Cole',       genre:'hiphop-us',  grad:'#4e342e,#3e2723' },
-  { name:'Future',        genre:'trap-us',    grad:'#01579b,#0d47a1' },
-  { name:'Lil Baby',      genre:'trap-us',    grad:'#0d47a1,#1a237e' },
-  { name:'A$AP Rocky',    genre:'hiphop-us',  grad:'#212121,#263238' },
-  { name:'Tyler, the Creator', genre:'hiphop-us', grad:'#33691e,#558b2f' },
-  { name:'Playboi Carti', genre:'trap-us',    grad:'#b71c1c,#880e4f' },
-  { name:'Kanye West',    genre:'hiphop-us',  grad:'#37474f,#263238' },
-  { name:'21 Savage',     genre:'trap-us',    grad:'#212121,#1a237e' },
-  { name:'Gunna',         genre:'trap-us',    grad:'#1a237e,#311b92' },
-  // RnB / Soul
-  { name:'The Weeknd',    genre:'rnb',        grad:'#b71c1c,#880e4f' },
-  { name:'Frank Ocean',   genre:'rnb-soul',   grad:'#01579b,#004d40' },
-  { name:'SZA',           genre:'rnb',        grad:'#880e4f,#ad1457' },
-  { name:'Daniel Caesar', genre:'rnb',        grad:'#1b5e20,#33691e' },
-  { name:'Giveon',        genre:'rnb',        grad:'#1565c0,#0d47a1' },
-  // Pop
-  { name:'Rihanna',       genre:'pop-rnb',    grad:'#c62828,#b71c1c' },
-  { name:'Beyoncé',       genre:'pop-rnb',    grad:'#f57f17,#e65100' },
-  { name:'Doja Cat',      genre:'pop-rnb',    grad:'#ad1457,#880e4f' },
-  { name:'Billie Eilish', genre:'pop-alt',    grad:'#1b5e20,#004d40' },
-  // Electro
-  { name:'Daft Punk',     genre:'electro',    grad:'#e65100,#bf360c' },
-  { name:'David Guetta',  genre:'electro',    grad:'#0d47a1,#1565c0' },
-  { name:'Disclosure',    genre:'electro',    grad:'#004d40,#006064' },
-  // Afro
-  { name:'Burna Boy',     genre:'afro',       grad:'#e65100,#bf360c' },
-  { name:'WizKid',        genre:'afro',       grad:'#1b5e20,#33691e' },
-  { name:'Davido',        genre:'afro',       grad:'#f57f17,#ff6f00' },
-  { name:'Rema',          genre:'afro',       grad:'#004d40,#1b5e20' },
-  // Soul / Jazz
-  { name:'Jorja Smith',   genre:'soul',       grad:'#558b2f,#33691e' },
-  { name:'Amy Winehouse', genre:'soul',       grad:'#4e342e,#3e2723' },
-  { name:'H.E.R.',        genre:'rnb',        grad:'#4a148c,#311b92' },
-];
-
-const GENRE_ADJ = {
-  'hiphop-fr':  ['drill-fr','trap-fr','afro-fr','hiphop-us'],
-  'drill-fr':   ['hiphop-fr','trap-us','afro-fr'],
-  'trap-fr':    ['hiphop-fr','afro-fr','trap-us'],
-  'afro-fr':    ['afro','rnb','pop-fr','hiphop-fr'],
-  'hiphop-us':  ['trap-us','rnb','hiphop-fr'],
-  'trap-us':    ['hiphop-us','drill-fr','rnb'],
-  'rnb':        ['soul','pop-rnb','hiphop-us','rnb-soul'],
-  'rnb-soul':   ['rnb','soul','pop-rnb'],
-  'soul':       ['rnb','rnb-soul'],
-  'pop-fr':     ['afro-fr','electro-fr','pop-rnb'],
-  'pop-rnb':    ['rnb','pop-fr','soul'],
-  'pop-alt':    ['pop-rnb','electro','soul'],
-  'electro':    ['electro-fr','pop-rnb'],
-  'electro-fr': ['pop-fr','electro'],
-  'afro':       ['afro-fr','rnb'],
-};
-
-// Initial set: 2-3 artistes par genre majeur
-// Catalogue élargi : la liste d'origine ne couvrait que rap / trap / R&B / afro,
-// si bien qu'un auditeur de rock ou de variété n'avait littéralement rien à
-// choisir. Les photos viennent de Deezer au rendu (obHydratePhotos).
-const ARTIST_DB_EXTRA = [
-  // Rock
-  { name:'Nirvana',            genre:'rock',       grad:'#455a64,#212121' },
-  { name:'Queen',              genre:'rock',       grad:'#c62828,#4a148c' },
-  { name:'Téléphone',          genre:'rock',       grad:'#ef6c00,#b71c1c' },
-  { name:'Radiohead',          genre:'rock',       grad:'#37474f,#263238' },
-  { name:'Noir Désir',         genre:'rock',       grad:'#212121,#4e342e' },
-  { name:'Arctic Monkeys',     genre:'rock',       grad:'#455a64,#1b1b1e' },
-  // Années 80 / new wave
-  { name:'Bronski Beat',       genre:'80s',        grad:'#d81b60,#5e35b1' },
-  { name:'Depeche Mode',       genre:'80s',        grad:'#263238,#6a1b9a' },
-  { name:'New Order',          genre:'80s',        grad:'#0277bd,#311b92' },
-  { name:'Soft Cell',          genre:'80s',        grad:'#ad1457,#4a148c' },
-  { name:'Indochine',          genre:'80s',        grad:'#1a237e,#b71c1c' },
-  { name:'The Cure',           genre:'80s',        grad:'#212121,#880e4f' },
-  // Chanson française
-  { name:'Jacques Brel',       genre:'chanson-fr', grad:'#5d4037,#3e2723' },
-  { name:'Édith Piaf',         genre:'chanson-fr', grad:'#4e342e,#212121' },
-  { name:'Serge Gainsbourg',   genre:'chanson-fr', grad:'#455a64,#263238' },
-  { name:'Francis Cabrel',     genre:'chanson-fr', grad:'#33691e,#1b5e20' },
-  { name:'Véronique Sanson',   genre:'chanson-fr', grad:'#6a1b9a,#4a148c' },
-  // Pop internationale
-  { name:'Michael Jackson',    genre:'pop-inter',  grad:'#212121,#b71c1c' },
-  { name:'Dua Lipa',           genre:'pop-inter',  grad:'#ad1457,#6a1b9a' },
-  { name:'Coldplay',           genre:'pop-inter',  grad:'#0277bd,#00838f' },
-  { name:'Taylor Swift',       genre:'pop-inter',  grad:'#8e24aa,#c2185b' },
-  { name:'ABBA',               genre:'pop-inter',  grad:'#f9a825,#ef6c00' },
-  // Metal
-  { name:'Metallica',          genre:'metal',      grad:'#212121,#424242' },
-  { name:'Rammstein',          genre:'metal',      grad:'#b71c1c,#212121' },
-  { name:'Gojira',             genre:'metal',      grad:'#1b5e20,#212121' },
-  // Jazz
-  { name:'Miles Davis',        genre:'jazz',       grad:'#1a237e,#263238' },
-  { name:'John Coltrane',      genre:'jazz',       grad:'#4e342e,#212121' },
-  { name:'Nina Simone',        genre:'jazz',       grad:'#4a148c,#311b92' },
-  // Latino
-  { name:'Bad Bunny',          genre:'latino',     grad:'#f9a825,#e65100' },
-  { name:'Rosalía',            genre:'latino',     grad:'#c2185b,#6a1b9a' },
-  // Reggae
-  { name:'Bob Marley',         genre:'reggae',     grad:'#2e7d32,#f9a825' },
-  { name:'Alpha Blondy',       genre:'reggae',     grad:'#f57f17,#1b5e20' },
-];
-
-const INITIAL_GENRES = ['rock','pop-inter','chanson-fr','hiphop-fr','80s','pop-fr','rnb','electro','metal','soul','jazz','hiphop-us','afro','latino','reggae'];
-const INITIAL_PER_GENRE = 2;
-
-let obVisible = new Set();  // names currently in grid
-let obSelected = new Set(); // selected names
-
-function obAllArtists() { return ARTIST_DB.concat(ARTIST_DB_EXTRA); }
-
-function obInitialArtists() {
-  const result = [];
-  const all = obAllArtists();
-  for (const genre of INITIAL_GENRES) {
-    const pool = all.filter(a => a.genre === genre);
-    const picked = pool.slice(0, INITIAL_PER_GENRE);
-    picked.forEach(a => { if (!obVisible.has(a.name)) { obVisible.add(a.name); result.push(a); } });
-  }
-  return result;
-}
-
-function obRevealRelated(clickedArtist) {
-  const relatedGenres = [clickedArtist.genre, ...(GENRE_ADJ[clickedArtist.genre] || [])];
-  const candidates = ARTIST_DB.filter(a =>
-    relatedGenres.includes(a.genre) && !obVisible.has(a.name)
-  );
-  // Pick up to 5 new ones
-  const newOnes = candidates.slice(0, 5);
-  newOnes.forEach(a => obVisible.add(a.name));
-  return newOnes;
-}
-
-// obFetchThumb supprimé — les avatars utilisent les dégradés + initiales (économie de quota)
-
-function obRenderArtist(artist, delay = 0) {
-  const isSelected = obSelected.has(artist.name);
-  const initials = artist.name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
-  const card = document.createElement('div');
-  // ob-anim déclenche l'animation UNE seule fois, puis est retirée → aucun reflow ne la rejoue
-  card.className = 'ob-artist ob-anim' + (isSelected ? ' selected' : '');
-  card.dataset.name = artist.name;
-  card.style.animationDelay = delay + 'ms';
-  const bgStyle = artist.img
-    ? `background-image:url('${cssUrl(artist.img)}'); background-size:cover; background-position:center; background-repeat:no-repeat;`
-    : `background:linear-gradient(135deg,#${artist.grad})`;
-  card.innerHTML = `
-    <div class="ob-avatar" style="${bgStyle}">
-      <span class="ob-check"><i class="ti ti-check"></i></span>
-      ${artist.img ? '' : `<span class="ob-initials" style="position:relative;z-index:0">${initials}</span>`}
-    </div>
-    <div class="ob-artist-name">${esc(artist.name)}</div>
-  `;
-
-  // Retire la classe d'animation dès qu'elle est terminée
-  card.addEventListener('animationend', () => card.classList.remove('ob-anim'), { once: true });
-
-  card.addEventListener('click', () => obToggleArtist(artist, card));
-
-  return card;
-}
-
-function obToggleArtist(artist, card) {
-  const wasSelected = obSelected.has(artist.name);
-  if (wasSelected) {
-    obSelected.delete(artist.name);
-    card.classList.remove('selected');
-  } else {
-    obSelected.add(artist.name);
-    card.classList.add('selected');
-
-    // Révèle les artistes similaires SANS toucher aux cartes existantes
-    const newOnes = obRevealRelated(artist);
-    const grid = document.getElementById('obGrid');
-    newOnes.forEach((a, idx) => {
-      const el = obRenderArtist(a, idx * 70);
-      // Marque visuellement comme "nouveau"
-      const badge = document.createElement('span');
-      badge.className = 'ob-new-badge';
-      badge.textContent = 'NEW';
-      el.querySelector('.ob-avatar').appendChild(badge);
-      grid.appendChild(el);
-    });
-  }
-  obUpdateCount();
-}
-
-function obUpdateCount() {
-  const n = obSelected.size;
-  document.getElementById('obCount').textContent = n;
-  document.getElementById('obCount').classList.toggle('ready', n >= 5);
-  document.getElementById('obPlural').textContent = n > 1 ? 's' : '';
-  document.getElementById('obHint').textContent = n >= 5
-    ? 'Tu peux continuer'
-    : `Choisis encore ${5 - n} artiste${5 - n > 1 ? 's' : ''}`;
-  document.getElementById('obContinue').classList.toggle('hidden', n < 5);
-}
-
-function finishOnboarding() {
-  const known = obAllArtists().filter(a => obSelected.has(a.name));
-  const extra = [...obSelected]
-    .filter(n => !known.some(a => a.name === n))
-    .map(n => ({ name: n, genre: 'custom', grad: '#5e35b1,#1a237e', img: _obPhotos[n] || null }));
-  const likedArtists = known.map(a => ({ ...a, img: _obPhotos[a.name] || a.img || null })).concat(extra);
-  localStorage.setItem('sevenz_liked_artists', JSON.stringify(likedArtists));
-  localStorage.setItem('sevenz_onboarded', '1');
-  const overlay = document.getElementById('onboarding');
-  overlay.classList.add('closing');
-  setTimeout(() => { overlay.classList.add('hidden'); try { navigateTo('home'); } catch(e) {} }, 400);
-  // Reload trending with new artist prefs
-  loadTrending();
-}
-
-function skipOnboarding() {
-  localStorage.setItem('sevenz_onboarded', '1');
-  document.getElementById('onboarding').classList.add('hidden');
-  try { navigateTo('home'); } catch(e) {}
-}
-
-// Photos récupérées chez Deezer : sur 53 entrées d'origine, 2 seulement avaient
-// une image — le reste s'affichait en dégradé avec des initiales.
-const _obPhotos = {};
-
-async function obHydratePhotos(names) {
-  const missing = names.filter(n => !(n in _obPhotos));
-  if (!missing.length) return;
-  try {
-    const res = await fetch(`${PROXY_URL}/deezer/artists?names=${encodeURIComponent(missing.join('|'))}`);
-    if (!res.ok) return;
-    const { artists } = await res.json();
-    (artists || []).forEach(a => {
-      const key = a.query || a.name;
-      if (!key) return;
-      _obPhotos[key] = a.picture || null;
-      if (!a.picture) return;
-      const card = document.querySelector(`.ob-artist[data-name="${CSS.escape(key)}"] .ob-avatar`);
-      if (!card) return;
-      card.style.backgroundImage = `url('${cssUrl(a.picture)}')`;
-      card.style.backgroundSize = 'cover';
-      card.style.backgroundPosition = 'center';
-      const initials = card.querySelector('.ob-initials');
-      if (initials) initials.remove();
-    });
-  } catch (e) {
-    console.warn('[Onboarding] photos indisponibles', e.message);
-  }
-}
-
-// Recherche explicite (bouton ou Entrée) : jamais pendant la frappe.
-async function obRunSearch() {
-  const input = document.getElementById('obSearchInput');
-  const status = document.getElementById('obSearchStatus');
-  const q = input.value.trim();
-  if (!q) { input.focus(); return; }
-
-  status.textContent = 'Recherche…';
-  try {
-    const res = await fetch(`${PROXY_URL}/deezer/artists?search=${encodeURIComponent(q)}&limit=6`);
-    if (!res.ok) throw new Error('recherche indisponible');
-    const { artists } = await res.json();
-    const found = (artists || []).filter(a => a.name);
-    if (!found.length) { status.textContent = `Aucun artiste pour « ${q} »`; return; }
-
-    // Le serveur classe du plus pertinent au moins pertinent. On insère dans un
-    // fragment puis en tête, sinon insertBefore() inverserait ce classement.
-    const grid = document.getElementById('obGrid');
-    const frag = document.createDocumentFragment();
-    let added = 0;
-    found.forEach(a => {
-      if (obVisible.has(a.name)) return;
-      obVisible.add(a.name);
-      _obPhotos[a.name] = a.picture || null;
-      frag.appendChild(obRenderArtist({ name: a.name, genre: 'custom', grad: '#5e35b1,#1a237e', img: a.picture }, added * 40));
-      added++;
-    });
-    grid.insertBefore(frag, grid.firstChild);
-    status.textContent = added
-      ? `${added} artiste${added > 1 ? 's' : ''} ajouté${added > 1 ? 's' : ''} en haut de la liste`
-      : 'Ces artistes sont déjà dans la liste';
-    input.value = '';
-  } catch (e) {
-    status.textContent = 'Recherche indisponible, réessaie';
-  }
-}
-
-function initOnboarding() {
-  if (localStorage.getItem('sevenz_onboarded')) return;
-  const overlay = document.getElementById('onboarding');
-  // 'closing' pose une animation `forwards` qui fige l'opacité à 0. Posée par
-  // finishOnboarding(), elle n'était jamais retirée : un deuxième passage dans
-  // la même session (invité qui crée un compte) rouvrait l'onboarding
-  // totalement transparent — un calque plein écran, sans croix ni clic-fond,
-  // qui bloquait l'app entière. Toujours repartir d'un état propre.
-  overlay.classList.remove('closing', 'hidden');
-  const grid = document.getElementById('obGrid');
-  // Sinon chaque réaffichage empile une deuxième série d'artistes.
-  grid.innerHTML = '';
-  const artists = obInitialArtists();
-  artists.forEach((a, i) => grid.appendChild(obRenderArtist(a, i * 40)));
-  obHydratePhotos(artists.map(a => a.name));
-}
-
 // ── Filtre non-musique ────────────────────────────────────────────
 const AI_KEYWORDS = [
   'suno', 'udio', 'mureka', 'boomy', 'aiva', 'soundraw', 'beatoven',
@@ -14310,12 +13807,11 @@ const smartPlaylists = [];
 function getTopArtists(limit = 3) {
   const history = lsParse('sevenz_history', []);
   const favs = lsParse('sevenz_favs', []);
-  const likedArtists = lsParse('sevenz_liked_artists', []);
   const counts = {};
   [...history, ...favs].forEach(t => {
     if (t.channel) counts[t.channel] = (counts[t.channel] || 0) + 1;
   });
-  likedArtists.forEach(a => { if (a.name) counts[a.name] = (counts[a.name] || 0) + 0.5; });
+  lsParse('sevenz_followed_artists', []).forEach(n => { counts[n] = (counts[n] || 0) + 0.5; });
   return Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([name]) => name);
 }
 
@@ -14909,6 +14405,9 @@ function buildRadioStations() {
     artistCount[t.channel] = (artistCount[t.channel] || 0) + 1;
     if (!artistThumb[t.channel] && t.thumb) artistThumb[t.channel] = t.thumb;
   });
+  // Artistes suivis ensuite : sans écoute, ce sont eux qui font les radios.
+  const known = new Set(Object.keys(artistCount).map(n => radioKeyPart(cleanArtistName(n))));
+  lsParse('sevenz_followed_artists', []).forEach(n => { if (!known.has(radioKeyPart(n))) artistCount[n] = 0; });
   return Object.entries(artistCount)
     .filter(([artist]) => !(typeof isArtistBlocked === 'function' && isArtistBlocked(artist)))
     .sort((a, b) => b[1] - a[1])
@@ -16186,7 +15685,7 @@ function loadHomeExtras() {
 }
 
 // La miniature d'historique est la pochette d'UN titre ; la photo d'artiste dit
-// mieux de quoi parle la radio. Endpoint batché, déjà utilisé par l'onboarding,
+// mieux de quoi parle la radio. Endpoint batché, déjà utilisé par le choix des artistes,
 // caché 24 h côté serveur. Purement additif : si ça échoue, la carte garde son
 // fond initial.
 async function hydrateRadioPhotos(radios) {
@@ -16895,12 +16394,6 @@ document.addEventListener('DOMContentLoaded', initMobileGestures);
 document.addEventListener('DOMContentLoaded', () => window.initNowPlayingSwipe?.());
 document.addEventListener('DOMContentLoaded', () => window.initMiniPlayerSwipe?.());
 
-// Afficher l'onboarding aux nouveaux visiteurs même sans connexion Firebase.
-// initOnboarding() s'auto-protège via le flag `sevenz_onboarded`, donc c'est
-// sans effet pour un utilisateur déjà passé par là.
-// L'onboarding est désormais déclenché APRÈS la porte de connexion (resolveStartupGate),
-// pour que l'écran « connexion / invité » apparaisse en premier au 1er lancement.
-
 // Wake up Render server silently on load (free tier sleeps after 15 min inactivity)
 // Ping silencieux sans bloquer l'interface
 document.addEventListener('DOMContentLoaded', () => {
@@ -17237,6 +16730,7 @@ function showToast(message, type = 'success', opts) {
 // de faire autre chose. Renvoie true si une couche a été fermée.
 function closeTopLayer() {
   const layers = [
+    ['artistPicker',        'open',   () => closeArtistPicker()],
     // Menu « ⋯ » (z-index 10040) : au-dessus de tout le reste, y compris du
     // lecteur plein écran, de Transitions et du panneau de file d'attente.
     ['wrapStory',           'open',   () => closeWrapStory()],
@@ -17339,15 +16833,15 @@ let _explicitAuthFlow = false;
 
 function initFirebase() {
   const cfg = window.APP_CONFIG?.firebase;
-  if (!cfg?.apiKey) { resolveStartupGate(null); return; } // pas de Firebase → onboarding direct
+  if (!cfg?.apiKey) { resolveStartupGate(null); return; } // pas de Firebase → invité
   firebase.initializeApp(cfg);
   _auth = firebase.auth();
   _db = firebase.firestore();
 
   // WebView / popup bloquée : la connexion Google repasse par une redirection.
   // Le résultat revient ici, au retour sur l'app.
-  _auth.getRedirectResult()
-    .then(result => { if (result && result.user) finishGoogleLogin(result); })
+  const redirect = _auth.getRedirectResult()
+    .then(result => { if (result && result.user) { joinAccount(result.user); return true; } })
     .catch(e => { if (e && e.code && e.code !== 'auth/no-auth-event') console.error('[Auth redirect]', e); });
 
   let _firstAuthCheck = true;
@@ -17360,8 +16854,10 @@ function initFirebase() {
     // voit l'app immédiatement, les playlists arrivent ensuite.
     try { updateUserUI(user); } catch (e) { console.error('[Auth UI]', e); }
     if (first) resolveStartupGate(user);
+    if (user && _authForced && !_explicitAuthFlow) closeAuthModal(true); // réponse arrivée après la minuterie de 5 s
 
-    if (user && !_explicitAuthFlow) {
+    // Au retour de Google, joinAccount() charge le compte : pas deux chargements à la fois.
+    if (user && !_explicitAuthFlow && !(first && await redirect)) {
       try { await loadFromCloud(user.uid); } catch (e) { console.error('[Auth load]', e); }
       startCloudWatch(user.uid);
     }
@@ -18528,7 +18024,13 @@ function playTrackById(id, title, channel, thumb) {
 }
 
 async function logOut() {
+  // Dernière modification pas encore partie : on l'envoie avant de fermer le compte, sans attendre plus de 2 s.
+  if (_syncTimer) await Promise.race([pushToCloud(), new Promise(r => setTimeout(r, 2000))]);
   await _auth.signOut();
+  _syncPending = false;
+  _spFollowSync.leave();
+  applyProfile({ playlists: {} });
+  localStorage.removeItem('sevenz_profile_pl');
   document.getElementById('userDropdown').style.display = 'none';
   showToast('Tu es déconnecté', 'info');
 }
@@ -18570,26 +18072,54 @@ function closeAuthModal(force = false) {
 function continueAsGuest() {
   localStorage.setItem('sevenz_guest', '1');
   closeAuthModal(true);
-  showToast('Mode invité — connecte-toi plus tard pour sauvegarder tes données');
-  maybeStartOnboarding();
+  askArtists(null);
+  // Pas par-dessus le choix des artistes : le message cacherait les bulles.
+  if (document.getElementById('artistPicker').hidden) showToast('Mode invité — connecte-toi plus tard pour sauvegarder tes données');
 }
 
-// Décide quoi afficher au tout premier lancement : porte de connexion sinon onboarding
+// Décide quoi afficher au tout premier lancement : porte de connexion, sinon choix des artistes
 let _startupResolved = false;
 function resolveStartupGate(user) {
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', () => resolveStartupGate(user), { once: true }); return; }
   if (_startupResolved) return;
   _startupResolved = true;
-  if (user || localStorage.getItem('sevenz_guest')) {
-    maybeStartOnboarding();
-  } else {
-    openAuthModal(true); // 1er lancement, pas connecté → on demande de se connecter
-  }
+  if (!user && localStorage.getItem('sevenz_guest')) askArtists(null);
+  // Connecté : loadFromCloud() pose la question une fois le compte lu.
+  if (!user && !localStorage.getItem('sevenz_guest')) openAuthModal(true); // 1er lancement, pas connecté → on demande de se connecter
   // Génération en arrière-plan de la playlist Discover Weekly si absente/périmée.
   setTimeout(() => { try { maybeGenerateDiscoverWeekly(); } catch(e) { console.error('[DiscoverWeekly]', e); } }, 100);
 }
 
-function maybeStartOnboarding() {
-  if (typeof initOnboarding === 'function') initOnboarding();
+// Choix des artistes : proposé une seule fois par compte (ou par appareil pour un invité), et
+// seulement à qui n'a encore rien. Compte illisible hors ligne : la question attend.
+// Réponses gardées ici : sevenz_onboarded (invité), sevenz_artists_asked (comptes de cet appareil).
+// Dans le compte, artistsAsked : false = créé, pas encore répondu ; absent = compte d'avant cet écran.
+function askArtists(uid, account = {}) {
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', () => askArtists(uid, account), { once: true }); return; }
+  if (uid ? account.artistsAsked : localStorage.getItem('sevenz_onboarded')) return;
+  const has = l => Array.isArray(l) && l.length > 0;
+  // Répondu ici sans que le compte l'ait encore noté, ou artistes déjà choisis avant l'inscription.
+  if (uid && (lsParse('sevenz_artists_asked', []).includes(uid) || has(lsParse('sevenz_followed_artists', [])))) { artistsAsked(); return; }
+  const old = uid ? [account.playlists, account.favorites, account.followedArtists, account.savedAlbums].some(has)
+    : [S.playlists, S.favorites, lsParse('sevenz_followed_artists', []), lsParse('sevenz_history', [])].some(has);
+  if (old && account.artistsAsked !== false) return;
+  openArtistPicker({ start: true });
+}
+function rememberAsked(uid) {
+  try {
+    if (uid) localStorage.setItem('sevenz_artists_asked', JSON.stringify([...new Set([...lsParse('sevenz_artists_asked', []), uid])]));
+    else localStorage.setItem('sevenz_onboarded', '1');
+  } catch (e) {}
+}
+function artistsAsked() {
+  const uid = _currentUser?.uid;
+  rememberAsked(uid);
+  if (uid) _db?.collection('users').doc(uid).set({ artistsAsked: true }, { merge: true }).catch(e => console.error('artistsAsked:', e));
+}
+// L'invité a maintenant un compte : s'il a déjà répondu, sa réponse le suit.
+function leaveGuest(uid) {
+  if (localStorage.getItem('sevenz_guest') && localStorage.getItem('sevenz_onboarded')) rememberAsked(uid);
+  localStorage.removeItem('sevenz_guest');
 }
 
 // ── Retours visuels du formulaire ───────────────────────────────────
@@ -18689,19 +18219,20 @@ function updateGoogleButtonAvailability() {
   if (div) div.style.display = ok ? '' : 'none';
 }
 
-async function finishGoogleLogin(result) {
-  const isNew = !!result.additionalUserInfo?.isNewUser;
+// Rattache l'appareil au compte : lecture, fusion avec la bibliothèque d'ici, puis choix des artistes au besoin.
+async function joinAccount(user, doc) {
   _explicitAuthFlow = true;
+  let account;
   try {
-    await handleNewLogin(result.user);
+    account = await handleNewLogin(user, doc);
   } catch (e) {
-    console.error('[Auth Google sync]', e);
+    console.error('[Auth sync]', e);
   } finally {
     _explicitAuthFlow = false;
   }
-  localStorage.removeItem('sevenz_guest');
   closeAuthModal(true);
-  if (isNew) { localStorage.removeItem('sevenz_onboarded'); initOnboarding(); }
+  leaveGuest(user.uid);
+  if (account) askArtists(user.uid, account);
 }
 
 async function loginWithGoogle() {
@@ -18717,12 +18248,13 @@ async function loginWithGoogle() {
         document.getElementById('authEmail')?.focus();
         return;
       }
+      _explicitAuthFlow = true; // avant la connexion : onAuthStateChanged part avant joinAccount()
       const g = await plugin.signInWithGoogle({ skipNativeAuth: true });
       const idToken = g?.credential?.idToken;
       const accessToken = g?.credential?.accessToken;
       if (!idToken && !accessToken) throw new Error('Aucun jeton renvoyé par Google');
       const cred = firebase.auth.GoogleAuthProvider.credential(idToken || null, accessToken || null);
-      await finishGoogleLogin(await _auth.signInWithCredential(cred));
+      await joinAccount((await _auth.signInWithCredential(cred)).user);
       return;
     }
 
@@ -18748,6 +18280,7 @@ async function loginWithGoogle() {
     console.error('[Auth Google]', e);
     setAuthError(authErrorMessage(e));
   } finally {
+    _explicitAuthFlow = false;
     setAuthBusy(false);
   }
 }
@@ -18782,11 +18315,11 @@ async function submitAuth() {
       ? await _auth.createUserWithEmailAndPassword(email, pwd)
       : await _auth.signInWithEmailAndPassword(email, pwd);
 
-    await handleNewLogin(result.user);
-    localStorage.removeItem('sevenz_guest');
+    const account = await handleNewLogin(result.user);
     closeAuthModal(true);
     if (isNew) showToast('Bienvenue sur SEVENZ');
-    if (isNew) { localStorage.removeItem('sevenz_onboarded'); initOnboarding(); }
+    leaveGuest(result.user.uid);
+    if (account) askArtists(result.user.uid, account);
   } catch (e) {
     // Email déjà pris pendant une inscription : on bascule sur l'onglet connexion,
     // email conservé, plutôt que de laisser l'utilisateur dans une impasse.
@@ -18831,26 +18364,36 @@ function toggleAuthPassword(btn, inputId) {
 }
 
 // ── FIRESTORE SYNC ──────────────────────────────────────────────────
-async function handleNewLogin(user) {
+// sevenz_lib_uid : compte dont cet appareil contient la bibliothèque. '' = connexion commencée, compte pas
+// encore lu : rien n'est envoyé d'ici là, sinon une bibliothèque vide ou étrangère écraserait celle du compte.
+const libUid = () => localStorage.getItem('sevenz_lib_uid');
+function setLibUid(uid) { try { localStorage.setItem('sevenz_lib_uid', uid); } catch (e) {} }
+// Document écrit en entier par l'app. Sans playlists, il ne porte qu'un profil ou une réponse isolée.
+const accountMade = doc => doc.exists && Array.isArray(doc.data().playlists);
+
+/** `doc` : le compte, s'il vient d'être lu. */
+async function handleNewLogin(user, doc) {
   if (!_db) return;
   const ref = _db.collection('users').doc(user.uid);
+  setLibUid('');
   const localPl   = lsParse('sevenz_playlists', []);
   const localFavs = lsParse('sevenz_favs', []);
   const localAlbums = lsParse('sevenz_saved_albums', []);
 
-  let doc;
   try {
-    doc = await ref.get();
+    doc ??= await ref.get();
+    if (doc.metadata?.fromCache) throw new Error('compte lu hors ligne');   // au mieux nos propres écritures
   } catch (e) {
-    // Hors ligne : on garde l'état local, la synchro repartira plus tard.
+    // Hors ligne : on garde l'état local ; l'écoute reprend la connexion au retour du réseau.
     console.error('[handleNewLogin]', e);
     showToast('Connecté — synchronisation en attente de réseau', 'info');
+    startCloudWatch(user.uid);
     return;
   }
 
-  if (!doc.exists) {
+  if (!accountMade(doc)) {
     // Compte tout neuf : ce qui existe en local devient le contenu du compte.
-    await ref.set({ playlists: localPl, favorites: localFavs, savedAlbums: localAlbums, updatedAt: Date.now() });
+    await ref.set({ playlists: localPl, favorites: localFavs, savedAlbums: localAlbums, artistsAsked: !!doc.data()?.artistsAsked, updatedAt: Date.now() }, { merge: true });
     S.playlists = localPl;
     S.favorites = localFavs;
     S.savedAlbums = localAlbums;
@@ -18903,23 +18446,41 @@ async function handleNewLogin(user) {
     S.playlists = S.playlists.map(pl => ({ ...pl, coverImage: savedCovers[pl.id] || pl.coverImage || null }));
   }
 
+  setLibUid(user.uid);
   savePlaylists();
   saveFavorites();
   storeSavedAlbums();
-  window.spBlockedFromCloud?.(user.uid, doc.exists ? doc.data().blockedArtists : []);
+  const account = doc.exists ? doc.data() : {};
+  applyProfile(account.profile);
+  window.spArtistsFromCloud?.(user.uid, account);
   renderPlaylistGrid?.();
   renderSidebarPlaylists?.();
   updateLikedCount?.();
   updateLikeButton?.();
   setTimeout(() => { try { maybeGenerateDiscoverWeekly(); } catch(e) { console.error('[DiscoverWeekly]', e); } }, 100);
   startCloudWatch(user.uid);
+  return accountMade(doc) ? account : { ...account, artistsAsked: account.artistsAsked || false };
+}
+
+/** Photo, bio et playlists du profil, telles que dans le compte. */
+function applyProfile(profile = {}) {
+  _profilePhotoBase64 = _profilePhotoSaved = profile.photoBase64 || null;
+  _profileBio = profile.bio || '';
+  setProfilePl(profile.playlists);
+  updateMobileDrawerUser?.();
+  if (!profile.photoBase64) return;
+  const av = document.getElementById('userAvatar');
+  if (av) av.innerHTML = `<img src="${esc(profile.photoBase64)}" style="width:100%;height:100%;border-radius:50%;object-fit:cover">`;
 }
 
 async function loadFromCloud(uid) {
   if (!_db) return;
   try {
     const doc = await _db.collection('users').doc(uid).get();
-    if (!doc.exists) { _albumsCloudUid = uid; window.spBlockedFromCloud?.(uid, []); return; }
+    if (doc.metadata?.fromCache) return;   // au mieux nos propres écritures : l'écoute apportera le vrai compte
+    // Connexion ou inscription coupée (réseau, app tuée) : elle reprend ici, avec la bibliothèque de l'appareil.
+    if (!accountMade(doc) || libUid() === '') { await joinAccount(_currentUser, doc); return; }
+    setLibUid(uid);
     const data = doc.data();
     const cloudPlaylists = data.playlists || [];
     const savedCovers = lsParse('sevenz_covers', {});
@@ -18927,23 +18488,16 @@ async function loadFromCloud(uid) {
     S.favorites = data.favorites || [];
     S.savedAlbums = mergeCloudAlbums(data.savedAlbums);
     _albumsCloudUid = uid;
-    window.spBlockedFromCloud?.(uid, data.blockedArtists);
+    window.spArtistsFromCloud?.(uid, data);
     savePlaylists();
     saveFavorites();
     storeSavedAlbums();
-    _profilePhotoBase64 = _profilePhotoSaved = data.profile?.photoBase64 || null;
-    _profileBio = data.profile?.bio || '';
-    if (data.profile?.playlists) setProfilePl(data.profile.playlists);
-    updateMobileDrawerUser?.();
-    // Appliquer la photo de profil custom si elle existe
-    if (data.profile?.photoBase64) {
-      const av = document.getElementById('userAvatar');
-      if (av) av.innerHTML = `<img src="${esc(data.profile.photoBase64)}" style="width:100%;height:100%;border-radius:50%;object-fit:cover">`;
-    }
+    applyProfile(data.profile);
     renderPlaylistGrid?.();
     renderSidebarPlaylists?.();
     updateLikedCount?.();
     updateLikeButton?.();
+    askArtists(uid, data);
     setTimeout(() => { try { maybeGenerateDiscoverWeekly(); } catch(e) { console.error('[DiscoverWeekly]', e); } }, 100);
   } catch(e) { console.error('loadFromCloud:', e); }
 }
@@ -18953,23 +18507,27 @@ let _syncPending = false;   // un envoi local est en attente : on n'écrase pas 
 let _applyingRemote = false; // on applique le cloud : ne pas le renvoyer (boucle entre appareils)
 let _cloudUnsub = null, _cloudWatchUid = null;
 function syncToCloud() {
-  if (!_currentUser || !_db || _applyingRemote) return;
+  if (!_currentUser || !_db || _applyingRemote || (libUid() !== null && libUid() !== _currentUser.uid)) return;
   clearTimeout(_syncTimer);
   _syncPending = true;
-  _syncTimer = setTimeout(() => {
-    const playlistsWithoutCovers = S.playlists.map(p => { const c={...p}; delete c.coverImage; return c; });
-    const albums = _albumsCloudUid === _currentUser.uid ? S.savedAlbums : null;
-    _db.collection('users').doc(_currentUser.uid).set({
-      playlists: playlistsWithoutCovers,
-      favorites: S.favorites,
-      ...(albums ? { savedAlbums: albums } : {}),
-      updatedAt: Date.now()
-    // merge : le même document porte le profil (bio, photo) — un set() nu l'effaçait.
-    }, { merge: true })
-      .then(() => { if (albums && albums === S.savedAlbums) setAlbumsDirty(false); })
-      .catch(e => { console.error('syncToCloud:', e); showToast('Synchronisation impossible : ' + (e.code || e.message), 'error'); })
-      .finally(() => { _syncPending = false; });
-  }, 1000);
+  _syncTimer = setTimeout(pushToCloud, 1000);
+}
+function pushToCloud() {
+  clearTimeout(_syncTimer);
+  _syncTimer = null;
+  if (!_currentUser) { _syncPending = false; return; }
+  const playlistsWithoutCovers = S.playlists.map(p => { const c={...p}; delete c.coverImage; return c; });
+  const albums = _albumsCloudUid === _currentUser.uid ? S.savedAlbums : null;
+  return _db.collection('users').doc(_currentUser.uid).set({
+    playlists: playlistsWithoutCovers,
+    favorites: S.favorites,
+    ...(albums ? { savedAlbums: albums } : {}),
+    updatedAt: Date.now()
+  // merge : le même document porte le profil (bio, photo) — un set() nu l'effaçait.
+  }, { merge: true })
+    .then(() => { if (albums && albums === S.savedAlbums) setAlbumsDirty(false); })
+    .catch(e => { console.error('syncToCloud:', e); showToast('Synchronisation impossible : ' + (e.code || e.message), 'error'); })
+    .finally(() => { _syncPending = false; });
 }
 
 // Synchro automatique : quand un autre appareil modifie le compte (import CSV,
@@ -18982,11 +18540,15 @@ function startCloudWatch(uid) {
   if (!_db || !uid || _cloudWatchUid === uid) return;
   stopCloudWatch();
   _cloudWatchUid = uid;
-  _cloudUnsub = _db.collection('users').doc(uid).onSnapshot(snap => {
+  // includeMetadataChanges : sans lui, « ce compte n'existe pas encore » lu hors ligne n'est jamais confirmé au retour du réseau.
+  _cloudUnsub = _db.collection('users').doc(uid).onSnapshot({ includeMetadataChanges: true }, snap => {
     // Nos propres écritures (pas encore confirmées) et l'état en cache : rien à appliquer.
-    if (!snap.exists || snap.metadata.hasPendingWrites || snap.metadata.fromCache) return;
+    if (snap.metadata.hasPendingWrites || snap.metadata.fromCache) return;
+    // Connexion restée en attente de réseau : le compte est enfin lisible, on la termine.
+    if (libUid() === '') { if (!_explicitAuthFlow) joinAccount(_currentUser, snap); return; }
+    if (!snap.exists) return;
     const data = snap.data();
-    window.spBlockedFromCloud?.(uid, data.blockedArtists);
+    window.spArtistsFromCloud?.(uid, data);
     if (_syncPending) return; // modif locale en cours d'envoi : elle gagne
     const cloudPl = data.playlists || [];
     const cloudFavs = data.favorites || [];
@@ -20223,7 +19785,7 @@ setInterval(async () => {
   // cassé, seule une mise à jour peut le réparer.
   function busy() {
     if (typeof S === 'object' && (S.isPlaying || S.audioLoading)) return true;
-    if (document.querySelector('.modal-overlay.active:not(#authModal), #plEdit.open, #plInfo.open, #plCover.open, #plCoverCreate.open, #cplName.open, #cplAdd.open')) return true;
+    if (document.querySelector('.modal-overlay.active:not(#authModal), #plEdit.open, #plInfo.open, #plCover.open, #plCoverCreate.open, #cplName.open, #cplAdd.open, #artistPicker.open .ga-a[aria-pressed="true"]')) return true;
     var sp = document.getElementById('spImportModal'), el = document.activeElement;
     if (sp && sp.style.display && sp.style.display !== 'none') return true;
     return !!(el && el.matches('textarea, input:not([type=range]):not([type=checkbox]):not([type=file])'));
@@ -20813,7 +20375,7 @@ body.sz-edge-page .edge-back-ind { display: none; }
   // déjà rendue dessous, revient avec un léger décalage de parallaxe.
   const EDGE = (() => {
     let mc = null, pts = [], dx = 0, on = false;
-    const layerOpen = () => !!document.querySelector('#trackSheet.open,#npTitleSheet.open,#npCreditsSheet.open,#cplAdd.open,#cplName.open,#cplSheet.open,#radioSettings.open,#transitionsOverlay.open,#eqOverlay.open,#lyricsOverlay.open,#npOptionsOverlay.open,#now-playing-overlay.open,#mobileDrawer.active,#profileModal.active,#playlistModal.active,#authModal.active')
+    const layerOpen = () => !!document.querySelector('#trackSheet.open,#npTitleSheet.open,#npCreditsSheet.open,#cplAdd.open,#cplName.open,#cplSheet.open,#radioSettings.open,#transitionsOverlay.open,#eqOverlay.open,#lyricsOverlay.open,#npOptionsOverlay.open,#now-playing-overlay.open,#mobileDrawer.active,#profileModal.active,#playlistModal.active,#authModal.active,#artistPicker.open')
       || (() => { const q = $('queueManagerPanel'); return !!(q && q.style.display && q.style.display !== 'none'); })();
     const reset = () => { if (!mc) return; mc.style.removeProperty('transform'); mc.style.removeProperty('will-change'); document.body.classList.remove('sz-edge-page'); on = false; };
     const back = new Val(0, v => { if (mc) mc.style.transform = `translateX(${v * innerWidth}px)`; });
@@ -21689,48 +21251,96 @@ function _spBlockedMap() {
 function _spStoreBlocked() {
   try { localStorage.setItem(_SP_BLOCK_KEY, JSON.stringify([..._spBlockedMap().values()])); } catch (e) {}
 }
-// Synchro par le compte (champ « blockedArtists »). Chaque blocage ou déblocage est gardé comme une
-// opération jusqu'à sa confirmation, puis rejoué sur la liste du compte : rien ne se perd hors ligne,
-// et deux appareils peuvent modifier la liste sans s'écraser.
-const _SP_BLOCK_OPS = 'sevenz_blocked_ops', _SP_BLOCK_UID = 'sevenz_blocked_uid';
-let _spBlockedCloud = null;   // noms tels qu'écrits dans le compte ; null = pas encore lus
-function _spStoreOps(ops) { try { localStorage.setItem(_SP_BLOCK_OPS, JSON.stringify(ops)); } catch (e) {} }
-function spBlockedFromCloud(uid, list) {
-  _spBlockedCloud = (Array.isArray(list) ? list : []).filter(n => typeof n === 'string' && n);
-  const known = localStorage.getItem(_SP_BLOCK_UID), before = _spBlockedMap();
-  let ops = lsParse(_SP_BLOCK_OPS, {});
-  if (known !== uid) {
-    // Première connexion : les artistes bloqués ici rejoignent le compte. Autre compte : on repart du sien.
-    ops = known ? {} : Object.fromEntries([...before].map(([k, n]) => [k, { n, on: true, at: Date.now() }]));
-    _spStoreOps(ops);
-    try { localStorage.setItem(_SP_BLOCK_UID, uid); } catch (e) {}
+// Synchro par le compte d'une liste d'artistes (non diffusés, suivis). Chaque ajout ou retrait est
+// gardé comme une opération jusqu'à sa confirmation, puis rejoué sur la liste du compte : rien ne se
+// perd hors ligne, et deux appareils peuvent modifier la liste sans s'écraser.
+function _spSyncedNames({ field, opsKey, uidKey, read, write }) {
+  let cloud = null;   // noms tels qu'écrits dans le compte ; null = pas encore lus
+  const shelve = (uid, ops) => { if (Object.keys(ops).length) try { localStorage.setItem(`${opsKey}:${uid}`, JSON.stringify(ops)); } catch (e) {} };
+  const storeOps = ops => { try { localStorage.setItem(opsKey, JSON.stringify(ops)); } catch (e) {} };
+  async function send(uid = _currentUser?.uid) {
+    const sent = Object.entries(lsParse(opsKey, {}));
+    if (!uid || !_db || !cloud || !sent.length || localStorage.getItem(uidKey) !== uid) return;
+    const add = sent.filter(([, o]) => o.on).map(([, o]) => o.n);
+    const off = new Set(sent.filter(([, o]) => !o.on).map(([k]) => k));
+    // Le même artiste a pu être écrit autrement sur l'autre appareil : on retire toutes ses graphies.
+    const del = [...new Set([...sent.filter(([, o]) => !o.on).map(([, o]) => o.n), ...cloud.filter(n => off.has(_spKey(n)))])];
+    const ref = _db.collection('users').doc(uid), FV = firebase.firestore.FieldValue;
+    try {
+      await Promise.all([
+        add.length && ref.set({ [field]: FV.arrayUnion(...add) }, { merge: true }),
+        del.length && ref.set({ [field]: FV.arrayRemove(...del) }, { merge: true }),
+      ]);
+      const ops = lsParse(opsKey, {});
+      for (const [k, o] of sent) if (ops[k]?.at === o.at) delete ops[k];
+      storeOps(ops);
+    } catch (e) { console.error(`[${field}] synchro`, e); }
   }
-  const map = new Map(_spBlockedCloud.map(n => [_spKey(n), n]));
-  for (const [k, o] of Object.entries(ops)) o.on ? map.set(k, o.n) : map.delete(k);
-  if (map.size !== before.size || [...map.keys()].some(k => !before.has(k))) {
-    _spBlocked = map;
-    _spStoreBlocked();
-    _spQueueChanged();
-  }
-  spSendBlocked(uid);
+  return {
+    send,
+    /** Ajouts et retraits faits ici : [[nom, ajouté ?], …]. */
+    note(list) {
+      const at = Date.now();
+      storeOps({ ...lsParse(opsKey, {}), ...Object.fromEntries(list.map(([n, on]) => [_spKey(n), { n, on, at }])) });
+      send();
+    },
+    fromCloud(uid, list) {
+      cloud = (Array.isArray(list) ? list : []).filter(n => typeof n === 'string' && n);
+      const known = localStorage.getItem(uidKey), before = read();
+      let ops = lsParse(opsKey, {});
+      if (known !== uid) {
+        // Première connexion : les artistes d'ici rejoignent le compte. Autre compte : on repart du sien.
+        // Ce qui n'était pas parti avant la déconnexion attendait sous le nom du compte.
+        if (known) shelve(known, ops);
+        ops = { ...lsParse(`${opsKey}:${uid}`, {}), ...(known ? {} : Object.fromEntries([...before].map(([k, n]) => [k, { n, on: true, at: Date.now() }]))) };
+        localStorage.removeItem(`${opsKey}:${uid}`);
+        storeOps(ops);
+        try { localStorage.setItem(uidKey, uid); } catch (e) {}
+      }
+      const map = new Map(cloud.map(n => [_spKey(n), n]));
+      for (const [k, o] of Object.entries(ops)) o.on ? map.set(k, o.n) : map.delete(k);
+      if (map.size !== before.size || [...map.keys()].some(k => !before.has(k))) write(map);
+      send(uid);
+    },
+    /** Déconnexion : la liste reste au compte, la personne suivante part de zéro. */
+    leave() {
+      const uid = localStorage.getItem(uidKey);
+      if (!uid) return;
+      shelve(uid, lsParse(opsKey, {}));
+      storeOps({});
+      cloud = null;
+      localStorage.removeItem(uidKey);
+      write(new Map());
+    }
+  };
 }
-async function spSendBlocked(uid = _currentUser?.uid) {
-  const sent = Object.entries(lsParse(_SP_BLOCK_OPS, {}));
-  if (!uid || !_db || !_spBlockedCloud || !sent.length || localStorage.getItem(_SP_BLOCK_UID) !== uid) return;
-  const add = sent.filter(([, o]) => o.on).map(([, o]) => o.n);
-  const off = new Set(sent.filter(([, o]) => !o.on).map(([k]) => k));
-  // Le même artiste a pu être écrit autrement sur l'autre appareil : on retire toutes ses graphies.
-  const del = [...new Set([...sent.filter(([, o]) => !o.on).map(([, o]) => o.n), ..._spBlockedCloud.filter(n => off.has(_spKey(n)))])];
-  const ref = _db.collection('users').doc(uid), FV = firebase.firestore.FieldValue;
-  try {
-    await Promise.all([
-      add.length && ref.set({ blockedArtists: FV.arrayUnion(...add) }, { merge: true }),
-      del.length && ref.set({ blockedArtists: FV.arrayRemove(...del) }, { merge: true }),
-    ]);
-    const ops = lsParse(_SP_BLOCK_OPS, {});
-    for (const [k, o] of sent) if (ops[k]?.at === o.at) delete ops[k];
-    _spStoreOps(ops);
-  } catch (e) { console.error('[Artistes non diffusés] synchro', e); }
+const _spBlockedSync = _spSyncedNames({
+  field: 'blockedArtists', opsKey: 'sevenz_blocked_ops', uidKey: 'sevenz_blocked_uid', read: _spBlockedMap,
+  write(map) { _spBlocked = map; _spStoreBlocked(); _spQueueChanged(); }
+});
+
+// ── ARTISTES SUIVIS ─────────────────────────────────────────────────
+// Choisis à la première ouverture ou depuis la Bibliothèque, ou suivis sur leur page.
+const _SP_FOLLOW_KEY = 'sevenz_followed_artists';
+const _spFollows = () => new Map(lsParse(_SP_FOLLOW_KEY, []).filter(n => typeof n === 'string' && n).map(n => [_spKey(n), n]));
+const _spStoreFollows = map => { try { localStorage.setItem(_SP_FOLLOW_KEY, JSON.stringify([...map.values()])); } catch (e) {} };
+const _spFollowSync = _spSyncedNames({
+  field: 'followedArtists', opsKey: 'sevenz_followed_ops', uidKey: 'sevenz_followed_uid', read: _spFollows,
+  write(map) {
+    _spStoreFollows(map);
+    window.homeTasteChanged?.();
+    if (_currentView() === 'library') renderLibraryView();
+  }
+});
+function setFollowedArtists(names) {
+  const was = _spFollows(), map = new Map(names.map(n => [_spKey(n), n]));
+  _spStoreFollows(map);
+  _spFollowSync.note([...[...map].filter(([k]) => !was.has(k)).map(([, n]) => [n, true]), ...[...was].filter(([k]) => !map.has(k)).map(([, n]) => [n, false])]);
+}
+/** Listes d'artistes du compte, lues ou reçues. */
+function spArtistsFromCloud(uid, data) {
+  _spBlockedSync.fromCloud(uid, data?.blockedArtists);
+  _spFollowSync.fromCloud(uid, data?.followedArtists);
 }
 // Nom bloqué correspondant à cet intitulé d'artiste, ou ''.
 function _spBlockedName(name) {
@@ -21753,8 +21363,7 @@ function toggleBlockArtist(name) {
   const hit = _spBlockedName(name), was = !!hit;
   if (was) map.delete(_spKey(hit)); else map.set(k, name);
   _spStoreBlocked();
-  _spStoreOps({ ...lsParse(_SP_BLOCK_OPS, {}), [was ? _spKey(hit) : k]: { n: was ? hit : name, on: !was, at: Date.now() } });
-  spSendBlocked();
+  _spBlockedSync.note([[was ? hit : name, !was]]);
   _spQueueChanged();
   haptic(was ? 'light' : 'medium');
   showToast(was ? `${hit} peut de nouveau être diffusé` : `${name} ne sera plus diffusé`, was ? 'success' : 'info',
@@ -22393,8 +22002,15 @@ spPaintOff();   // lignes déjà affichées avant ce script
     const day = moodToday();
     _daily = _daily?.day === day ? _daily : lsParse(DAILY_KEY, null);
     if (_daily?.day === day) return _daily.groups;
-    const names = taste().filter(n => near[n]?.rel?.length).slice(0, 20);
-    if (names.length < 3) return [];
+    if (taste().filter(n => near[n]?.rel).length < 3) return [];
+    const groups = groupsOf(taste());
+    if (!groups.length) return [];
+    _daily = { day, groups };
+    store(DAILY_KEY, _daily);
+    return groups;
+  }
+  function groupsOf(list) {
+    const names = list.filter(n => near[n]?.rel?.length).slice(0, 20);
     const rel = new Map(names.map(n => [n, new Set(near[n].rel.map(([r]) => nameKey(r)))]));
     const close = (a, b) => rel.get(a).has(nameKey(b)) || rel.get(b).has(nameKey(a)) || [...rel.get(a)].filter(k => rel.get(b).has(k)).length >= 2;
     const groups = [], left = [...names];
@@ -22403,8 +22019,6 @@ spPaintOff();   // lignes déjà affichées avant ce script
       for (let i = 0; i < left.length && g.length < 4;) (g.some(a => close(a, left[i])) ? g.push(left.splice(i, 1)[0]) : i++);
       groups.push(g);
     }
-    _daily = { day, groups };
-    store(DAILY_KEY, _daily);
     return groups;
   }
 
@@ -22591,7 +22205,7 @@ spPaintOff();   // lignes déjà affichées avant ce script
       return section('Vos mix préférés', list.map(e => card(e, mixSub(e.kind, e.key))));
     },
     recents: () => section('Récents', recentItems(12).map(e => namedCard(e, e.line, 'spa-small')), '<button type="button" class="spa-more-link" onclick="openMix(\'recents\')">Tout afficher</button>', 'small'),
-    radios: () => section('Radios recommandées', played().length >= 5 ? S._radios.map((r, i) => homeRadioCard(r, i)) : []),
+    radios: () => section('Radios recommandées', played().length >= 5 || S._radios.length >= 3 ? S._radios.map((r, i) => homeRadioCard(r, i)) : []),
     old: () => { const l = S._oldFavs || []; return section('Réécoutez vos anciens favoris', l.length < 3 ? [] : l.map((t, i) => (blocked(t.channel) ? '' : homeTrackCard(t, i, 'old'))), '', 'tracks'); },
     daily: () => (mixesReady() ? section('Conçu pour toi', [...dailyGroups().map((_, i) => mixItem('daily', i + 1)), ...(radarReady() ? [mixItem('radar', 'semaine')] : [])]
       .map(e => card(e, mixSub(e.kind, e.key)))) : ''),
@@ -22690,12 +22304,13 @@ spPaintOff();   // lignes déjà affichées avant ce script
   };
 
   // ── Relevés réseau, une fois l'accueil affiché ─────────────────────
-  let _updating = false, _checked = false, _nextTry = 0;
+  let _updating = false, _checked = null, _nextTry = 0, _again = false;
   function scheduleUpdates() {
     if (_updating || Date.now() < _nextTry || navigator.onLine === false) return;
     _updating = true;
     setTimeout(() => later(async () => {
-      try { await updateAll(); } catch (e) { console.warn('[accueil]', e.message); } finally { _updating = false; _nextTry = Date.now() + 60000; }
+      try { await updateAll(); } catch (e) { console.warn('[accueil]', e.message); } finally { _updating = false; _nextTry = _again ? 0 : Date.now() + 60000; }
+      if (_again) { _again = false; scheduleUpdates(); }   // goûts changés pendant ce relevé
     }), mixesReady() ? 1200 : 0);
   }
   const getJson = async url => {
@@ -22703,21 +22318,43 @@ spPaintOff();   // lignes déjà affichées avant ce script
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res.json();
   };
+  // Une fois par lancement : ce que le serveur sait construire. Pas encore à jour (404) :
+  // pas de mix aujourd'hui, le reste vit sans.
+  const checkKinds = () => (_checked = _checked || (async () => {
+    const res = await fetch(`${PROXY_URL}/mixes`, { signal: proxySignal() });
+    if (!res.ok && res.status !== 404) { _checked = null; return; }
+    const known = res.ok && (await res.json()).kinds, first = res.ok && !mixesReady();
+    kinds = Array.isArray(known) ? known : [];
+    store(KINDS_KEY, kinds);
+    if (first) { store('sevenz_mixes_ready', 1); refresh('grid', 'mixes', 'fans', 'big', 'best'); }
+    refresh('moment');
+  })().catch(e => { _checked = null; throw e; }));
+  /** Goûts changés d'un coup (choix des artistes) : tout ce qui en dépend est à refaire. En attendant la
+      réponse du serveur, on garde ce qui concerne encore les artistes suivis ou écoutés. */
+  window.homeTasteChanged = async () => {
+    [DAILY_KEY, RADAR_KEY].forEach(k => localStorage.removeItem(k));
+    _daily = null;
+    _nextTry = 0;
+    _again = _updating;
+    readStores();
+    forget();
+    const mine = new Set(taste()), news = lsParse(NEWS_KEY, null), tastes = lsParse(TASTES_KEY, null), radar = mixes()['radar:semaine'];
+    if (news) store(NEWS_KEY, { day: '', items: news.items.filter(a => mine.has(a.a)) });
+    if (tastes) store(TASTES_KEY, { at: 0, items: (tastes.items || []).filter(m => m.artists.some(n => mine.has(n))) });
+    if (radar) { radar.day = '2000-01-01'; saveMixes(); }
+    try {
+      await checkKinds();
+      if (mixesReady()) await updateNear();
+    } catch (e) { console.warn('[accueil]', e.message); }
+    // Accueil encore nu (premier lancement, nouveau téléphone) : refresh() ne remplit pas les rangées
+    // vides visibles, on le redessine donc en entier.
+    const row = _currentView() === 'home' && document.querySelector('#homeExtras [data-slot="mixes"]');
+    if (row && !row.childElementCount) loadHomeExtras(); else refresh('grid', 'mixes', 'radios', 'daily', 'fans', 'big', 'best');
+    scheduleUpdates();
+  };
   async function updateAll() {
     forget();
-    if (!_checked) {
-      // Une fois par lancement : ce que le serveur sait construire. Pas encore à jour (404) :
-      // pas de mix aujourd'hui, le reste vit sans.
-      const res = await fetch(`${PROXY_URL}/mixes`, { signal: proxySignal() });
-      _checked = res.ok || res.status === 404;
-      if (_checked) {
-        const known = res.ok && (await res.json()).kinds, first = res.ok && !mixesReady();
-        kinds = Array.isArray(known) ? known : [];
-        store(KINDS_KEY, kinds);
-        if (first) { store('sevenz_mixes_ready', 1); refresh('grid', 'mixes', 'fans', 'big', 'best'); }
-        refresh('moment');
-      }
-    }
+    await checkKinds();
     if (mixesReady()) await updateNear();
     await updatePics();
     await updateNews();
@@ -22737,13 +22374,14 @@ spPaintOff();   // lignes déjà affichées avant ce script
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const items = (await res.json()).mixes || [];
+    if (_again) return;
     // Rien trouvé : les goûts sont encore minces, on redemandera demain.
     store(TASTES_KEY, { at: Date.now() - (items.length ? 0 : TASTES_DAYS - 1) * DAY, items });
     refresh('mixes');
   }
   /** Le Radar est le seul mix préparé d'avance : sans lui, on ne sait pas s'il y a assez de sorties. */
   async function updateRadar() {
-    if (!supports('radar') || savedMix('radar', 'semaine') || lsParse(RADAR_KEY, {}).none === moodToday()) return;
+    if (!supports('radar') || !taste().length || savedMix('radar', 'semaine') || lsParse(RADAR_KEY, {}).none === moodToday()) return;
     try { await buildMix('radar', 'semaine'); } catch (e) { console.warn('[accueil] radar', e.message); }
     refresh('daily');
   }
@@ -22759,6 +22397,10 @@ spPaintOff();   // lignes déjà affichées avant ce script
     const names = taste().slice(0, 16).filter(n => !(near[n]?.at > old)).slice(0, 12);
     if (!names.length) return;
     const { artists } = await getJson(`${PROXY_URL}/mixes/related?names=${encodeURIComponent(names.join('|'))}`);
+    learnNear(artists);
+    refresh('grid', 'mixes', 'recents', 'radios', 'daily', 'fans', 'big', 'best');
+  }
+  function learnNear(artists) {
     readStores();
     (artists || []).forEach(a => {
       near[a.query] = !a.name ? { at: Date.now(), none: 1 } : {
@@ -22768,15 +22410,21 @@ spPaintOff();   // lignes déjà affichées avant ce script
     });
     near = Object.fromEntries(Object.entries(near).sort((a, b) => b[1].at - a[1].at).slice(0, NEAR_MAX));
     store(NEAR_KEY, near);
-    refresh('grid', 'mixes', 'recents', 'radios', 'daily', 'fans', 'big', 'best');
   }
+  window.homeLearnNear = learnNear;
+  function storePics() { store(PICS_KEY, Object.fromEntries(Object.entries(pics).slice(-60))); }
+  window.homeLearnPics = list => {
+    readStores();
+    list.forEach(a => { if (a.pic) pics[a.name] = a.pic; });
+    storePics();
+  };
   /** Photos des artistes affichés hors des goûts : un seul appel groupé. */
   async function updatePics() {
     const names = [...new Set(recentItems(12).filter(e => e.t === 'artist').map(e => e.k))].filter(n => !artistPic(n) && pics[n] !== '');
     if (!names.length) return;
     const { artists } = await getJson(`${PROXY_URL}/deezer/artists?names=${encodeURIComponent(names.join('|'))}`);
     (artists || []).forEach(a => { pics[a.query] = a.picture && nameKey(a.name) === nameKey(a.query) ? a.picture : ''; });
-    store(PICS_KEY, Object.fromEntries(Object.entries(pics).slice(-60)));
+    storePics();
     refresh('grid', 'recents');
   }
   async function updateNews() {
@@ -22798,20 +22446,23 @@ spPaintOff();   // lignes déjà affichées avant ce script
         }));
       } catch (_) { /* artiste suivant */ }
     }
-    if (!ok) return;
+    if (!ok || _again) return;   // goûts changés pendant ce relevé : il est refait juste après
     const ids = new Set();
     store(NEWS_KEY, { day, items: items.filter(r => !ids.has(r.k) && ids.add(r.k)).sort((a, b) => b.d.localeCompare(a.d)).slice(0, 12) });
     refresh('news');
   }
 
   // ── Mix : sélection du jour ────────────────────────────────────────
-  const _live = new Map();       // titres prêts à jouer (« kind:key:jour »), avec leurs identifiants résolus
+  const _live = new Map();       // titres prêts à jouer (« kind:key:date de construction »), avec leurs identifiants résolus
   let _saved = null;             // copie en mémoire de MIXES_KEY
   const mixes = () => (_saved = _saved || lsParse(MIXES_KEY, {}));
   function savedMix(kind, key, anyDay) {
     const m = mixes()[`${kind}:${key}`];
-    return m?.tracks?.length && (anyDay || m.day === period(kind)) ? m : null;
+    return m?.tracks?.length && (anyDay || (m.day === period(kind) && (!m.of || m.of === groupId(kind, key)))) ? m : null;
   }
+  /** Un Daily Mix ne vaut que pour le groupe d'artistes qui l'a composé. */
+  const idOf = names => names.map(nameKey).sort().join('|');
+  const groupId = (kind, key) => (kind === 'daily' ? idOf(dailyGroups()[key - 1] || []) : '');
   function saveMixes() {
     // Les plus récents seulement, et le Radar, qui sert toute la semaine ; stockage plein : on en garde de moins en moins.
     const kept1st = ([id]) => (id.startsWith('radar:') ? 1 : 0);
@@ -22821,7 +22472,7 @@ spPaintOff();   // lignes déjà affichées avant ce script
     }
   }
   function mixTracks(kind, key, saved) {
-    const id = `${kind}:${key}:${saved.day}`;
+    const id = `${kind}:${key}:${saved.at}`;
     if (!_live.has(id)) {
       // Un titre liké a déjà son identifiant vidéo : il part sans attendre.
       const known = new Map(S.favorites.filter(t => t.id).map(t => [radioTrackKey({ channel: cleanArtistName(t.channel), title: t.title }), t.id]));
@@ -22831,14 +22482,14 @@ spPaintOff();   // lignes déjà affichées avant ce script
   }
   const _building = new Map();
   function buildMix(kind, key) {
-    const id = `${kind}:${key}:${period(kind)}`;
+    const id = `${kind}:${key}:${period(kind)}:${groupId(kind, key)}`;
     if (savedMix(kind, key)) return Promise.resolve(savedMix(kind, key));
     if (!_building.has(id)) _building.set(id, fetchMix(kind, key).finally(() => _building.delete(id)));
     return _building.get(id);
   }
   async function fetchMix(kind, key) {
     if (kind !== 'radar' && !mixExists(kind, key)) throw new Error('mix inconnu');
-    const byTaste = !ofArtist(kind) && kind !== 'daily', day = period(kind);
+    const byTaste = !ofArtist(kind) && kind !== 'daily', day = period(kind), of = groupId(kind, key);
     const followed = new Set(lsParse('sevenz_followed_artists', []).map(nameKey)), isFollowed = n => followed.has(nameKey(n));
     const artists = kind === 'radar' ? [...taste().filter(isFollowed), ...taste().filter(n => !isFollowed(n))].slice(0, 20)
       : kind === 'moment' ? [] : mixArtists(kind, key);
@@ -22859,7 +22510,7 @@ spPaintOff();   // lignes déjà affichées avant ce script
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const d = await res.json();
     if (!d.tracks?.length) throw new Error('sélection vide');
-    const saved = { day, at: Date.now(), cover: d.cover || '', artists: d.artists || [], tracks: d.tracks };
+    const saved = { day, of, at: Date.now(), cover: d.cover || '', artists: d.artists || [], tracks: d.tracks };
     mixes()[`${kind}:${key}`] = saved;
     saveMixes();
     return saved;
@@ -23010,11 +22661,26 @@ spPaintOff();   // lignes déjà affichées avant ce script
     openPlaylist(pl.id);   // la progression s'affiche sur la page de la playlist
     downloadPlaylistOffline(pl.id);
   }
+  const fullMix = async (kind, key) => {
+    const saved = await buildMix(kind, key);
+    return { kind, key, day: saved.day, cover: saved.cover, tracks: mixTracks(kind, key, saved) };
+  };
+  /** Playlist de départ, faite des artistes qu'on vient de choisir : c'est le Daily Mix 1 du jour,
+      on la retrouve donc sur l'accueil. Rend la fonction qui la lance. */
+  window.homeStarter = async names => {
+    const first = names.slice(0, 5);   // cinq artistes au plus par mix (serveur)
+    if (!first.length) throw new Error('aucun artiste');
+    const others = groupsOf(taste().filter(n => !first.includes(n)));   // trois artistes en tout : un mix pour chacun
+    _daily = { day: moodToday(), groups: [first, ...(others.length ? others : groupsOf(first).filter(g => idOf(g) !== idOf(first)))].slice(0, 4) };
+    store(DAILY_KEY, _daily);
+    const m = await fullMix('daily', '1');
+    prewarmTracks(m.tracks);
+    return () => play(m, firstPlayable(m));
+  };
   /** Mix prêt à servir, construit au besoin (bouton de la grande carte, menu). */
   async function ready(kind, key) {
     try {
-      const saved = await buildMix(kind, key);
-      return { kind, key, day: saved.day, cover: saved.cover, tracks: mixTracks(kind, key, saved) };
+      return await fullMix(kind, key);
     } catch (e) {
       console.warn('[mix]', kind, e.message);
       showToast('Mix indisponible — réessaie dans un instant', 'error');
@@ -25496,5 +25162,415 @@ paintShuffle();
 })();
 </script>
 <!-- fin sp-demande -->
+<!-- sp-gouts : choix des artistes aimés, à la première ouverture puis depuis la Bibliothèque -->
+<style id="sp-gouts">
+/* Mesures relevées sur des captures publiques de Spotify iPhone (1179 px de large, 3 px = 1 px CSS) :
+   marges 16, pochettes 109 espacées de 17, une rangée tous les 165, champ 44, pastille 33. */
+.ga { position: fixed; inset: 0; z-index: var(--z-full); display: flex; flex-direction: column; background: var(--bg-primary); color: var(--white); font-family: 'Albert Sans', sans-serif; }
+.ga[hidden] { display: none; }
+.ga-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 calc(16px + var(--safe-right)) calc(150px + var(--safe-bottom)) calc(16px + var(--safe-left)); scrollbar-width: none; }
+.ga-scroll::-webkit-scrollbar { display: none; }
+.ga-in { max-width: 860px; margin: 0 auto; }
+.ga-bar { position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; height: calc(44px + var(--safe-top)); padding-top: var(--safe-top); margin: 0 -10px; background: var(--bg-primary); }
+.ga-x { width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: inherit; cursor: pointer; font-size: 24px; }
+.ga-bar-title { font-size: 15px; font-weight: var(--fw-bold); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; visibility: hidden; }
+.ga.scrolled .ga-bar-title { visibility: visible; }
+.ga h1 { margin: 0; padding: 4px 0 12px; font-size: 31px; line-height: 38px; font-weight: var(--fw-heavy); letter-spacing: -.02em; text-wrap: pretty; outline: none; }
+.ga-find { position: sticky; top: calc(44px + var(--safe-top)); z-index: 2; margin: 0 -4px; padding: 0 4px 12px; background: var(--bg-primary); }
+.ga-find form { position: relative; display: flex; align-items: center; height: 44px; border-radius: 4px; background: var(--white); color: #121212; }
+.ga-find form > i { position: absolute; left: 7px; font-size: 20px; pointer-events: none; }
+.ga-find input { flex: 1; min-width: 0; height: 100%; padding: 0 44px 0 37px; border: 0; border-radius: 4px; background: none; color: inherit; font: var(--fw-medium) 16px/1 'Albert Sans', sans-serif; -webkit-appearance: none; appearance: none; }
+.ga-find input::placeholder { color: #535353; opacity: 1; }
+.ga-find input::-webkit-search-cancel-button { display: none; }
+.ga-clear { position: absolute; right: 0; width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: inherit; font-size: 18px; cursor: pointer; }
+.ga-find input:placeholder-shown ~ .ga-clear { display: none; }
+.ga-note { padding: 28px 0 12px; text-align: center; font-size: var(--fs-body); line-height: 1.45; color: var(--gray); }
+.ga-note:empty { display: none; }
+.ga-note button { display: block; margin: 16px auto 0; }
+.ga-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 17px; margin: 16px 0 0; padding: 0; list-style: none; }
+.ga-grid[hidden] { display: none; }
+.ga-a { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font-family: inherit; cursor: pointer; border-radius: 4px; }
+.ga-pic { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 1; border-radius: var(--r-round); overflow: hidden; background: var(--skeleton); font-size: 30px; font-weight: var(--fw-bold); color: var(--gray); }
+.ga-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ga-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: 36px; margin-top: 10px; font-size: 13px; line-height: 18px; font-weight: var(--fw-bold); text-align: center; overflow-wrap: anywhere; }
+.ga-ok { position: absolute; top: 0; right: 0; width: 30%; max-width: 40px; aspect-ratio: 1; display: none; place-items: center; border-radius: var(--r-round); background: var(--white); color: #000; font-size: 18px; }
+.ga-a[aria-pressed="true"] .ga-ok { display: grid; }
+.ga-a:focus-visible, .ga-x:focus-visible, .ga-done:focus-visible, .ga-later:focus-visible { outline: 2px solid var(--white); outline-offset: 3px; }
+.ga-find form:focus-within { outline: 2px solid var(--white); outline-offset: 2px; }
+.ga-foot { position: absolute; inset: auto 0 0; height: calc(185px + var(--safe-bottom)); display: flex; align-items: flex-end; justify-content: center; padding-bottom: calc(28px + var(--safe-bottom)); background: linear-gradient(to top, var(--bg-primary) 12%, transparent); pointer-events: none; }
+.ga-done { min-height: 48px; padding: 0 32px; border: 0; border-radius: var(--r-pill); background: var(--white); color: #000; font: var(--fw-bold) 16px/1 'Albert Sans', sans-serif; cursor: pointer; pointer-events: auto; }
+.ga-done[hidden] { display: none; }
+/* Clavier ouvert : la grille garde le peu de place qui reste. */
+@media (pointer: coarse) { .ga:has(input:focus) .ga-foot { display: none; } }
+@media (min-width: 640px) { .ga-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); } }
+/* « Bons choix ! » : photos empilées, puis la playlist de départ. */
+.ga-end { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; background: var(--bg-primary); text-align: center; }
+.ga-end[hidden], .ga-end [hidden] { display: none; }
+.ga-stack { display: flex; }
+.ga-stack .ga-pic { width: 56px; font-size: 20px; }
+.ga-stack .ga-pic + .ga-pic { margin-left: -11px; }
+.ga-end h2 { margin: 32px 0 0; font-size: 22px; line-height: 28px; font-weight: var(--fw-heavy); outline: none; }
+.ga-dots { display: flex; gap: 10px; height: 118px; align-items: center; }
+.ga-dots i { width: 9px; height: 9px; border-radius: var(--r-round); background: var(--white); animation: ga-dot .9s ease-in-out infinite; }
+.ga-dots i:nth-child(2) { animation-delay: .15s; }
+.ga-dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes ga-dot { 0%, 60%, 100% { transform: none; } 30% { transform: scale(1.4); } }
+.ga-offer p { max-width: 290px; margin: 12px auto 36px; font-size: 15px; line-height: 20px; }
+.ga-play { min-width: 146px; }
+.ga-later { display: block; min-height: 48px; margin: 12px auto 0; padding: 0 24px; border: 0; background: none; color: var(--c-accent); font: var(--fw-bold) 14px/1 'Albert Sans', sans-serif; cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .ga-dots i { animation: none; } }
+</style>
+<script id="sp-gouts-js">
+(() => {
+  // Artistes de départ, un genre par ligne : « nom photo ». Noms et photos relevés chez Deezer
+  // le 25/12/2026, avec le bon homonyme : la première page s'affiche sans aucun appel réseau.
+  const START = [
+    `PNL 9277fdce45b79945918c24f69cb6e8e3|Ninho 7601c5c0e2bd16cb585898316fd0dfec|Damso f1a596b126611260994271ce4cb54bb0|Orelsan cb21b6617783e6050240ba76ca9b3034|Jul 16eb681d72934d4db17088dfc216669d|SCH 50e50c8c9204a9bb953303de2ff52fe8|Booba 38b687e97c6874e744d305ef2ca8d0d0|Nekfeu 0c093e137a288db8d08133ecf092c213|Gazo 54c1dc208f92240e9d56b595708ed284|Tiakola 0df16db136e7417eeef74988208859c3|Suprême NTM 68936b560d0397e4e38eac45dd964b5c|IAM b9c2f09d7fd9dc2fd0030048b897cdeb`,   // rap-fr
+    `Taylor Swift cc2495870fe1a792ad0cdb05501ad5ec|Dua Lipa 877872aaf75694f11d53c318700ab2b5|Billie Eilish 8eab1a9a644889aabaca1e193e05f984|Michael Jackson 97fae13b2b30e4aec2e8c9e0c7839d92|Lady Gaga 7565262f7661b0d762621a8d69ba6f49|Coldplay 3087954bca22f306324912e5ac8375c3|Madonna 62896581ffe80588d00fdf89667adb02|ABBA 1cd9c41f13f3114367692383758be3c1|Bruno Mars 90f0b5b11df4f87ee878f38569b5995b|Lana Del Rey 8994d3be1a59a72f887f1f8afd2d4c6c`,   // pop
+    `Aya Nakamura c8bca3e6aed3da8de8cbe0edd91bc156|Stromae 3634186855460543a9476870a912a31a|Angèle 0f94e17cc0c77cc18c2751fd0e269a32|Clara Luciani 496bf6ea74ccb0c597e3e6e8fc58aa7b|GIMS ba02785ee0a58180ca0e8dd37190d107|Mylène Farmer 779070399aa63c4db390d028d1f5eca0|Zaho de Sagazan 4ff13683d700d18a25aa087b1b815c6b|Christine and the Queens 82805ca87186714d1d961d2d2b621925|Louane 865ee56718de5f1040afe57bcdb93f96|Vianney 87bb500c5a5004e68c3b6b3cae5765a7`,   // pop-fr
+    `Kendrick Lamar be0a7c550567f4af0ed202d7235b74d6|Drake eb0ed5b21d1ea5af021fc074ded0e91f|Travis Scott 8d8316146026d7e6ce377e314536df62|Tyler, The Creator 5eceecd683beab6dd901a7931294a121|Eminem 0f30bbd33a680030054af004d698d6ac|2Pac dc2743d871b5935004292eed2cd55f68|Doja Cat 9e3a3b8792a04c4578da7b905ffeaf2b|A$AP Rocky 5eebb137c5f4d0eb8fb5f9227e1b6288|Outkast 32b909447841adfe4fd4770b1c1530ed|MAC MILLER d868d87e47d0597e6ba36d49eadec848`,   // rap-us
+    `The Weeknd 581693b4724a7fcfa754455101e13a44|Rihanna b78cdc205fae2641b89208e78b30e1b3|Beyoncé 0aa9d669be4e7310b8647afae37ffaab|SZA 8ced041da2bed70d5715f0860956169b|Frank Ocean 882155c08dc31d6464d6d580083c968c|Usher 7c25d479052a51ecc4674eae6e4c1c27|Alicia Keys a93317808f3d049e5abe7cf72ffe786f|Daniel Caesar 973809864ad1c52d8c61238662400089|Aaliyah 42c7ede13067c70b40599b1a0f01399e|Kehlani 2bf1fa3d1cc1716f784dadf112d16d9e`,   // rnb
+    `Arctic Monkeys 6c03e4c7c36800897fd468633286db24|Nirvana 3ec5542ff520ee74e2befdaba32ef2ef|Queen 71eeb9e2eeb375df35a3c0654a5a01ab|Radiohead 0d58cfbc90f2e776608bcdc0c45a4711|The Beatles 16925ed8f96eb621ecd56c2c8ba3da6e|Red Hot Chili Peppers 238f5524a401dfdd5cac685f0f7989bd|The Rolling Stones cac467bef484959b4ad503c4cb7ef83d|Pink Floyd 0aaad29662a33e33350f999d6b26e517|Téléphone 515ab34a37147cc6ba275294b58bb3c8|Louise Attaque e2231a43ce3e3fe4ee054d7a422d1b4c`,   // rock
+    `Daft Punk 638e69b9caaf9f9f3f8826febea7b543|Justice 3dca9fb58e93ea3901c2e8e50cf130a7|David Guetta 2d527fa03e106ed82a28f161694278d3|Disclosure 83aa8d9bb361fe039ee1caf0488eb0c1|Fred again.. 3f0a4f39334266aa963038d95bbb267f|Air 3422c03685935024ad0db1607b74d18b|DJ Snake f4b1cf6875953f8747a73006928ae172|Kavinsky 109f6a90627dbcf043def392d50b0c72|Massive Attack 3bfbf74ea27b926ba5376ea381f51d0b|Gesaffelstein 22f60c024a2c30a8f5fadfe20345166b`,   // electro
+    `Burna Boy ad15b7f03325752d60db9e4d39c079ae|Tems 6afe2edff567600abf781c3d8a29344b|Wizkid 171332ffcaa66c2b5583d7630297be88|Tyla 24a1f0e2b55a08734fd38cc82089246c|Rema 45262002b65a0bb0157aff134106c72b|Fally Ipupa b10b2cc2f0241b7854d671e8354cc111|Fela Kuti fb1b3f9d26c476f2d96dc0cde3b9aa80|Youssou N'Dour 325ed955a75ba8e04a3d1334493a1e44`,   // afro
+    `Jacques Brel 4996bc1c839c7e5edc29627cf36dec93|Serge Gainsbourg 40e6ae825b053b13a20c60f13f2109d4|Édith Piaf 242534322478decb42a2df37f712bbac|Francis Cabrel 86f9cb01fec4d49be7df74c2cd7ee9cb|Françoise Hardy 1b903927f2c7d82154445234363ccfbc|Barbara e8ef06209633becb11f05c860e4839c5|Charles Aznavour 9cb3ce4b3b8e3f13466a7c51cff155dd|Alain Bashung 52dc22345d192486a544ac537ab8560f|Jean-Jacques Goldman b0203e76d3416e351fee48ce463f13f2`,   // chanson
+    `Amy Winehouse 0cacb43a576b031eb169cca27171c1f5|Marvin Gaye 149cf44d269d34d3277b97ea1b907366|Stevie Wonder b8138428e7b0ce78843106b4b83d4e77|Sade 61ef9f8e27a31325d45f8623fe3000c6|Erykah Badu 559a518d415c84c4e41515c77057fc9c|Aretha Franklin 4453648f7e780028c2be766b21474223|Jorja Smith ee140eb4de8be055a97c8696be7442d2|James Brown c9629ef2cc26ee5559900063aac52ffd`,   // soul-funk
+    `Bad Bunny 044a3f315b041864887a8dd8709e6926|ROSALÍA 96636156440182f1e7db3f77d39e6545|Shakira 69c569506a8ff6ab0edfecbd1adf94b0|KAROL G 5b0aab23f8d2856951a92f3a9faf70e3|Manu Chao 8761b9e8ef9dfd200775d1458ea6446e|Buena Vista Social Club 1f40462e4b7cf34267fdae760a8d7299`,   // latino
+    `Indochine 979737d7f35c3321476ca368d344a7e7|The Cure 8c9afdb1385ece7ddf2f2c923c70c0bc|Depeche Mode b18856da7850c8b8cb10476fefc15657|Prince 85eec086152fb01d873ccdb0810e2660|New Order 1579c1b8f3abc354cbb3ed63cda19b55|Étienne Daho 122b7018f2d0aa75acd5e221e7b2815e|Eurythmics e4bd61b8d3a68bba320c9aed660c42a5`,   // 80s
+    `Nina Simone b165a74366ee734abd789180099e129d|Miles Davis 8d13c0527064ba50cf0d0873f4f574dc|Ella Fitzgerald 0250af414d882062b1a77aa9521b7331|Chet Baker 1db6e0b95901b33157683a092b3ab247|Norah Jones 6b1cf17dca8178a7e25e00149080dd7b|John Coltrane 118a6e466d06d005b3356d697e7e1c0b|Ibrahim Maalouf 1d94d01722e7759e5b195d08049472ab`,   // jazz
+    `Tame Impala 879015e713cc6ad6ffaeec154c027505|Phoenix f89bd9be6606ebda61eaa21ebc00dbe1|Clairo 933a9fcd1f1b4eae73e3f75bdf5fd3a0|L'Impératrice 72fe426a3cca83f1c26d4fc5a11086dd|Mac Demarco b468329467ac01256a85e0925026715d|Beach House bab7f5aedc71370b598262e065d3a0ef|La Femme 6309a82b32dee6b5d8c09b9d767d70d1`,   // indie
+    `Bob Marley & The Wailers c8241e15efdefa9465c7b470643efb3b|Alpha Blondy 794f26a0b0d585bdcc459f85f1c9215c|Sean Paul 043332be51a1a67cb0a363ea88475a41|Tiken Jah Fakoly 022432c6247637242f6341a38c9c6162|Damian Marley d27261447e867f19e1c148421d3784f6`,   // reggae
+    `Metallica 056578a9c2007f69ce198c81875eca41|Rammstein f22cac6a41e838f54d2c7b4ea47b5f94|Gojira e144a10ac405b4a1173aa06ea41610b9|Linkin Park 4886905210739af3438990897bad3a98|System of a Down 67460cdb0b52bfde1b807650958058d6|Iron Maiden 497e5e47668e13a3fb1312a4754eaa65`,   // metal
+    `Peggy Gou 5a7ecd46b78038fbc212012fca631cc8|Charlotte de Witte e9fa1d3d578c32f2a5786f0d6d932649|Laurent Garnier f76b69c0318aad4c801eca204def776f|Folamour fa146f88e52be71be263bb97093232cf|Black Coffee b4af7354abe4c383794ad0231487fa15`,   // house-techno
+    `Kassav' 9bfd59b38b9d174b00e2bc166d80f933|Kalash b3f5e700735ab156511ec65e9c164fe0|Joé Dwèt Filé 3b19d72f5575c99e6cbbf45a236ddfeb|Admiral T 2486af34ece8b385c8de172aec5597ad|Jocelyne Béroard ddcfcca7117c3bd82870c320d4467514`,   // zouk
+    `BLACKPINK 89675729453893a91be35bde691050ff|BTS b5c64fa8216ca158e52b4d88bd9388ff|NewJeans 0866c2c1d7d00879f5db46ddc1250db8|Stray Kids 5cba9e96cd7a44955d47ff3d7eb16ef3|TWICE 1f4acadade675899b7f775ae4ac67faa`,   // k-pop
+    `Bob Dylan b8a57d58ceced56e2222ea8d6e6c4a85|Fleetwood Mac ef23278cf3a67a3ca8404ddaa38699d4|Tracy Chapman c791a2bdb4e5e430ce9230cca8083b23|Leonard Cohen ec4be2cfa69b7ecf8d7c0cf799c0fbeb|Simon & Garfunkel 8af19eff0f0bc52edd24e0d19b6e0764|Joni Mitchell c712ae5487e9eee83a1c6db2a230a8bc`,   // folk
+    `Khaled 483c469efb0d772f1aca7359739c80ce|Fairuz f23a42b098b2ac91743f59f13928d1ee|Soolking 590841214b6ab3cb5fecc5245ff5db6b|Rachid Taha 81cc488d4ecaeb3130f24b87095b1d3d|Cheb Hasni e4437db728136976d6c9b74abf7cf620`,   // orient
+    `Ludovico Einaudi 5aa391abaca4189309ca0087a2fed4e2|Frédéric Chopin 915349b0a246cd0fac1c16f6963e43bf|Hans Zimmer 1bd0b9f7a3cf12e01bdcc26fa69673f7|Johann Sebastian Bach d84d324b290e8a1be4a6951db2d9692b|Maria Callas a41cc79704751e776979752e516f5d23|Erik Satie 5becd90faa586214600fd1d7d6e7eab9`,   // classique
+  ];
+  const MIN = 3, NEAR = 6, NEAR_CALLS = 20;   // 6 artistes proches = 2 rangées : les colonnes ne bougent pas
+  const PATIENCE = 1500;                      // au-delà, on propose des artistes du même genre
+  const keyOf = n => radioKeyPart(n) || String(n || '').trim().toLowerCase();
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const follows = () => lsParse('sevenz_followed_artists', []);
+  const genres = START.map(line => line.split('|').map(s => ({ name: s.slice(0, -33), pic: _dzArtistPic(s.slice(-32)) })));
+  const genreOf = new Map(genres.flatMap((g, i) => g.map(a => [keyOf(a.name), i])));
+
+  let first = true;            // première ouverture ; sinon, ajout depuis la Bibliothèque
+  let picked = new Map();      // clé → { name, pic }, dans l'ordre des choix
+  let before = new Set();      // clés déjà suivies à l'ouverture
+  let shown = new Map();       // clé → <li> de la grille
+  let calls = 0, busy = false, searchId = 0, inerted = [], opener = null;
+  const nearOf = new Map();    // clé → promesse des artistes proches
+
+  const root = document.createElement('div');
+  root.className = 'ga';
+  root.id = 'artistPicker';
+  root.hidden = true;
+  root.setAttribute('role', 'dialog');
+  root.setAttribute('aria-modal', 'true');
+  root.setAttribute('aria-labelledby', 'gaTitle');
+  root.innerHTML = `<div class="ga-scroll"><div class="ga-in">
+      <div class="ga-bar"><button type="button" class="ga-x"><i class="ti ti-x" aria-hidden="true"></i></button><span class="ga-bar-title" aria-hidden="true"></span></div>
+      <h1 id="gaTitle" tabindex="-1"></h1>
+      <div class="ga-find"><form role="search" autocomplete="off"><i class="ti ti-search" aria-hidden="true"></i>
+        <input type="search" name="q" maxlength="100" enterkeyhint="search" autocapitalize="words" autocorrect="off" spellcheck="false" placeholder="Rechercher" aria-label="Rechercher un artiste">
+        <button type="button" class="ga-clear" aria-label="Effacer la recherche"><i class="ti ti-x" aria-hidden="true"></i></button></form></div>
+      <div class="ga-note" role="status"></div>
+      <ul class="ga-grid ga-found" hidden></ul>
+      <ul class="ga-grid ga-main"></ul>
+    </div></div>
+    <div class="ga-foot"><button type="button" class="ga-done">Terminé</button></div>
+    <div class="ga-end" hidden><div class="ga-stack" aria-hidden="true"></div><h2 id="gaEnd" tabindex="-1">Bons choix !</h2>
+      <div class="ga-dots" role="status" aria-label="On prépare ta playlist" hidden><i></i><i></i><i></i></div>
+      <div class="ga-offer" hidden><p>On t’a préparé une playlist pour commencer.</p><button type="button" class="ga-done ga-play">Écouter</button><button type="button" class="ga-later">Pas maintenant</button></div></div>`;
+  document.body.append(root);
+  const $ = s => root.querySelector(s);
+  const scroller = $('.ga-scroll'), title = $('h1'), input = $('input'), note = $('.ga-note'), found = $('.ga-found'), main = $('.ga-main'), done = $('.ga-foot .ga-done'), end = $('.ga-end');
+
+  /* ── Mouvements, mesurés image par image sur une vidéo de Spotify iPhone ──
+     coche : 80 ms ; bulles : 300 ms ; nouveaux venus : fondu de 170 ms ; bouton : 130 ms. */
+  const move = (el, frames, opts) => { if (!matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate?.(frames, opts); };
+  /** Applique `change`, puis fait glisser chaque élément de son ancienne place à la nouvelle. */
+  function glide(els, change) {
+    const was = els.map(el => el.getBoundingClientRect());
+    els.forEach(el => el.getAnimations?.().forEach(m => m.cancel()));
+    change();
+    els.forEach((el, i) => {
+      const from = was[i], to = el.getBoundingClientRect(), x = from.left - to.left, y = from.top - to.top;
+      if ((x || y) && Math.min(from.top, to.top) < innerHeight && Math.max(from.bottom, to.bottom) > 0) {
+        move(el, [{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], { duration: 300, easing: 'ease-in-out' });
+      }
+    });
+  }
+  const fadeIn = el => move(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 170, delay: 70, fill: 'backwards' });
+
+  /* ── Bulles ── */
+  const face = ({ name, pic }, eager) => `<span class="ga-pic"><span aria-hidden="true">${esc([...name][0] || '')}</span>${pic ? `<img src="${esc(dzImg(pic, 320))}" alt="" width="109" height="109" decoding="async"${eager ? '' : ' loading="lazy"'}>` : ''}</span>`;
+  function bubble(a, eager) {
+    const li = document.createElement('li');
+    li._a = a;
+    li.innerHTML = `<button type="button" class="ga-a" aria-pressed="${picked.has(keyOf(a.name))}">${face(a, eager)}<span class="ga-name">${esc(a.name)}</span><span class="ga-ok" aria-hidden="true"><i class="ti ti-check"></i></span></button>`;
+    return li;
+  }
+  const press = (li, on) => li?.firstElementChild.setAttribute('aria-pressed', on);
+  // Photo changée chez Deezer depuis le relevé : on demande la nouvelle, une seule fois par artiste.
+  let broken = [];
+  root.addEventListener('error', ev => {
+    const li = ev.target.closest?.('li');
+    ev.target.remove();
+    if (!li || li._a.retried) return;
+    li._a.retried = true;
+    if (broken.push(li) === 1) setTimeout(async () => {
+      const list = broken.splice(0, 40);
+      const { artists = [] } = await getJson(`deezer/artists?names=${encodeURIComponent(list.map(l => l._a.name).join('|'))}`).catch(() => ({}));
+      list.forEach(l => {
+        const a = artists.find(x => x.query === l._a.name);
+        if (!a?.picture || keyOf(a.name) !== keyOf(l._a.name)) return;
+        l._a.pic = a.picture;
+        l.querySelector('.ga-pic').outerHTML = face(l._a);
+      });
+    }, 300);
+  }, true);
+
+  async function getJson(path) {
+    const res = await fetch(`${PROXY_URL}/${path}`, { signal: proxySignal() });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  }
+
+  function fillMain() {
+    // Un artiste de chaque genre à tour de rôle : tout le monde se retrouve dès le premier écran.
+    const list = [];
+    for (let i = 0; genres.some(g => g[i]); i++) genres.forEach(g => g[i] && !hidden(g[i].name) && list.push(g[i]));
+    shown = new Map();
+    main.replaceChildren(...list.map((a, i) => {
+      const li = bubble({ ...a }, i < 12);
+      shown.set(keyOf(a.name), li);
+      return li;
+    }));
+  }
+  const hidden = n => typeof isArtistBlocked === 'function' && isArtistBlocked(n);
+
+  /* ── Artistes proches, rangés juste après celui qu'on touche ── */
+  function near(a) {
+    const k = keyOf(a.name);
+    if (!nearOf.has(k)) {
+      if (calls >= NEAR_CALLS || navigator.onLine === false) return Promise.resolve(null);
+      calls++;
+      nearOf.set(k, getJson(`mixes/related?names=${encodeURIComponent(a.name)}`).then(d => {
+        window.homeLearnNear?.(d.artists);   // l'accueil en a besoin aussi : il n'aura pas à les redemander
+        return (d.artists?.[0]?.related || []).map(r => ({ name: r.name, pic: r.picture || '' }));
+      }).catch(() => { nearOf.delete(k); return null; }));
+    }
+    return nearOf.get(k);
+  }
+  const sameGenre = a => genres[genreOf.get(keyOf(a.name))]?.filter(x => x.name !== a.name) || [];
+  async function addNear(li) {
+    const k = keyOf(li._a.name), genre = sameGenre(li._a);
+    const list = await Promise.race([near(li._a), wait(genre.length ? PATIENCE : 6000)]);
+    // Passé au-dessus de l'écran : l'insertion attend qu'il revienne, sinon toute la grille descendrait
+    // sous le doigt (iPhone avant iOS 27 : pas d'ancrage du défilement).
+    const above = () => !root.hidden && !main.hidden && li.isConnected && li.getBoundingClientRect().bottom < $('.ga-find').getBoundingClientRect().bottom;
+    while (above()) await new Promise(done => scroller.addEventListener('scroll', done, { once: true, passive: true }));
+    if (li._opened || !picked.has(k) || shown.get(k) !== li || root.hidden) return;   // décoché, ou écran fermé entre-temps
+    // Seuls bougent les artistes placés plus bas : rien ne saute au-dessus du doigt.
+    const add = [];
+    for (const a of list?.length ? list : genre) {
+      if (add.length === NEAR) break;
+      const key = keyOf(a.name), old = shown.get(key);
+      if (!key || hidden(a.name) || add.some(x => keyOf(x._a.name) === key)) continue;
+      if (old && (picked.has(key) || !(li.compareDocumentPosition(old) & Node.DOCUMENT_POSITION_FOLLOWING))) continue;
+      add.push(old || bubble({ ...a }));
+      shown.set(key, add.at(-1));
+    }
+    if (!add.length) return;
+    li._opened = true;
+    const next = [];
+    for (let n = li.nextElementSibling; n; n = n.nextElementSibling) if (!add.includes(n)) next.push(n);
+    const held = document.activeElement;
+    glide(next, () => li.after(...add));
+    if (add.some(n => n.contains(held))) held.focus({ preventScroll: true });   // bulle déplacée sous le clavier
+    add.forEach(fadeIn);
+  }
+
+  function toggle(li) {
+    const a = li._a, k = keyOf(a.name), on = !picked.has(k);
+    on ? picked.set(k, a) : picked.delete(k);
+    press(li, on);
+    press(shown.get(k), on);
+    if (on) move(li.querySelector('.ga-ok'), [{ transform: 'scale(.75)', opacity: .7 }, { transform: 'none', opacity: 1 }], { duration: 80 });
+    if (on && li.parentNode === found) {
+      // Trouvé par la recherche : il passe en tête de la grille, avec ses proches.
+      const own = shown.get(k) || bubble({ ...a });
+      shown.set(k, own);
+      press(own, true);
+      main.prepend(own);
+      endSearch();
+      scroller.scrollTop = 0;
+      own.firstElementChild.focus({ preventScroll: true });
+      li = own;
+    }
+    if (on) addNear(li);
+    sync();
+  }
+  const changed = () => picked.size !== before.size || [...picked.keys()].some(k => !before.has(k));
+  function sync() {
+    const was = done.hidden;
+    done.hidden = first ? picked.size < MIN : !changed();
+    if (was && !done.hidden) move(done, [{ transform: 'translateY(45px)', opacity: .4 }, { transform: 'none', opacity: 1 }], { duration: 130, easing: 'ease-out' });
+  }
+
+  /* ── Recherche : sur validation seulement, jamais pendant la frappe ── */
+  function endSearch() {
+    searchId++;
+    input.value = '';
+    input.blur();
+    note.textContent = '';
+    found.hidden = true;
+    found.replaceChildren();
+    main.hidden = false;
+  }
+  async function search() {
+    const q = input.value.trim();
+    if (!q) { endSearch(); return; }
+    input.blur();
+    const id = ++searchId;
+    main.hidden = true;
+    found.hidden = true;
+    scroller.scrollTop = 0;
+    note.innerHTML = '<p>Recherche…</p>';
+    armWakeHint(note.firstElementChild);
+    try {
+      const { artists } = await getJson(`deezer/artists?search=${encodeURIComponent(q)}&limit=12`);
+      if (id !== searchId) return;
+      const seen = new Set();
+      const list = (artists || []).filter(a => a.name && !hidden(a.name) && !seen.has(keyOf(a.name)) && seen.add(keyOf(a.name)));
+      note.textContent = list.length ? '' : `Aucun artiste trouvé pour « ${q} ». Vérifie l’orthographe ou essaie un autre nom.`;
+      found.replaceChildren(...list.map(a => bubble({ name: a.name, pic: /\/artist\/\//.test(a.picture || '') ? '' : a.picture || '' }, true)));
+      found.hidden = !list.length;
+    } catch (e) {
+      if (id !== searchId) return;
+      note.innerHTML = `<p>${esc(loadErrorText(e))}</p><button type="button" class="search-retry-btn">Réessayer</button>`;
+      note.querySelector('button').onclick = search;
+    }
+  }
+
+  /* ── Ouverture, fermeture ── */
+  /** Écran de fin affiché : la grille cachée dessous sort du clavier et du lecteur d'écran. */
+  function behind(on) {
+    scroller.inert = $('.ga-foot').inert = on;
+    root.setAttribute('aria-labelledby', on ? 'gaEnd' : 'gaTitle');
+  }
+  function open({ start = false } = {}) {
+    if (!root.hidden) return;
+    first = start;
+    picked = new Map(follows().map(n => [keyOf(n), { name: n, pic: homeArtistPic(n) }]));
+    before = new Set(picked.keys());
+    busy = false;
+    const text = first ? `Choisis au moins ${MIN} artistes` : 'Choisis d’autres artistes';
+    title.textContent = `${text} que tu aimes.`;
+    $('.ga-bar-title').textContent = text;   // la phrase entière ne tient pas dans la barre
+    $('.ga-x').setAttribute('aria-label', first ? 'Passer cette étape' : 'Fermer');
+    end.hidden = true;
+    behind(false);
+    endSearch();
+    fillMain();
+    sync();
+    root.hidden = false;
+    root.classList.add('open');
+    root.classList.remove('scrolled');
+    scroller.scrollTop = 0;
+    // Le reste de l'app ne prend ni le focus ni les touches pendant ce temps.
+    inerted = [...document.body.children].filter(el => el !== root && el.id !== 'appToast' && !el.inert && !/^(SCRIPT|STYLE)$/.test(el.tagName));
+    inerted.forEach(el => { el.inert = true; });
+    opener = document.activeElement;
+    title.focus({ preventScroll: true });
+  }
+  function close() {
+    root.hidden = true;
+    root.classList.remove('open');
+    inerted.forEach(el => { el.inert = false; });
+    inerted = [];
+    main.replaceChildren();
+    if (opener?.isConnected) opener.focus?.({ preventScroll: true });
+  }
+  // Croix, Échap ou retour Android : d'abord la recherche, puis l'écran.
+  window.closeArtistPicker = () => {
+    if (busy) return;
+    if (!end.hidden) { goHome(); return; }
+    if (main.hidden || input.value) { endSearch(); return; }
+    if (first) {
+      // Passer ne jette pas ce qui est déjà coché.
+      const n = save().length;
+      window.artistsAsked();
+      mTrack('artists', { via: 'skip', n });
+      if (n) window.homeTasteChanged?.();
+    }
+    close();
+  };
+  window.openArtistPicker = open;
+
+  /** Enregistre les cases changées depuis l'ouverture ; le reste a pu bouger entre-temps sur un autre appareil. */
+  function save() {
+    const added = [...picked].filter(([k]) => !before.has(k)).map(([, a]) => a), list = new Map(follows().map(n => [keyOf(n), n]));
+    before.forEach(k => picked.has(k) || list.delete(k));
+    added.forEach(a => list.set(keyOf(a.name), a.name));
+    if (changed()) window.setFollowedArtists([...list.values()]);
+    window.homeLearnPics?.(added);
+    return added;
+  }
+  async function finish() {
+    if (busy) return;
+    busy = true;
+    const added = save();
+    if (first) window.artistsAsked();
+    mTrack('artists', { via: first ? 'start' : 'library', n: added.length });
+    if (!first) {
+      window.homeTasteChanged?.();
+      if (_currentView() === 'library') renderLibraryView();
+      showToast('Tes artistes sont à jour');
+      close();
+      return;
+    }
+    // Cinq artistes, les nouveaux d'abord : ceux de la playlist de départ.
+    const faces = [...added, ...[...picked.values()].filter(a => !added.includes(a))].slice(0, 5), stack = $('.ga-stack'), h2 = $('.ga-end h2'), dots = $('.ga-dots'), offer = $('.ga-offer');
+    stack.innerHTML = faces.map(a => face(a, true)).join('');
+    dots.hidden = offer.hidden = true;
+    end.hidden = false;
+    behind(true);
+    h2.focus();
+    const playlist = Promise.resolve(window.homeTasteChanged?.()).then(() => window.homeStarter(faces.map(a => a.name)))
+      .catch(e => { console.warn('[choix des artistes]', e.message); return null; });
+    const slow = setTimeout(() => glide([stack, h2], () => { dots.hidden = false; }), 600);
+    // Serveur lent ou absent : au plus 8 s, puis l'accueil, qui finit de se remplir tout seul.
+    [listen] = await Promise.all([Promise.race([playlist, wait(8000)]), wait(1400)]);
+    clearTimeout(slow);
+    if (!listen) { goHome(); return; }
+    glide([stack, h2], () => { dots.hidden = true; offer.hidden = false; });
+    fadeIn(offer);
+    $('.ga-play').focus({ preventScroll: true });
+    busy = false;
+  }
+  let listen = null;           // lance la playlist de départ
+  function goHome() {
+    close();   // d'abord : changer de page referme les écrans ouverts, celui-ci compris
+    if (_currentView() === 'home') loadHomeExtras(); else goToTab('home');
+  }
+
+  root.addEventListener('click', ev => {
+    const li = ev.target.closest('li');
+    if (li) toggle(li);
+    else if (ev.target.closest('.ga-x')) window.closeArtistPicker();
+    else if (ev.target.closest('.ga-clear')) { endSearch(); input.focus(); }
+    else if (ev.target.closest('.ga-play')) { goHome(); listen(); mTrack('artists', { via: 'play' }); }
+    else if (ev.target.closest('.ga-later')) goHome();
+    else if (ev.target.closest('.ga-done')) finish();
+  });
+  $('form').addEventListener('submit', ev => { ev.preventDefault(); search(); });
+  scroller.addEventListener('scroll', () => root.classList.toggle('scrolled', title.getBoundingClientRect().bottom < $('.ga-bar').getBoundingClientRect().bottom + 8), { passive: true });
+})();
+</script>
+<!-- fin sp-gouts -->
 </body>
 </html>

@@ -4,7 +4,7 @@ const lastfm = require('./providers/lastfm');
 const musicbrainz = require('./providers/musicbrainz');
 const tidal = require('./providers/tidal');
 const { trackTitleKey } = require('./seed');
-const { isBadVariant } = require('./filters');
+const { isBadVariant, isChristmas } = require('./filters');
 const { styleTags, decadesFromTags } = require('./scoring');
 
 const TIMEOUT = CONFIG.radio.sourceTimeoutMs;
@@ -12,6 +12,7 @@ const LIMIT = CONFIG.radio.candidateLimit;
 const TAG_LIMIT = CONFIG.radio.tagTopTracksLimit;
 const SIMILAR_LIMIT = CONFIG.radio.similarTracksLimit;
 const TOP_LIMIT = CONFIG.radio.topTracksPerArtist;
+const TOP_SPARE = 10; // titres demandés en plus, dans le même appel, pour remplacer les écartés
 const ERA_ARTIST_LIMIT = 80;
 const ERA_TIMEOUT = 2500;
 const MB_BUDGET_MS = 3000;
@@ -116,10 +117,14 @@ async function lastfmSimilarTracks(seed) {
 
 /**
  * Top titres Deezer d'un artiste similaire, étiquetés avec les genres de leurs albums
- * (3 albums au plus, appels mis en cache).
+ * (3 albums au plus, appels mis en cache). Reprises, versions et chansons de Noël sont
+ * remplacées par les titres suivants : écartées plus tard, elles laissaient une radio
+ * de 46 titres au lieu de 49 (Sade, 25/12/2026).
  */
-async function deezerTopWithGenres(artistId, limit = TOP_LIMIT) {
-  const tracks = await deezer.fetchTopTracks(artistId, limit);
+async function deezerTopWithGenres(artistId, seed, limit = TOP_LIMIT) {
+  const keepChristmas = isChristmas(seed);
+  const top = await deezer.fetchTopTracks(artistId, limit + TOP_SPARE);
+  const tracks = top.filter(t => !isBadVariant(t.title) && (keepChristmas || !isChristmas(t))).slice(0, limit);
   const genres = await deezer.fetchGenresOfAlbums(tracks.map(t => t.ids?.albumDeezer));
   return tracks.map(t => normalizeCandidate({ ...t, genres, source: CONFIG.sources.DEEZER, rank: t.rank, rawScores: { artistRelated: 1 } }));
 }
@@ -135,14 +140,14 @@ async function similarArtistsTopTracks(seed) {
   if (deezerArtistId) {
     tasks.push((async () => {
       const related = await safeCall(() => deezer.fetchSimilarArtistsById(deezerArtistId), 'deezer/similar');
-      const topTasks = related.slice(0, 10).map(a => safeCall(() => deezerTopWithGenres(a.ids.deezer), `deezer/top:${a.name}`));
+      const topTasks = related.slice(0, 10).map(a => safeCall(() => deezerTopWithGenres(a.ids.deezer, seed), `deezer/top:${a.name}`));
       const tops = await Promise.all(topTasks);
       tops.forEach(group => out.push(...group));
     })());
   } else {
     tasks.push((async () => {
       const related = await safeCall(() => deezer.fetchSimilarArtists(seed.artist), 'deezer/similar');
-      const topTasks = related.slice(0, 8).map(a => safeCall(() => deezerTopWithGenres(a.ids.deezer), `deezer/top:${a.name}`));
+      const topTasks = related.slice(0, 8).map(a => safeCall(() => deezerTopWithGenres(a.ids.deezer, seed), `deezer/top:${a.name}`));
       const tops = await Promise.all(topTasks);
       tops.forEach(group => out.push(...group));
     })());
@@ -299,7 +304,7 @@ async function pivotSimilarTracks(pivots = [], seed = {}) {
   tasks.push(Promise.all(artists.map(name => safeCall(async () => {
     const related = await deezer.fetchSimilarArtists(name);
     const tops = await Promise.all(related.slice(0, PIVOT_RELATED_ARTISTS)
-      .map(a => safeCall(() => deezerTopWithGenres(a.ids.deezer, PIVOT_TOP_TRACKS), `deezer/pivot-top:${a.name}`)));
+      .map(a => safeCall(() => deezerTopWithGenres(a.ids.deezer, seed, PIVOT_TOP_TRACKS), `deezer/pivot-top:${a.name}`)));
     return tops.flat().map(c => ({ ...c, rawScores: { ...c.rawScores, pivot: 1 } }));
   }, `deezer/pivot:${name}`))).then(groups => groups.forEach(g => out.push(...g))));
   await Promise.all(tasks);

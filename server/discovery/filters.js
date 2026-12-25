@@ -1,4 +1,5 @@
 const { normalizeForDedupe } = require('./normalize');
+const { SONGS, ALBUMS } = require('./christmas-songs');
 
 const PENALTY_KEYWORDS = [
   'reprise', 'cover by', 'karaoke', 'instrumental', 'acoustic cover',
@@ -23,14 +24,23 @@ function isBadVariant(title) {
 
 // Chansons de Noël : en décembre, elles montent dans les titres phares de Deezer et
 // arrivaient dans des radios sans rapport (Sade, 25/12/2026). « Santa » seul ne suffit
-// pas : Santa Monica, Santa Fe. « Merry Christmas Mr. Lawrence » est une musique de film.
-const CHRISTMAS_TITLE = /christmas(?!,? mr)|x-?mas\b|\bno[eë]l\b|navidad|weihnacht|\bsanta(?:'s|’s)?(?: (?:claus|baby|tell me|is coming|looked|can)|$)|jingle bell|silver bells|sleigh ride|\brudolph\b|red[- ]nosed|frosty the snowman|mistletoe|let it snow|winter wonderland|marshmallow world|baby,? it['’]s cold outside|chestnuts roasting|holly jolly|deck the hall|little drummer boy|silent night|o,? holy night|stille nacht|carol of the bells|hark!? the herald|come all ye faithful|do you hear what i hear|mary,? did you know|vive le vent|mon beau sapin|douce nuit|minuit,? chr[eé]tien|divin enfant/i;
-const CHRISTMAS_ALBUM = /christmas(?!,? mr)|x-?mas\b|\bno[eë]l\b|navidad|weihnacht/i;
+// pas : Santa Monica, Semana Santa. « Merry Christmas Mr. Lawrence » est une musique de film.
+const CHRISTMAS_TITLE = /christmas(?!,? mr)|x-?mas\b|\bno[eë]l\b|navidad|weihnacht|\bsanta['’]s\b|\bsanta,? (?:claus|baby|tell me|is|looked|can|can['’]t|doesn['’]t|please|bring)\b|\b(?:dear|oh|hey|secret),? santa\b|jingle bell|silver bells|sleigh ride|\brudolph\b|red[- ]nosed|frosty the snowman|\breindeer\b|mistletoe|let it snow|winter wonderland|marshmallow world|baby,? it['’]s cold outside|chestnuts roasting|holly jolly|deck the hall|little drummer boy|silent night|\boh?,? holy night|stille nacht|carol of the bells|hark!? the herald|come all ye faithful|do you hear what i hear|mary,? did you know|['’]tis the season|vive le vent|mon beau sapin|douce nuit|minuit,? chr[eé]tien|divin enfant/i;
+const CHRISTMAS_ALBUM = /christmas(?!,? mr)|x-?mas\b|\bno[eë]l\b|navidad|weihnacht|mistletoe|santa claus|let it snow|winter wonderland|['’]tis the season|\bholiday (?:album|songs|hits)\b/i;
+
+/** « (Everybody's Waitin' For) The Man With The Bag - Live » → « themanwiththebag » */
+const bareKey = text => normalizeForDedupe(String(text || '').replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/\s[-–]\s.*$/, ''));
+const listKey = entry => entry.split('|').map(bareKey).join('|');
+const CHRISTMAS_SONGS = new Set(SONGS.map(listKey));
+const CHRISTMAS_ALBUMS = new Set(ALBUMS.map(listKey));
+const listed = (list, name, artist) => list.has(bareKey(name)) || list.has(`${bareKey(artist)}|${bareKey(name)}`);
 
 /** Chanson de Noël, d'après son titre ou son album. Les invités ne comptent pas (« feat. Noel Gallagher »). */
-function isChristmas({ title, album } = {}) {
+function isChristmas({ title, artist, album } = {}) {
   const main = String(title || '').replace(/[([]?\b(?:feat|ft|featuring|with)\b\.? [^)\]]*[)\]]?/gi, ' ').trim();
-  return CHRISTMAS_TITLE.test(main) || CHRISTMAS_ALBUM.test(String(album || ''));
+  return CHRISTMAS_TITLE.test(main) || CHRISTMAS_ALBUM.test(String(album || ''))
+    || String(title || '').split(/\s\/\s/).some(part => listed(CHRISTMAS_SONGS, part, artist))
+    || listed(CHRISTMAS_ALBUMS, album, artist);
 }
 
 function trackKey(title, artist) {

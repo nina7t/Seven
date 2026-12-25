@@ -830,7 +830,7 @@ app.get('/api/deezer/radio', rateLimit, async (req, res) => {
     }
 
     // Pas de chansons de Noël, sauf si on en écoute une (ou s'il ne restait rien d'autre).
-    const usual = isChristmas({ title: exclude }) ? [] : payload.tracks.filter(t => !isChristmas(t));
+    const usual = isChristmas({ title: exclude, artist: payload.artist?.name }) ? [] : payload.tracks.filter(t => !isChristmas(t));
     const pool = usual.length ? usual : payload.tracks;
 
     // Le titre en cours ne doit pas réapparaître en tête de sa propre radio.

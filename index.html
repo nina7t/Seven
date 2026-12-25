@@ -10546,6 +10546,7 @@ function applyView(view, params={}) {
       _openMoodDirect(params.id);
       break;
     case 'mix': if (typeof showMixView === 'function') showMixView(params); break;
+    case 'ask': if (typeof showAskView === 'function') showAskView(params); break;
     case 'genre':
       document.getElementById('genreView').style.display='block';
       document.getElementById('genreView').classList.add('active');
@@ -16018,6 +16019,7 @@ function loadHomeExtras() {
   prewarmTracks(recents, QUICK_RECENTS);
 
   let html = homeRows('grid');
+  if (typeof homeAskField === 'function') html += homeAskField();   // « Demander à l'app » : bloc sp-demande
   if (typeof wrapHomeBanner === 'function') html += wrapHomeBanner();
 
   html += homeRows('top');   // rangées personnelles : bloc sp-accueil-js, en bas du fichier
@@ -23916,7 +23918,7 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
   }
   const FROM = {
     playlist: 'Lecture à partir de Playlist', liked: 'Lecture à partir de Playlist', radio: 'Lecture à partir de Playlist',
-    mood: 'Lecture à partir de Playlist', mix: 'Lecture à partir de Playlist', album: 'Lecture à partir de l’album', artist: 'Lecture à partir de l’artiste',
+    mood: 'Lecture à partir de Playlist', mix: 'Lecture à partir de Playlist', ask: 'Lecture à partir de ta demande', album: 'Lecture à partir de l’album', artist: 'Lecture à partir de l’artiste',
     search: 'Lecture à partir de la recherche', queue: 'Lecture à partir de'
   };
   // Source de la file, sans regarder le titre en cours.
@@ -23956,6 +23958,7 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
       artist: () => navigateTo('artist', { name: s.ref }),
       mood: () => openMood(s.ref),
       mix: () => openMix(...s.ref),
+      ask: () => navigateTo('ask', { id: s.ref }),
       radio: () => navigateTo('radio')
     }[s.kind] || null;
   }
@@ -24542,5 +24545,440 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
 })();
 </script>
 <!-- fin sp-lecteur -->
+<style id="sp-demande">
+/* ── DEMANDER À L'APP ───────────────────────────────────────────────────
+   Observé chez Spotify (aide en ligne, 07/2026) : champ de texte sous les raccourcis de
+   l'accueil, demande puis affinage, une ligne de raison par titre, champ pour affiner.
+   Mise en page exacte non publiée : tout le reste (puces des critères, tempo affiché,
+   « Par tempo ») est un choix SEVENZ, avec les composants des pages de mix. */
+.sd-form { display: flex; align-items: center; gap: 4px; height: 48px; padding: 0 4px 0 16px; border-radius: var(--r-object); background: var(--c-surface-2); }
+.sd-form:focus-within { outline: 2px solid var(--c-text); outline-offset: 2px; }
+.sd-form input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--c-text); font: 500 16px/1.2 var(--font); text-overflow: ellipsis; }
+.sd-form input::placeholder { color: var(--c-text-subdued); opacity: 1; }
+.sd-form button { display: grid; place-items: center; width: 44px; height: 44px; flex: none; padding: 0; border: 0; border-radius: var(--r-round); background: none; color: var(--c-text); font-size: 22px; }
+.sd-form button:focus-visible, #askView :is(button, .rp-row, select, input[type="range"]):focus-visible { outline: 2px solid var(--c-text); outline-offset: 2px; }
+.sd-home { padding: 8px 16px 0; }
+.sd-home .sd-form { height: 48px; }
+
+#askView { padding-bottom: 24px; }
+.sd-head { display: flex; align-items: center; gap: 8px; height: calc(56px + var(--safe-top)); padding: var(--safe-top) 16px 0 8px; }
+.sd-head > span { font: 700 16px/1.2 var(--font); }
+.sd-wrap { padding: 0 16px; }
+.sd-title { margin: 8px 0 0; font: 700 24px/1.2 var(--font); letter-spacing: -.01em; text-wrap: balance; }
+.sd-title:focus { outline: none; }   /* focus posé par le code, pour les lecteurs d'écran */
+.sd-lead { margin: 8px 0 20px; font-size: var(--fs-body); line-height: 1.45; color: var(--c-text-subdued); }
+.sd-h2 { margin: 32px 0 4px; font: 700 18px/1.25 var(--font); }
+.sd-idea { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 52px; padding: 8px 0; border: 0; border-bottom: 1px solid rgba(255, 255, 255, .1); background: none; color: var(--c-text); font: 500 16px/1.35 var(--font); text-align: left; }
+.sd-idea i { flex: none; font-size: 20px; color: var(--c-text-subdued); }
+.sd-idea:active { opacity: .7; }
+
+/* Critères compris : une puce les retire. */
+.sd-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
+.sd-chips .pl-chip { position: relative; height: 32px; padding: 0 10px 0 12px; }
+.sd-chips .pl-chip::after { content: ''; position: absolute; inset: -6px -4px; }
+.sd-chips .pl-chip i { font-size: 15px; color: var(--c-text-subdued); }
+.sd-notes { display: grid; gap: 6px; margin: 16px 0 0; font-size: var(--fs-small); line-height: 1.45; color: var(--c-text-subdued); }
+.sd-notes:empty { margin: 0; }
+.sd-notes p { margin: 0; }
+.sd-notes strong { font-weight: 600; color: var(--c-text); }
+.sd-refine { margin-top: 20px; }
+#askView .rp-actions { padding-top: 10px; }
+#askView .rp-info { padding-left: 10px; }
+#askView[aria-busy="true"] :is(.rp-tracks, .rp-actions, .sd-chips) { opacity: .45; pointer-events: none; }
+
+#askView .rp-row { min-height: 76px; }
+.sd-why { margin-top: 3px; font-size: var(--fs-small); line-height: 1.3; color: var(--c-text-subdued); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sd-bpm { flex: none; font-size: var(--fs-small); color: var(--c-text-subdued); font-variant-numeric: tabular-nums; }
+
+/* Par tempo : deux curseurs superposés, chacun au clavier et au lecteur d'écran. */
+.sd-field { display: grid; gap: 8px; margin-top: 16px; font: 600 var(--fs-body)/1.2 var(--font); }
+.sd-field select { height: 48px; padding: 0 12px; border: 0; border-radius: var(--r-object); background: var(--c-surface-2); color: var(--c-text); font: 500 16px/1.2 var(--font); }
+.sd-range-out { display: flex; justify-content: space-between; align-items: baseline; margin-top: 24px; font: 600 var(--fs-body)/1.2 var(--font); }
+.sd-range-out output { font: 700 20px/1.2 var(--font); font-variant-numeric: tabular-nums; }
+.sd-range { position: relative; height: 44px; margin: 8px 0 20px; }
+.sd-range::before, .sd-range::after { content: ''; position: absolute; top: 20px; height: 4px; }
+.sd-range::before { left: 0; right: 0; background: rgba(255, 255, 255, .24); }
+.sd-range::after { left: calc(12px + (100% - 24px) * var(--lo)); right: calc(12px + (100% - 24px) * (1 - var(--hi))); background: var(--c-accent); }
+.sd-range input { -webkit-appearance: none; appearance: none; position: absolute; z-index: 1; inset: 0; width: 100%; height: 44px; margin: 0; background: none; pointer-events: none; touch-action: none; }
+.sd-range input::-webkit-slider-runnable-track { height: 44px; background: none; }
+.sd-range input::-moz-range-track { height: 44px; background: none; }
+.sd-range input::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: 10px; border: 0; border-radius: var(--r-round); background: var(--c-text); pointer-events: auto; }
+.sd-range input::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: var(--r-round); background: var(--c-text); pointer-events: auto; }
+#askView .sd-range input:focus-visible { outline: none; }
+.sd-range input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--c-accent); outline-offset: 3px; }
+.sd-range input:focus-visible::-moz-range-thumb { outline: 2px solid var(--c-accent); outline-offset: 3px; }
+.sd-go { height: 48px; padding: 0 24px; border: 0; border-radius: var(--r-pill); background: var(--c-accent); color: var(--on-accent); font: 700 16px/1 var(--font); }
+
+.main[data-view="ask"] { background: var(--bg-primary); }
+@media (max-width: 768px) { .main[data-view="ask"] .topbar { display: none; } }
+@media (min-width: 769px) { .sd-home { padding: 0 0 24px; } .sd-wrap > :is(.sd-form, .sd-ideas, .sd-tempo), .sd-home .sd-form { max-width: 560px; } }
+</style>
+<script id="sp-demande-js">
+/* DEMANDER À L'APP : une phrase → des critères affichés et retirables → une liste.
+   L'envoi se fait à la validation seulement, jamais pendant la frappe. Le texte ne part
+   que vers /api/ask, qui ne le garde pas : ni mesure anonyme, ni stockage, ni historique
+   de navigation (la page est retrouvée par un numéro). Globales : homeAskField, showAskView. */
+(() => {
+  const CONFIG_KEY = 'sevenz_ask';      // { bpm: { min, max } | null, styles } : ce que le serveur sait faire
+  const MAX_ANSWERS = 8;
+  const DEFAULT_RANGE = [100, 125];
+  const SLIDER = [60, 200];
+  let config = lsParse(CONFIG_KEY, null);
+  const ready = () => !!config?.styles;
+  const answers = new Map();            // numéro → { criteria, understood, notes, missed, tracks, medianBpm }
+  let shown = { id: '', mode: 'start' }, job = 0, count = 0;
+
+  const hidden = n => typeof isArtistBlocked === 'function' && isArtistBlocked(n);
+  const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+  const CHEVRON = '<svg class="back-chev" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg>';
+  const view = document.createElement('div');
+  view.className = 'playlist-detail radio-page';
+  view.id = 'askView';
+  document.getElementById('moodView').after(view);
+  ALL_VIEWS.push('askView');
+
+  /* ── Le serveur a-t-il la fonction ? Une fois par lancement ; la réponse sert au lancement suivant. ── */
+  async function check() {
+    try {
+      const res = await fetch(`${PROXY_URL}/ask`, { signal: proxySignal() });
+      if (!res.ok && res.status !== 404) return;
+      const d = res.ok ? await res.json() : null;
+      const first = !ready();
+      config = d?.ask ? { bpm: d.bpm || null, styles: d.styles || [] } : null;
+      if (config) localStorage.setItem(CONFIG_KEY, JSON.stringify(config)); else localStorage.removeItem(CONFIG_KEY);
+      // Première fois : le champ entre à sa place si l'accueil n'a pas encore été touché.
+      if (first && ready() && !touched) document.querySelectorAll('#homeExtras .sd-slot').forEach(el => { el.innerHTML = fieldHtml('home'); });
+      if (!ready()) document.querySelectorAll('.sd-slot').forEach(el => { el.innerHTML = ''; });
+    } catch (e) { console.warn('[demande]', e.message); }
+  }
+  let touched = false;
+  document.addEventListener('pointerdown', () => { touched = true; }, { once: true, passive: true, capture: true });
+  setTimeout(check, 800);
+  window.addEventListener('online', () => { if (!ready()) check(); });
+
+  /* ── Champ ── */
+  function fieldHtml(kind) {
+    const label = kind === 'refine' ? 'Affiner la liste' : 'Demander de la musique';
+    const hint = kind === 'refine' ? 'Affiner : plus rapide, sans rap…' : 'Demande un style, une ambiance…';
+    const form = `<form class="sd-form${kind === 'refine' ? ' sd-refine' : ''}" data-ask-form="${kind}" autocomplete="off">
+      <input type="text" name="q" maxlength="300" enterkeyhint="go" autocapitalize="sentences" placeholder="${hint}" aria-label="${label}">
+      <button type="submit" aria-label="${kind === 'refine' ? 'Affiner' : 'Demander'}"><i class="ti ti-arrow-right"></i></button></form>`;
+    return kind === 'home' ? `<div class="sd-home">${form}</div>` : form;
+  }
+  window.homeAskField = () => `<div class="sd-slot">${ready() ? fieldHtml('home') : ''}</div>`;
+
+  /* ── Idées tirées des goûts ; sans écoute connue, des exemples neutres ── */
+  function ideas() {
+    const names = moodTaste().map(a => a.name).filter(n => !hidden(n));
+    const style = lsParse('sevenz_mix_tastes', {}).items?.find(m => m.kind === 'genre');
+    const label = style && config.styles.find(s => s.id === style.key)?.label;
+    const h = new Date().getHours();
+    const slot = h < 5 ? 'Du calme pour dormir' : h < 11 ? 'Quelque chose de doux pour le matin' : h < 17 ? 'De la bonne humeur, pas trop connue' : h < 22 ? 'Une heure de musique pour cuisiner' : 'Du jazz tranquille pour la nuit';
+    const own = [
+      names[0] && `Comme ${names[0]}, sans les tubes`,
+      names[1] && `Des artistes proches de ${names[1]} que je ne connais pas`,
+      label && `${label}, peu connu`,
+      names[3] && `Comme ${names[2]} et ${names[3]}`
+    ].filter(Boolean);
+    const other = [slot, config.bpm && 'Un rythme rapide pour courir', 'De la soul des années 70', 'Du rap français sans les tubes'].filter(Boolean);
+    return [...own, ...other].slice(0, 6);
+  }
+
+  /* ── Pages ── */
+  const back = title => `<div class="sd-head"><button class="rp-back" type="button" onclick="spaBack()" aria-label="Retour">${CHEVRON}</button>${title ? `<span>${title}</span>` : ''}</div>`;
+  function renderStart() {
+    view.removeAttribute('aria-busy');
+    view.innerHTML = `${back('')}<div class="sd-wrap">
+      <h1 class="sd-title">Que veux-tu écouter ?</h1>
+      <p class="sd-lead">Un style, une ambiance, une décennie, un artiste ou un tempo, avec tes mots.</p>
+      ${fieldHtml('ask')}
+      <div class="sd-ideas"><h2 class="sd-h2">Des idées</h2>
+      ${ideas().map(t => `<button type="button" class="sd-idea" data-ask-idea="${esc(t)}"><span>${esc(t)}</span><i class="ti ti-arrow-right" aria-hidden="true"></i></button>`).join('')}</div>
+      ${config.bpm ? `<div class="sd-tempo"><h2 class="sd-h2">Par tempo</h2>
+        <button type="button" class="sd-idea" data-ask-act="tempo"><span>Choisir un genre et une plage de bpm</span><i class="ti ti-chevron-right" aria-hidden="true"></i></button></div>` : ''}
+    </div>`;
+  }
+  function renderTempo() {
+    view.removeAttribute('aria-busy');
+    const [lo, hi] = SLIDER, [a, b] = DEFAULT_RANGE;
+    const slider = (name, label, v) => `<input type="range" name="${name}" min="${lo}" max="${hi}" step="1" value="${v}" aria-label="${label}">`;
+    view.innerHTML = `${back('')}<div class="sd-wrap">
+      <h1 class="sd-title">Par tempo</h1>
+      <p class="sd-lead">Seulement des titres dont le tempo a été mesuré.</p>
+      <form class="sd-tempo" data-ask-form="tempo">
+        <label class="sd-field">Genre ou style
+          <select name="style"><option value="">Tous les genres</option>${config.styles.map(s => `<option value="${esc(s.id)}">${esc(s.label)}</option>`).join('')}</select></label>
+        <div class="sd-range-out"><span>Tempo</span><output></output></div>
+        <div class="sd-range">${slider('min', 'Tempo minimum', a)}${slider('max', 'Tempo maximum', b)}</div>
+        <button type="submit" class="sd-go">Voir les titres</button>
+      </form></div>`;
+    paintRange();
+  }
+  /** Les deux bornes se poussent au lieu de se croiser. */
+  function paintRange(moved) {
+    const box = view.querySelector('.sd-range');
+    if (!box) return;
+    const [min, max] = box.querySelectorAll('input'), GAP = 5;
+    if (max.value - min.value < GAP) {
+      if (moved === max) { min.value = max.value - GAP; if (max.value - min.value < GAP) max.value = Number(min.value) + GAP; }
+      else { max.value = Number(min.value) + GAP; if (max.value - min.value < GAP) min.value = max.value - GAP; }
+    }
+    const at = v => (v - SLIDER[0]) / (SLIDER[1] - SLIDER[0]);
+    box.style.setProperty('--lo', at(min.value));
+    box.style.setProperty('--hi', at(max.value));
+    // Tout à droite, le curseur du bas passerait sous l'autre et ne se saisirait plus.
+    min.style.zIndex = at(min.value) > .5 ? 2 : 1;
+    [min, max].forEach(i => i.setAttribute('aria-valuetext', `${i.value} bpm`));
+    view.querySelector('.sd-range-out output').textContent = `${min.value} à ${max.value} bpm`;
+  }
+
+  /** « Jazz, pour se concentrer, 90 à 110 bpm » : aussi le nom de la playlist enregistrée. */
+  const titleOf = a => a.understood.filter(u => !/^(minutes|count)$/.test(u.key)).slice(0, 3).map((u, i) =>
+    (i && !/^(genres|by):/.test(u.key) ? u.label[0].toLowerCase() + u.label.slice(1) : u.label)).join(', ') || 'Ta demande';
+  const playable = a => a.tracks.filter(t => !hidden(t.channel));
+  function notesHtml(a) {
+    const lines = [];
+    if (a.missed.length) lines.push(`<p><strong>Pas compris :</strong> ${a.missed.map(m => `« ${esc(m)} »`).join(', ')}</p>`);
+    a.notes.forEach(n => lines.push(`<p>${esc(n)}.</p>`));
+    if (a.same) lines.push('<p>La liste n’a pas changé.</p>');
+    return `<div class="sd-notes" role="status">${lines.join('')}</div>`;
+  }
+  function renderAnswer(a) {
+    view.removeAttribute('aria-busy');
+    const tracks = a.shown = playable(a);
+    const nothing = !a.understood.length;
+    view.innerHTML = `
+      <div class="rp-sticky"><button class="rp-back" type="button" onclick="spaBack()" aria-label="Retour">${CHEVRON}</button>
+        <span class="rp-sticky-title">${esc(titleOf(a))}</span>${tracks.length ? '<button class="rp-play rp-play-sm" type="button" data-ask-act="play"></button>' : ''}</div>
+      ${back('')}<div class="sd-wrap">
+      <h1 class="sd-title" tabindex="-1">${nothing ? 'Je n’ai pas compris cette demande' : esc(titleOf(a))}</h1>
+      ${nothing ? '' : `<ul class="sd-chips" aria-label="Critères compris">${a.understood.map(u =>
+        `<li><button type="button" class="pl-chip" data-ask-drop="${esc(u.key)}" aria-label="Retirer ${esc(u.label)}">${esc(u.label)}<i class="ti ti-x" aria-hidden="true"></i></button></li>`).join('')}</ul>`}
+      ${notesHtml(a)}
+      ${nothing ? `<p class="sd-lead" style="margin-top:12px">Essaie avec un style, une ambiance, une décennie, un artiste ou un tempo.</p>${fieldHtml('ask')}
+        <div class="sd-ideas"><h2 class="sd-h2">Des idées</h2>${ideas().slice(0, 4).map(t => `<button type="button" class="sd-idea" data-ask-idea="${esc(t)}"><span>${esc(t)}</span><i class="ti ti-arrow-right" aria-hidden="true"></i></button>`).join('')}</div>` : fieldHtml('refine')}
+      </div>
+      ${tracks.length ? `<div class="rp-actions">
+        <div class="rp-actions-left"><button class="rp-icon" type="button" data-ask-act="save"></button><span class="rp-info">${[plural(tracks.length, 'titre'), radioDuration(tracks)].filter(Boolean).join(' · ')}</span></div>
+        <div class="rp-actions-right"><button class="rp-icon" type="button" data-ask-act="shuffle" aria-label="Lecture aléatoire"><i class="ti ti-arrows-shuffle"></i></button>
+          <button class="rp-play" type="button" data-ask-act="play"></button></div></div>
+      <section class="rp-tracks">${tracks.map((t, i) => `
+        <div class="rp-row" data-ask-row="${i}" role="button" tabindex="0">
+          <div class="rp-row-thumb"><img src="${esc(dzImg(t.thumb, 250))}" alt="" loading="lazy" onerror="this.remove()"></div>
+          <div class="rp-row-info"><div class="rp-row-title">${esc(t.title || '')}</div><div class="rp-row-artist">${artistLinkInline(t.channel)}</div>${t.why ? `<div class="sd-why">${esc(t.why)}</div>` : ''}</div>
+          ${t.bpm ? `<span class="sd-bpm">${t.bpm} bpm</span>` : ''}
+          ${trackMenuBtn(t, { context: 'mix', index: i })}
+        </div>`).join('')}</section>` : ''}`;
+    syncSave(a);
+    window.syncMixPlaying();
+  }
+  function renderWait(text) {
+    view.innerHTML = `${back('')}<div class="sd-wrap"><h1 class="sd-title">Je cherche…</h1><p class="sd-lead" role="status">${esc(text)}</p></div>`;
+  }
+  function renderError(retry) {
+    view.removeAttribute('aria-busy');
+    view.innerHTML = `${back('')}<div class="sd-wrap"><h1 class="sd-title">La recherche n’a pas abouti</h1>
+      <p class="sd-lead" role="alert">Vérifie ta connexion, puis réessaie.</p><button type="button" class="mood-retry" data-ask-act="retry">Réessayer</button></div>`;
+    view._retry = retry;
+  }
+
+  window.showAskView = ({ id = '', mode = 'start' } = {}) => {
+    view.style.display = 'block';
+    view.classList.add('active');
+    view.classList.remove('rp-scrolled');
+    view.style.setProperty('--rp-color', '#535353');
+    bindSticky();
+    shown = { id, mode };
+    if (!ready()) { navigateTo('home'); return; }
+    if (id && answers.get(id)?.criteria) renderAnswer(answers.get(id));
+    else if (id && answers.has(id)) renderWait('Un instant, je rassemble les titres.');
+    else if (mode === 'tempo' && config.bpm) renderTempo();
+    else renderStart();
+  };
+
+  /* ── Demande ── */
+  async function post(body) {
+    const blockedList = lsParse('sevenz_blocked_artists', []);
+    const res = await fetchWithRetry(`${PROXY_URL}/ask`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...body,
+        taste: moodTaste().filter(a => !hidden(a.name)),
+        likedTracks: S.favorites.slice(-250).map(t => ({
+          title: decodeEntities(t.title), artist: cleanArtistName(t.channel), album: t.album || '', duration: t.duration || null, image: t.thumb || ''
+        })).filter(t => !hidden(t.artist)),
+        blockedArtists: Array.isArray(blockedList) ? blockedList.map(a => a?.name || a).filter(a => typeof a === 'string') : [],
+        dislikedKeys: getRadioPersonalization().dislikedKeys
+      })
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  }
+  function toAnswer(d) {
+    // Un titre liké a déjà son identifiant vidéo : il part sans attendre.
+    const known = new Map(S.favorites.filter(t => t.id).map(t => [radioTrackKey({ channel: cleanArtistName(t.channel), title: t.title }), t.id]));
+    return { ...d, tracks: d.tracks.map(t => { const m = mapMoodTrack(t); return { ...m, id: known.get(m.normalizedKey) || null, bpm: t.bpm || null, why: t.reason || '' }; }) };
+  }
+  /** Nouvelle demande : une page de plus, le bouton retour ramène à la précédente. */
+  async function start(body) {
+    if (navigator.onLine === false) { showToast('Pas de connexion : les demandes ont besoin d’internet', 'error'); return; }
+    const id = String(++count), mine = ++job;
+    answers.set(id, {});
+    while (answers.size > MAX_ANSWERS) answers.delete(answers.keys().next().value);
+    dismissNowPlayingOverlay();
+    navigateTo('ask', { id });
+    await run(id, mine, body);
+  }
+  async function run(id, mine, body) {
+    const here = () => _currentView() === 'ask' && shown.id === id;
+    try {
+      const a = toAnswer(await post(body));
+      answers.set(id, a);
+      if (!here() || mine !== job) return;
+      renderAnswer(a);
+      view.querySelector('.sd-title')?.focus({ preventScroll: true });
+      prewarmTracks(a.shown);
+    } catch (e) {
+      console.warn('[demande]', e.message);
+      if (here() && mine === job) renderError(() => { renderWait('Un instant, je rassemble les titres.'); run(id, ++job, body); });
+    }
+  }
+  /** Affinage ou puce retirée : même page, la liste est remplacée. */
+  async function refine(change, input) {
+    const id = shown.id, a = answers.get(id), mine = ++job;
+    if (!a?.criteria) return;
+    view.setAttribute('aria-busy', 'true');
+    const here = () => _currentView() === 'ask' && shown.id === id && mine === job;
+    try {
+      const d = await post({ ...change, previous: a.criteria, median: a.medianBpm, recentKeys: a.tracks.map(t => t.normalizedKey) });
+      // Rien de compris : la liste reste, et l'app dit pourquoi.
+      const next = d.changed ? toAnswer(d) : { ...a, missed: d.missed, notes: d.notes, same: true };
+      answers.set(id, next);
+      if (!here()) return;
+      renderAnswer(next);
+      if (!d.changed && input) view.querySelector('.sd-refine input').value = input;
+      if (d.changed) { document.getElementById('mainContent').scrollTop = 0; prewarmTracks(next.shown); }
+      view.querySelector('.sd-title')?.focus({ preventScroll: true });
+    } catch (e) {
+      console.warn('[demande]', e.message);
+      if (!here()) return;
+      view.removeAttribute('aria-busy');
+      showToast('Affinage impossible pour le moment — réessaie', 'error');
+    }
+  }
+
+  document.addEventListener('submit', ev => {
+    const form = ev.target.closest?.('[data-ask-form]');
+    if (!form) return;
+    ev.preventDefault();
+    const kind = form.dataset.askForm;
+    if (kind === 'tempo') {
+      const f = new FormData(form);
+      start({ previous: { genres: f.get('style') ? [f.get('style')] : [], bpm: { min: Number(f.get('min')), max: Number(f.get('max')) } } });
+      return;
+    }
+    const input = form.elements.q, text = input.value.trim();
+    // Champ vide de l'accueil : la page des idées.
+    if (!text) { if (kind === 'home') navigateTo('ask', {}); else input.focus(); return; }
+    input.blur();
+    haptic('light');
+    if (kind === 'refine') refine({ text }, text);
+    else { input.value = ''; start({ text }); }
+  });
+  view.addEventListener('input', ev => { if (ev.target.type === 'range') paintRange(ev.target); });
+
+  /* ── Lecture et enregistrement ── */
+  const current = () => answers.get(shown.id);
+  const isQueue = a => !!S._askQueue && S.queue === S._askQueue.queue && S._askQueue.answer === a;
+  function play(a, i) {
+    if (!a?.shown?.[i]) return;
+    S.radioMode = false;
+    S.queue = a.shown.slice();
+    S._askQueue = { answer: a, queue: S.queue };
+    setQueueSource('ask', titleOf(a), shown.id);
+    if (S.queue[i].id) playTrack(i); else resolveAndPlay(i);
+  }
+  function saveAnswer(a) {
+    const existing = S.playlists.find(p => p.id === a.savedId);
+    if (existing) { openPlaylist(existing.id); return; }
+    let name = titleOf(a);
+    for (let n = 2; S.playlists.some(p => p.name === name); n++) name = `${titleOf(a)} (${n})`;
+    const pl = createPlaylistFromTracks(a.shown, { name, description: a.understood.map(u => u.label).join(', ') });
+    if (!pl) return;
+    a.savedId = pl.id;
+    syncSave(a);
+    haptic('success');
+    showToast(`« ${pl.name} » ajoutée à ta bibliothèque · ${plural(pl.tracks.length, 'titre')}`, 'success');
+  }
+  function syncSave(a) {
+    const btn = view.querySelector('[data-ask-act="save"]');
+    if (!btn) return;
+    const on = S.playlists.some(p => p.id === a.savedId);
+    btn.classList.toggle('active', on);
+    btn.innerHTML = `<i class="ti ti-circle-${on ? 'check-filled' : 'plus'}"></i>`;
+    btn.setAttribute('aria-label', on ? 'Ouvrir la playlist enregistrée' : 'Enregistrer cette liste en playlist');
+  }
+  view.addEventListener('click', ev => {
+    const hit = ev.target.closest('[data-ask-act], [data-ask-idea], [data-ask-drop], [data-ask-row]');
+    if (!hit) return;
+    const { askAct: act, askIdea: idea, askDrop: drop, askRow: row } = hit.dataset, a = current();
+    if (idea) start({ text: idea });
+    else if (drop && a) {
+      if (a.understood.length === 1) { spaBack(); return; }   // plus aucun critère : plus de liste
+      refine({ remove: drop });
+    }
+    else if (act === 'tempo') navigateTo('ask', { mode: 'tempo' });
+    else if (act === 'retry') view._retry?.();
+    else if (act === 'save' && a) saveAnswer(a);
+    else if (act === 'shuffle' && a) playListShuffled(a.shown, i => play(a, i));
+    else if (act === 'play' && a) {
+      if (isQueue(a) && S.currentTrack) togglePlay();
+      else play(a, Math.max(0, a.shown.findIndex(t => !(typeof trackSkipped === 'function' ? trackSkipped(t) : t.dead))));
+    }
+    else if (row !== undefined && a && !ev.target.closest('button, a')) play(a, Number(row));
+  });
+  // Entrée et Espace sur une ligne : déjà gérés pour toute l'app (a11yInit).
+
+  let bound = false;
+  function bindSticky() {
+    const scroller = document.getElementById('mainContent');
+    if (bound || !scroller) return;
+    bound = true;
+    scroller.addEventListener('scroll', () => {
+      if (_currentView() !== 'ask') return;
+      const h = view.querySelector('.sd-title');
+      if (h && view.querySelector('.rp-sticky')) view.classList.toggle('rp-scrolled', h.getBoundingClientRect().bottom < 56);
+    }, { passive: true });
+  }
+
+  /* ── Titre en cours : même marque que les pages de mix ── */
+  const before = window.syncMixPlaying;
+  window.syncMixPlaying = () => {
+    before();
+    const a = current();
+    if (_currentView() !== 'ask' || !a?.shown) return;
+    const now = S.currentTrack ? radioTrackKey(S.currentTrack) : null;
+    view.querySelectorAll('[data-ask-row]').forEach(el => {
+      const on = !!now && radioTrackKey(a.shown[el.dataset.askRow]) === now;
+      if (on === el.classList.contains('playing')) return;
+      el.classList.toggle('playing', on);
+      on ? el.setAttribute('aria-current', 'true') : el.removeAttribute('aria-current');
+      const title = el.querySelector('.rp-row-title');
+      if (on) title.insertAdjacentHTML('afterbegin', '<span class="rp-eq" aria-hidden="true"><i></i><i></i><i></i></span>');
+      else title.querySelector('.rp-eq')?.remove();
+    });
+    const playing = isQueue(a) && !!S.currentTrack && S.isPlaying;
+    view.querySelectorAll('[data-ask-act="play"]').forEach(btn => {
+      const state = playing ? 'pause' : 'play';
+      if (btn.dataset.state === state) return;
+      btn.dataset.state = state;
+      btn.innerHTML = `<i class="ti ti-player-${state}-filled"></i>`;
+      btn.setAttribute('aria-label', playing ? 'Mettre en pause' : 'Lire la liste');
+    });
+    view.querySelector('[data-ask-act="shuffle"]')?.classList.toggle('active', !!S.shuffle);
+  };
+})();
+</script>
+<!-- fin sp-demande -->
 </body>
 </html>

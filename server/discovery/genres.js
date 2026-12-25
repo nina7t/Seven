@@ -3,6 +3,7 @@
 // serveur, comme les décennies : le client renvoie sa file, donc un redémarrage de
 // Render ne coupe aucune radio.
 const { loadPool, fetchRelated, likedWeights, pickMoodTracks } = require('./moods');
+const { unplayedSongs } = require('./normalize');
 
 const BATCH = 20;
 const MAX_BATCH = 50;     // longueur d'une radio Spotify, servie au lancement
@@ -54,7 +55,7 @@ function pickGenreBatch(pool, taste = {}, excludeKeys = [], limit = BATCH, rand 
   const played = new Set(excludeKeys);
   // Fenêtre bornée à la moitié du vivier : sinon un petit vivier ne rejouerait jamais rien.
   const recent = new Set(excludeKeys.slice(-Math.min(RECENT_WINDOW, Math.floor(pool.length / 2))));
-  const fresh = pickMoodTracks(pool.filter(t => !played.has(t.normalizedKey)), taste, limit, rand);
+  const fresh = pickMoodTracks(unplayedSongs(pool, played), taste, limit, rand);
   if (fresh.length >= limit) return fresh;
   const replay = pool.filter(t => played.has(t.normalizedKey) && !recent.has(t.normalizedKey));
   return [...fresh, ...pickMoodTracks(replay, taste, limit - fresh.length, rand)];

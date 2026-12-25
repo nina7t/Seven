@@ -1,6 +1,6 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
-const { isBadVariant, isChristmas, filterCandidates } = require('../filters');
+const { isBadVariant, isChristmas, trackKey, filterCandidates } = require('../filters');
 
 describe('isBadVariant', () => {
   test('détecte live et remaster', () => {
@@ -71,6 +71,16 @@ describe('filterCandidates', () => {
     // L'historique d'écoute n'est plus un motif d'exclusion.
     const result = filterCandidates(candidates, { excludeKeys: new Set() });
     assert.equal(result.length, 2);
+  });
+
+  test('garde une seule version de chaque chanson, l’originale', () => {
+    const c = (title, artist = 'Seal') => ({ title, artist, normalizedKey: trackKey(title, artist) });
+    const titles = (list, opts) => filterCandidates(list, opts).map(t => t.title);
+    const list = [c('Kiss from a Rose (Acoustic)'), c('Crazy'), c('Kiss from a Rose'), c('Crazy', 'Aerosmith')];
+    assert.deepEqual(titles(list, {}), ['Kiss from a Rose', 'Crazy', 'Crazy']);
+    // Ni la chanson de départ ni une chanson déjà jouée ne reviennent dans une autre version.
+    assert.deepEqual(titles([list[0], list[1]], { seed: { title: 'Kiss from a Rose', artist: 'Seal' } }), ['Crazy']);
+    assert.deepEqual(titles([list[0], list[1]], { excludeKeys: new Set(['seal|kissfromarose']) }), ['Crazy']);
   });
 
   test('écarte les variantes indésirables', () => {

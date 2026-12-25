@@ -6,7 +6,7 @@ const { filterCandidates } = require('../filters');
 const { rankCandidates } = require('../scoring');
 const { buildQueue, primaryArtistNorm } = require('../sequencer');
 const W = require('../weights');
-const { normalizeForDedupe } = require('../normalize');
+const { normalizeForDedupe, songKey } = require('../normalize');
 const lastfm = require('../providers/lastfm');
 const musicbrainz = require('../providers/musicbrainz');
 const {
@@ -29,6 +29,9 @@ function extractUserArtists(userHistory = []) {
 function toTrackSet(keys = []) {
   return new Set(keys.map(k => String(k).toLowerCase().trim()));
 }
+
+// Un titre servi écarte aussi ses autres versions de la suite.
+const playedAs = t => [t.normalizedKey, songKey(t.title, t.artist)];
 
 // Titres servis par la session, gardés en version courte : le feedback doit
 // les retrouver même après leur éviction du vivier (plafond de 600), et la
@@ -227,7 +230,7 @@ router.post('/start', async (req, res) => {
     const session = getSession(radioId);
     session.pivotsUsed = pivotsUsed;
     session.dislikedKeys = dislikedKeys;
-    session.servedKeys = new Set([...playedKeys, ...tracks.map(t => t.normalizedKey)]);
+    session.servedKeys = new Set([...playedKeys, ...tracks.flatMap(playedAs)]);
     session.lastBatch = tracks.slice(-1);
     session.position = startPosition + tracks.length;
     rememberServed(session, tracks);
@@ -338,7 +341,7 @@ router.post('/next', async (req, res) => {
       await replenish();
       tracks = build();
     }
-    tracks.forEach(track => session.servedKeys.add(track.normalizedKey));
+    tracks.flatMap(playedAs).forEach(key => session.servedKeys.add(key));
     if (tracks.length) session.lastBatch = tracks.slice(-1);
     session.position = startPosition + tracks.length;
     rememberServed(session, tracks);

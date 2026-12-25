@@ -45,6 +45,8 @@ describe('mix personnels', () => {
     assert.equal(songKey('Get Lucky (Radio Edit - feat. Pharrell)', 'Daft Punk'), songKey('Get Lucky', 'Daft Punk'));
     assert.equal(songKey('Feeling Good - 2013 Remaster', 'Nina Simone'), songKey('Feeling Good', 'nina simone'));
     assert.notEqual(songKey('(Intro)', 'X'), songKey('(Outro)', 'X'));
+    assert.notEqual(songKey('Enfant du destin - David (Acoustic)', 'Médine'), songKey('Enfant du destin - Daoud (Acoustic)', 'Médine'));
+    assert.notEqual(songKey('Another Brick in the Wall (Pt. 1)', 'Pink Floyd'), songKey('Another Brick in the Wall (Pt. 2)', 'Pink Floyd'));
     assert.equal(uniqueSongs([mk('X', 'A'), mk('X', 'A (Remix)'), mk('Y', 'A')]).length, 2);
   });
 

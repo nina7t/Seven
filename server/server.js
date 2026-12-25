@@ -31,6 +31,7 @@ const discoveryCache = require('./discovery/cache');
 const lastfmProvider = require('./discovery/providers/lastfm');
 const { withQuotaRetry } = require('./discovery/retry');
 const { isChristmas } = require('./discovery/filters');
+const { songKey, uniqueSongs } = require('./discovery/normalize');
 
 const app = express();
 // Faire confiance au premier proxy (Render, Netlify, Nginx) pour que req.ip
@@ -832,11 +833,11 @@ app.get('/api/deezer/radio', rateLimit, async (req, res) => {
 
     // Pas de chansons de Noël, sauf si on en écoute une (ou s'il ne restait rien d'autre).
     const usual = isChristmas({ title: exclude, artist: payload.artist?.name }) ? [] : payload.tracks.filter(t => !isChristmas(t));
-    const pool = usual.length ? usual : payload.tracks;
+    const pool = uniqueSongs(usual.length ? usual : payload.tracks);
 
     // Le titre en cours ne doit pas réapparaître en tête de sa propre radio.
     const tracks = exclude
-      ? pool.filter(t => (t.title || '').toLowerCase() !== exclude)
+      ? pool.filter(t => songKey(t.title) !== songKey(exclude))
       : pool;
 
     res.json({ ...payload, tracks, count: tracks.length });

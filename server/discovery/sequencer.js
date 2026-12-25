@@ -1,5 +1,5 @@
 const W = require('./weights');
-const { normalizeForDedupe } = require('./normalize');
+const { normalizeForDedupe, songKey } = require('./normalize');
 
 function getDecade(year) {
   return year ? Math.floor(year / 10) * 10 : null;
@@ -27,8 +27,9 @@ function primaryArtistNorm(artist) {
   return normalizeForDedupe(String(artist || '').split(/\s+(?:feat\.?|ft\.?|featuring)\s+/i)[0]);
 }
 
+// Une chanson, toutes versions confondues : une radio ne la sert qu'une fois.
 function candidateKey(candidate) {
-  return candidate.normalizedKey || `${normalizeForDedupe(candidate.artist)}|${normalizeForDedupe(candidate.title)}`;
+  return songKey(candidate.title, candidate.artist);
 }
 
 function isValid(candidate, queue, constraints, context = {}) {

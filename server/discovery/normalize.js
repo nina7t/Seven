@@ -22,6 +22,31 @@ function normalizeForDedupe(name) {
   return normalizeName(name).replace(/\s/g, ''); // version compacte pour clé
 }
 
+// Après un tiret, on ne retire qu'une mention de version : « Enfant du destin - David »
+// et « Enfant du destin - Daoud » sont deux chansons. Les « (Pt. 2) » restent aussi.
+const VERSION_SUFFIX = /\s[-–]\s.*\b(?:version|edit|(?:re)?mix|remaster(?:ed)?|live|acoustic|acoustique|unplugged|demo|mono|stereo|single|radio|session|instrumental|extended|bonus|feat|ft|from)\b.*$/i;
+const ASIDE = /\((?!\s*(?:pt|part|partie)\b)[^)]*\)|\[[^\]]*\]/gi;
+
+/** « Get Lucky (Radio Edit) », « Get Lucky - Remastered » et « Get Lucky » : un seul titre. */
+function songKey(title, artist) {
+  const base = String(title || '').replace(ASIDE, ' ').replace(VERSION_SUFFIX, ' ');
+  return `${normalizeForDedupe(artist)}|${normalizeForDedupe(base) || normalizeForDedupe(title)}`;
+}
+
+function uniqueSongs(tracks) {
+  const seen = new Set();
+  return tracks.filter(t => {
+    const k = songKey(t.title, t.artist);
+    return seen.has(k) ? false : seen.add(k);
+  });
+}
+
+/** Titres d'un vivier dont aucune version n'a été jouée. `played` : clés des titres déjà joués. */
+function unplayedSongs(pool, played) {
+  const songs = new Set(pool.filter(t => played.has(t.normalizedKey)).map(t => songKey(t.title, t.artist)));
+  return pool.filter(t => !songs.has(songKey(t.title, t.artist)));
+}
+
 function createNormalizedArtist({
   name,
   image = null,
@@ -120,6 +145,9 @@ function dedupeArtists(artists) {
 module.exports = {
   normalizeName,
   normalizeForDedupe,
+  songKey,
+  uniqueSongs,
+  unplayedSongs,
   createNormalizedArtist,
   mergeArtists,
   dedupeArtists

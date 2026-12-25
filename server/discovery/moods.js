@@ -7,7 +7,7 @@
 const CONFIG = require('./config');
 const cache = require('./cache');
 const { trackTitleKey } = require('./seed');
-const { normalizeForDedupe } = require('./normalize');
+const { normalizeForDedupe, songKey } = require('./normalize');
 const deezer = require('./providers/deezer');
 
 const LIMIT = 50;
@@ -158,7 +158,7 @@ function weighTracks(pool, { liked = new Map(), related = new Set(), recentKeys 
 }
 
 /**
- * Tirage pondéré sans remise : 2 titres au plus par artiste, une part bornée
+ * Tirage pondéré sans remise : une seule version par chanson, 2 titres au plus par artiste, une part bornée
  * d'artistes connus, jamais deux fois de suite le même artiste.
  */
 function pickMoodTracks(pool, taste = {}, limit = LIMIT, rand = Math.random) {
@@ -170,6 +170,7 @@ function pickMoodTracks(pool, taste = {}, limit = LIMIT, rand = Math.random) {
   const maxFamiliar = Math.round(limit * MAX_FAMILIAR_SHARE);
   const maxTaste = Math.round(limit * MAX_TASTE_SHARE);
   const perArtist = new Map();
+  const songs = new Set();
   const picked = [];
   let familiar = 0;
   let fromTaste = 0;
@@ -179,6 +180,9 @@ function pickMoodTracks(pool, taste = {}, limit = LIMIT, rand = Math.random) {
     if ((perArtist.get(k) || 0) >= MAX_PER_ARTIST) continue;
     if (c.familiar && familiar >= maxFamiliar) continue;
     if (c.track.fromTaste && fromTaste >= maxTaste) continue;
+    const song = songKey(c.track.title, c.track.artist);
+    if (songs.has(song)) continue;
+    songs.add(song);
     perArtist.set(k, (perArtist.get(k) || 0) + 1);
     if (c.familiar) familiar += 1;
     if (c.track.fromTaste) fromTaste += 1;

@@ -6,6 +6,7 @@ const CONFIG = require('./config');
 const cache = require('./cache');
 const { isBadVariant, isChristmas } = require('./filters');
 const { trackTitleKey } = require('./seed');
+const { uniqueSongs, unplayedSongs } = require('./normalize');
 
 const API = CONFIG.endpoints.deezer.apiBase;
 const BATCH = 20;
@@ -80,7 +81,7 @@ function shuffle(list, rand = Math.random) {
 }
 
 /**
- * Choisit un lot : pas de titre déjà joué, 2 titres au plus par artiste, jamais
+ * Choisit un lot : pas de titre déjà joué (même dans une autre version), 2 titres au plus par artiste, jamais
  * deux fois le même artiste de suite. Si les titres neufs ne suffisent pas, on
  * rejoue des anciens (hors les derniers joués) plutôt que de s'arrêter.
  */
@@ -88,12 +89,12 @@ function pickBatch(pool, excludeKeys = [], limit = BATCH, rand = Math.random) {
   const played = new Set(excludeKeys);
   // Fenêtre bornée à la moitié du vivier : sinon un petit vivier ne rejouerait jamais rien.
   const recent = new Set(excludeKeys.slice(-Math.min(RECENT_WINDOW, Math.floor(pool.length / 2))));
-  const fresh = shuffle(pool.filter(t => !played.has(t.normalizedKey)), rand);
+  const fresh = shuffle(unplayedSongs(pool, played), rand);
   const replay = shuffle(pool.filter(t => played.has(t.normalizedKey) && !recent.has(t.normalizedKey)), rand);
 
   const perArtist = new Map();
   const out = [];
-  for (const t of [...fresh, ...replay]) {
+  for (const t of uniqueSongs([...fresh, ...replay])) {
     if (out.length >= limit) break;
     const n = perArtist.get(t.artist) || 0;
     if (n >= MAX_PER_ARTIST) continue;

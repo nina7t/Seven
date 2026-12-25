@@ -5,7 +5,7 @@
 const cache = require('./cache');
 const deezer = require('./providers/deezer');
 const { trackTitleKey } = require('./seed');
-const { normalizeForDedupe } = require('./normalize');
+const { songKey, uniqueSongs } = require('./normalize');
 const { normalizeMoodTrack, artistKey } = require('./moods');
 
 const LIMIT = 50;
@@ -40,20 +40,6 @@ async function inBatches(list, size, fn) {
 
 /** Deezer donne une adresse même aux artistes sans photo : « /artist// ». */
 const photo = url => (url && !url.includes('/artist//') ? url : null);
-
-/** « Get Lucky (Radio Edit) », « Get Lucky - Remastered » et « Get Lucky » : un seul titre. */
-function songKey(title, artist) {
-  const base = String(title || '').replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/\s[-–]\s.*$/, ' ');
-  return `${artistKey(artist)}|${normalizeForDedupe(base) || normalizeForDedupe(title)}`;
-}
-
-function uniqueSongs(tracks) {
-  const seen = new Set();
-  return tracks.filter(t => {
-    const k = songKey(t.title, t.artist);
-    return seen.has(k) ? false : seen.add(k);
-  });
-}
 
 /**
  * Artiste Deezer portant bien ce nom. La recherche renvoie toujours quelqu'un, même pour

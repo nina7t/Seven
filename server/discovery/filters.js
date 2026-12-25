@@ -1,4 +1,4 @@
-const { normalizeForDedupe } = require('./normalize');
+const { normalizeForDedupe, songKey } = require('./normalize');
 const { SONGS, ALBUMS } = require('./christmas-songs');
 
 const PENALTY_KEYWORDS = [
@@ -47,15 +47,26 @@ function trackKey(title, artist) {
   return `${normalizeForDedupe(artist || '')}|${normalizeForDedupe(title || '')}`;
 }
 
+/** « Kiss from a Rose » et « Kiss from a Rose (Acoustic) » : on garde le titre le plus court, donc l'original. */
+function oneVersionPerSong(candidates) {
+  const best = new Map();
+  candidates.forEach(c => {
+    const key = songKey(c.title, c.artist);
+    const kept = best.get(key);
+    if (!kept || c.title.length < kept.title.length) best.set(key, c);
+  });
+  return [...best.values()];
+}
+
 /**
- * Filtre le vivier de candidats.
+ * Filtre le vivier de candidats, et ne garde qu'une version de chaque chanson.
  *
  * @param {Array} candidates
  * @param {Object} opts
  * @param {string} opts.seedKey — clé du titre de départ (exclu)
  * @param {Set<string>} opts.excludeKeys — titres déjà passés dans CETTE radio
  * @param {Set<string>} opts.dislikedKeys — titres explicitement rejetés
- * @param {Object} opts.seed — titre de départ : les chansons de Noël ne restent que s'il en est une
+ * @param {Object} opts.seed — titre de départ : ses autres versions sont exclues, et les chansons de Noël ne restent que s'il en est une
  * @param {boolean} opts.keepBadVariants — true pour désactiver le filtre variantes
  */
 function filterCandidates(candidates, opts = {}) {
@@ -73,16 +84,19 @@ function filterCandidates(candidates, opts = {}) {
   const excluded = new Set(excludeKeys);
   const disliked = new Set(dislikedKeys);
   const keepChristmas = Boolean(seed) && isChristmas(seed);
+  const seedSong = seed ? songKey(seed.title, seed.artist) : null;
 
-  return candidates.filter(c => {
+  return oneVersionPerSong(candidates.filter(c => {
     if (!c.title || !c.artist) return false;
+    const song = songKey(c.title, c.artist);
+    if (song === seedSong || excluded.has(song)) return false;
     if (seedKey && c.normalizedKey === seedKey) return false;
     if (excluded.has(c.normalizedKey)) return false;
     if (disliked.has(c.normalizedKey)) return false;
     if (!keepBadVariants && isBadVariant(c.title)) return false;
     if (!keepChristmas && isChristmas(c)) return false;
     return true;
-  });
+  }));
 }
 
 module.exports = {

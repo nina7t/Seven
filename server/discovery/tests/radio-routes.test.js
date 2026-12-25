@@ -163,3 +163,14 @@ test('radio/start réalimente un premier lot trop court, en gardant le rythme', 
   const next = await post('next', { radioId: result.radioId });
   assert.equal(next.meta.startPosition, 50);
 });
+
+test('une chanson servie ne revient pas dans une autre version', async t => {
+  const post = await api(t);
+  const others = Array.from({ length: 60 }, (_, i) => track(`Titre ${i}`, `Artiste ${i % 20}`));
+  initialCandidates = [track('Kiss from a Rose (Acoustic)', 'Seal'), ...others.slice(0, 20)];
+  freshCandidates = [track('Kiss from a Rose', 'Seal'), track('Kiss from a Rose (Live)', 'Seal'), ...others.slice(20)];
+  const start = await post('start', { title: 'Seed', artist: 'Seed Artist' });
+  const next = await post('next', { radioId: start.radioId });
+  const roses = [...start.tracks, ...next.tracks].filter(x => x.title.startsWith('Kiss from a Rose'));
+  assert.equal(roses.length, 1, roses.map(x => x.title).join(' ; '));
+});

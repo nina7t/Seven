@@ -30,4 +30,22 @@ async function withRetry(fn, { maxRetries = 2 } = {}) {
   }
 }
 
-module.exports = { withRetry };
+// Deezer répond « quota dépassé » (code 4, 50 appels par 5 s) en HTTP 200 :
+// withRetry ne le voit pas, il ne gère que 429. Une radio fait une cinquantaine
+// d'appels : sans nouvel essai, deux radios lancées ensemble suffisaient à perdre
+// les artistes proches, et la radio revenait vide (Sade, 22/12/2026). Les deux
+// attentes tiennent dans les 4 s accordées à chaque source ; le hasard évite que
+// tous les appels refusés repartent au même instant.
+const QUOTA_CODE = 4;
+const QUOTA_WAITS_MS = [900, 1800];
+
+/** Corps de la réponse Deezer donnée par `get` ; toujours refusée après deux nouveaux essais, on la rend telle quelle. */
+async function withQuotaRetry(get) {
+  for (let attempt = 0; ; attempt++) {
+    const { data } = await get();
+    if (data?.error?.code !== QUOTA_CODE || attempt >= QUOTA_WAITS_MS.length) return data;
+    await wait(QUOTA_WAITS_MS[attempt] + Math.random() * 400);
+  }
+}
+
+module.exports = { withRetry, withQuotaRetry };

@@ -153,6 +153,7 @@ router.post('/start', async (req, res) => {
 
     candidates = filterCandidates(candidates, {
       seedKey: seed.normalizedKey,
+      seed,
       excludeKeys: playedKeys,
       dislikedKeys
     });
@@ -198,6 +199,7 @@ router.post('/start', async (req, res) => {
         });
         const extra = filterCandidates(fresh, {
           seedKey: seed.normalizedKey,
+          seed,
           excludeKeys: playedKeys,
           dislikedKeys
         });
@@ -272,6 +274,7 @@ router.post('/next', async (req, res) => {
 
     const available = candidates => filterCandidates(candidates, {
       seedKey: session.seed.normalizedKey,
+      seed: session.seed,
       excludeKeys: playedKeys,
       dislikedKeys: session.dislikedKeys || new Set()
     }).filter(candidate => !rejected.has(normalizeForDedupe(candidate.artist)));

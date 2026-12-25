@@ -25500,6 +25500,7 @@ paintShuffle();
 /* ==========================================================================
    Android : widget d'écran d'accueil et voiture.
    - envoie au téléphone la file à venir, pour qu'il puisse enchaîner app fermée ;
+   - lui envoie un résumé de la bibliothèque, montré par Android Auto ;
    - suit ce qu'il joue quand c'est lui qui mène (NativeQueue.java), sans rien relancer.
    Sans effet sur iPhone, sur le web et sur une app Android qui n'a pas ces méthodes.
    ========================================================================== */
@@ -25543,11 +25544,59 @@ paintShuffle();
   const beforeSend = window.sendUpcoming;
   window.sendUpcoming = (...a) => { beforeSend(...a); saveQueue(); };
 
+  /* ── Bibliothèque pour l'écran de la voiture ──
+     Chaque titre n'est écrit qu'une fois, les listes ne portent que des places. */
+  function libraryToSave() {
+    const tracks = [], places = new Map();
+    const add = t => {
+      if (!t?.title || t.dead || (typeof spTrackOff === 'function' && spTrackOff(t))) return -1;
+      const s = song(t), k = keyOf(s.title, s.artist);
+      if (!places.has(k)) { places.set(k, tracks.length); tracks.push(s); }
+      else if (!tracks[places.get(k)].id && s.id) tracks[places.get(k)] = s;
+      return places.get(k);
+    };
+    const list = (from, max) => [...new Set(from.slice(0, max).map(add))].filter(i => i >= 0);
+    const playlists = S.playlists.slice(0, 60).map(p => ({ id: String(p.id), name: p.name || '', tracks: list(spVisibleOrder(p).map(i => p.tracks[i]), 200) }));
+    const everything = [...S.favorites, ...S.playlists.flatMap(p => p.tracks || []), ...lsParse('sevenz_history', [])];
+    const seen = new Set();
+    return {
+      liked: list(likedAllList(), 500),
+      recent: list(lsParse('sevenz_history', []), 30),
+      offline: list(everything.filter(t => t && isDownloaded(t) && !seen.has(t.id) && seen.add(t.id)), 500),
+      playlists, tracks
+    };
+  }
+  const digest = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) | 0; return s.length + ':' + h; };
+  function saveLibrary() {
+    try {
+      const json = JSON.stringify(libraryToSave()), d = digest(json);
+      if (localStorage.getItem('sevenz_car_library') === d) return;   // rien de neuf depuis le dernier envoi
+      plugin.saveLibrary({ json }).then(() => localStorage.setItem('sevenz_car_library', d)).catch(() => {});
+    } catch (e) { console.warn('[Android] bibliothèque non envoyée', e); }
+  }
+  if (can('saveLibrary')) {
+    const whenIdle = window.requestIdleCallback || (f => setTimeout(f, 0));
+    const soon = () => _dl.ready?.then(() => whenIdle(saveLibrary));
+    document.addEventListener('DOMContentLoaded', () => setTimeout(soon, 12000));
+    // En quittant l'app : c'est là que la voiture prend le relais.
+    document.addEventListener('visibilitychange', () => { if (document.hidden) saveLibrary(); });
+  }
+
   /* ── Le téléphone mène la lecture : l'affichage le rejoint ── */
   const itemOf = t => ({
     id: t.id || null, title: t.title, channel: t.artist, thumb: t.thumb, duration: t.dur || null,
     meta: { title: t.title, artist: t.artist, durationSec: t.dur || null, coverUrl: t.thumb, album: '' }
   });
+  // Les titres déjà connus de la page gardent toutes leurs informations.
+  function queueFrom(list) {
+    const known = new Map();
+    [...(S.favorites || []), ...S.playlists.flatMap(p => p.tracks || []), ...lsParse('sevenz_history', [])].forEach(t => {
+      if (!t?.title) return;
+      const m = nativeMetaOf(t), k = keyOf(m.title, m.artist);
+      if (!known.has(k)) known.set(k, t);
+    });
+    return list.map(t => ({ ...(known.get(keyOf(t.title, t.artist)) || itemOf(t)) }));
+  }
   function follow(q) {
     const now = q?.active && q.tracks?.[q.index];
     if (!now) return;
@@ -25556,14 +25605,15 @@ paintShuffle();
     S.queue.forEach(t => { if (t) { if (t.id) has.add(t.id); has.add(keyOf(nativeMetaOf(t).title, nativeMetaOf(t).artist)); } });
     const known = t => (t.id && has.has(t.id)) || has.has(keyOf(t.title, t.artist));
     const isNow = t => !!t && ((now.id && t.id === now.id) || keyOf(nativeMetaOf(t).title, nativeMetaOf(t).artist) === keyOf(now.title, now.artist));
+    const from = q.source, mine = S._queueSource;   // `source` : liste choisie dans la voiture
     let i;
-    if (q.tracks.every(known)) {
+    if (q.tracks.every(known) && (!from || (mine?.queue === S.queue && mine.kind === from.kind && mine.name === from.name))) {
       // C'est notre propre file, reprise par le téléphone : on la garde entière.
       i = isNow(S.queue[S.currentIndex]) ? S.currentIndex : S.queue.findIndex(isNow);
     } else {
-      S.queue = q.tracks.map(itemOf);
-      if (q.source?.name) setQueueSource(q.source.kind, q.source.name, q.source.ref);
-      i = q.index;
+      S.queue = queueFrom(q.tracks);
+      S.currentIndex = i = q.index;
+      if (from) setQueueSource(from.kind, from.name, from.ref);
     }
     const t = S.queue[i];
     if (!t) return;

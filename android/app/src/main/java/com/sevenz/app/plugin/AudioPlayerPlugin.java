@@ -227,9 +227,9 @@ public class AudioPlayerPlugin extends Plugin {
             .putExtra("title", s.title).putExtra("artist", s.artist).putExtra("thumb", s.thumb);
     }
 
-    static boolean sendSong(android.content.Context app, String action, SongQueue.Song s, String url, long startAtMs) {
+    static boolean sendSong(android.content.Context app, String action, SongQueue.Song s, String url, long startAtMs, long requestedAt) {
         return start(app, songIntent(app, action, s).putExtra("url", url)
-            .putExtra("loudnessDb", loudnessOf(s.id)).putExtra("startAtMs", startAtMs));
+            .putExtra("loudnessDb", loudnessOf(s.id)).putExtra("startAtMs", startAtMs).putExtra("requestedAt", requestedAt));
     }
 
     static void sendAction(android.content.Context app, String action) {
@@ -248,7 +248,14 @@ public class AudioPlayerPlugin extends Plugin {
         call.resolve();
     }
 
-    /** { active, tracks, index, repeat, isPlaying } si le téléphone mène la lecture. */
+    /** Résumé de la bibliothèque (texte JSON) pour l'écran de la voiture : voir CarService. */
+    @PluginMethod
+    public void saveLibrary(PluginCall call) {
+        com.sevenz.app.CarService.saveLibrary(getContext(), call.getString("json", "{}"));
+        call.resolve();
+    }
+
+    /** { active, tracks, index, repeat, source, isPlaying } si le téléphone mène la lecture. */
     @PluginMethod
     public void getNativeQueue(PluginCall call) {
         JSObject o = NativeQueue.toJson();

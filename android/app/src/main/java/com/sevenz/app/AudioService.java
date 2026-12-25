@@ -120,6 +120,10 @@ public class AudioService extends Service {
     private static volatile AudioService live;
     /** Un titre est chargé (en lecture, en pause ou terminé). */
     public static boolean hasPlayer() { AudioService s = live; return s != null && s.player != null; }
+    // Pour la voiture (CarSession), sur le fil principal.
+    static MediaSessionCompat liveSession() { return live == null ? null : live.mediaSession; }
+    static void refreshSession() { if (live != null) live.updatePlaybackState(); }
+    static void resumeNow() { if (live != null) live.playOrSkip(0); }
     private static volatile int pendingCrossfadeMs = -1;
     public static void setPendingCrossfade(int ms) { pendingCrossfadeMs = ms; }
 
@@ -197,17 +201,27 @@ public class AudioService extends Service {
     }
     
     private void initMediaSession() {
-        mediaSession = new MediaSessionCompat(this, "SevenzMedia");
+        // La voiture en tient déjà une : la même, jamais une seconde (voir CarSession).
+        mediaSession = CarSession.held() != null ? CarSession.held() : new MediaSessionCompat(this, "SevenzMedia");
         // SANS ce callback, les contrôles de la notification système MediaSession
         // (lecture/pause, suivant/précédent, barre de progression sur l'écran verrouillé
         // et le volet "Contenu dynamique") n'avaient aucun effet hors de l'app.
         mediaSession.setFlags(MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS | MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS);
         mediaSession.setCallback(new MediaSessionCompat.Callback() {
-            @Override public void onPlay() { resumeAudio(); }
-            @Override public void onPause() { pauseAudio(); }
-            @Override public void onStop() { stopAudio(); }
-            @Override public void onSkipToNext() { nextTrack(); }
-            @Override public void onSkipToPrevious() { previousTrack(); }
+            private boolean car() { return CarSession.calling(AudioService.this, mediaSession); }
+            @Override public void onPlay() { if (car()) playOrSkip(0); else resumeAudio(); }
+            @Override public void onPause() {
+                if (car()) {   // titre encore en recherche : il se chargera sans partir (voir ACTION_PLAY)
+                    lastPauseAt = android.os.SystemClock.elapsedRealtime();
+                    CarSession.pausedWhileLoading();
+                }
+                pauseAudio();
+            }
+            @Override public void onStop() { if (car()) NativeQueue.cancel(); stopAudio(); }
+            @Override public void onSkipToNext() { if (car()) playOrSkip(1); else nextTrack(); }
+            @Override public void onSkipToPrevious() { if (car()) playOrSkip(-1); else previousTrack(); }
+            @Override public void onPlayFromMediaId(String id, android.os.Bundle extras) { CarSession.playItem(AudioService.this, mediaSession, id); }
+            @Override public void onPlayFromSearch(String query, android.os.Bundle extras) { CarSession.playSearch(AudioService.this, mediaSession, query, extras); }
             @Override public void onFastForward() { forward(10000); }
             @Override public void onRewind() { rewind(10000); }
             @Override public void onSeekTo(long pos) { seekTo(pos); }
@@ -346,11 +360,13 @@ public class AudioService extends Service {
                 onLoading(intent);
                 break;
             case ACTION_LOAD_FAILED:
-                if (player == null) stopAudio();
                 if (player != null && player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED) {
                     updateNotification();   // le titre d'avant joue encore
+                    updatePlaybackState();
                 } else {
+                    if (player == null) stopAudio();
                     PlayerWidget.failed(this);
+                    CarSession.failed(this);
                 }
                 break;
             case ACTION_WIDGET:
@@ -385,7 +401,18 @@ public class AudioService extends Service {
         } catch (Exception e) {
             android.util.Log.w("AudioService", "startForeground refusé (widget)", e);
         }
-        int step = "next".equals(cmd) ? 1 : "prev".equals(cmd) ? -1 : 0;
+        if ("toggle".equals(cmd) && player != null && player.getPlayWhenReady()
+                && player.getPlaybackState() != Player.STATE_IDLE && player.getPlaybackState() != Player.STATE_ENDED) {
+            lastPauseAt = android.os.SystemClock.elapsedRealtime();
+            pauseAudio();
+        } else {
+            playOrSkip("next".equals(cmd) ? 1 : "prev".equals(cmd) ? -1 : 0);
+        }
+    }
+
+    // Widget ou voiture : 0 = lecture, 1 = suivant, -1 = précédent, même si plus rien n'est chargé.
+    private void playOrSkip(int step) {
+        lastPauseAt = 0L;
         int state = player == null ? Player.STATE_IDLE : player.getPlaybackState();
         if (state == Player.STATE_IDLE || state == Player.STATE_ENDED) {
             if (NativeQueue.isLoading()) {
@@ -395,11 +422,7 @@ public class AudioService extends Service {
             }
         } else if (step != 0) {
             NativeQueue.skip(this, step);
-        } else if (player.getPlayWhenReady()) {
-            lastPauseAt = android.os.SystemClock.elapsedRealtime();
-            pauseAudio();
         } else {
-            lastPauseAt = 0L;
             resumeAudio();
         }
     }
@@ -1220,21 +1243,24 @@ public class AudioService extends Service {
                 PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS |
                 PlaybackStateCompat.ACTION_SEEK_TO |
                 PlaybackStateCompat.ACTION_FAST_FORWARD |
-                PlaybackStateCompat.ACTION_REWIND
+                PlaybackStateCompat.ACTION_REWIND |
+                CarSession.actions()
             )
             .setState(
-                isPlaying ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED,
+                isPlaying ? PlaybackStateCompat.STATE_PLAYING : CarSession.held() != null && player.getPlayWhenReady()
+                    && player.getPlaybackState() == Player.STATE_BUFFERING ? PlaybackStateCompat.STATE_BUFFERING : PlaybackStateCompat.STATE_PAUSED,
                 position,
                 1.0f
             )
             .build();
         
+        if (CarSession.announcing()) return;
         mediaSession.setPlaybackState(playbackState);
         updateMediaMetadata();
     }
     
     private void updateMediaMetadata() {
-        if (mediaSession == null) return;
+        if (mediaSession == null || CarSession.announcing()) return;
         
         long duration = player != null ? player.getDuration() : 0;
         if (duration < 0) duration = 0;
@@ -1360,8 +1386,10 @@ public class AudioService extends Service {
         AudioFx.release();
 
         if (mediaSession != null) {
-            mediaSession.setActive(false);
-            mediaSession.release();
+            if (!CarSession.keep(this, mediaSession)) {
+                mediaSession.setActive(false);
+                mediaSession.release();
+            }
             mediaSession = null;
         }
         currentArtwork = null;
@@ -1513,8 +1541,10 @@ public class AudioService extends Service {
         AudioFx.release();
 
         if (mediaSession != null) {
-            mediaSession.setActive(false);
-            mediaSession.release();
+            if (!CarSession.keep(this, mediaSession)) {
+                mediaSession.setActive(false);
+                mediaSession.release();
+            }
             mediaSession = null;
         }
         releaseWakeLock();

@@ -38,6 +38,8 @@ public final class SongQueue {
     public final List<Song> songs;
     public final int repeat;
     private int index;
+    /** D'où vient la file, pour l'affichage de la page (vide : la file de la page elle-même). */
+    public String sourceKind = "", sourceName = "", sourceRef = "";
 
     public SongQueue(List<Song> songs, int index, int repeat) {
         this.songs = new ArrayList<>(songs);
@@ -70,7 +72,7 @@ public final class SongQueue {
         return false;
     }
 
-    static String norm(String s) {
+    public static String norm(String s) {
         if (s == null) return "";
         return Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}+", "")
             .toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ").trim();

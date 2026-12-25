@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.sevenz.app.AudioService;
+import com.sevenz.app.CarSession;
 import com.sevenz.app.OfflineStore;
 import com.sevenz.app.PlayerWidget;
 import com.sevenz.app.plugin.SongQueue.Song;
@@ -46,6 +47,8 @@ public final class NativeQueue {
     /** Demande en cours de préparation (valeur de playGen), 0 sinon. */
     private static volatile long loadingGen = 0;
     private static int failures = 0;
+    /** File menée par le téléphone avant un choix dans la voiture : reprise si ce choix échoue. */
+    private static SongQueue before;
 
     private NativeQueue() {}
 
@@ -54,13 +57,18 @@ public final class NativeQueue {
 
     // ── Entrées : widget et voiture ──
 
-    /** Joue `q` à partir de sa place courante. */
-    public static void start(Context context, SongQueue q, long startAtMs) {
+    /** Joue `q` à partir de sa place courante ; injouable, on essaie le titre suivant. */
+    private static void start(Context context, SongQueue q, long startAtMs, int step) {
         if (q == null || q.current() == null) return;
-        synchronized (NativeQueue.class) { queue = q; active = true; failures = 0; }
-        AudioPlayerPlugin.clearUpcoming();
-        play(context.getApplicationContext(), startAtMs, 1, false);
+        synchronized (NativeQueue.class) {
+            before = step == 0 && active ? queue : null;
+            queue = q; active = true; failures = 0;
+        }
+        play(context.getApplicationContext(), startAtMs, step, false);
     }
+
+    /** Titre choisi sur l'écran de la voiture : injouable, on le dit, sans en jouer un autre. */
+    public static void playPicked(Context context, SongQueue q) { start(context, q, 0, 0); }
 
     /**
      * Reprend la dernière écoute alors que plus rien n'est chargé (app fermée, téléphone
@@ -78,7 +86,7 @@ public final class NativeQueue {
         if (q == null || q.current() == null) return false;
         int i = step == 0 ? -1 : q.neighbour(q.index(), step, false);
         if (i >= 0) q.moveTo(i);
-        start(context, q, i < 0 && last != null && step == 0 ? last.positionMs : 0);
+        start(context, q, i < 0 && last != null && step == 0 ? last.positionMs : 0, 1);
         return true;
     }
 
@@ -110,8 +118,14 @@ public final class NativeQueue {
             return;
         }
         synchronized (NativeQueue.class) { queue = q; active = true; failures = 0; }
-        AudioPlayerPlugin.clearUpcoming();
         move(app, step, false);
+    }
+
+    /** Arrêt demandé : un titre encore en recherche ne doit pas démarrer ensuite. */
+    public static void cancel() {
+        if (!isLoading()) return;
+        AudioPlayerPlugin.playGen.incrementAndGet();
+        release();
     }
 
     // ── Crochets d'AudioPlayerPlugin : rendent faux (et ne font rien) hors de ce mode ──
@@ -146,7 +160,7 @@ public final class NativeQueue {
         new Thread(() -> {
             String url = resolve(app, next);
             if (url != null && active && gen == AudioPlayerPlugin.playGen.get()) {
-                AudioPlayerPlugin.sendSong(app, ACTION_LOAD_NEXT, next, url, 0);
+                AudioPlayerPlugin.sendSong(app, ACTION_LOAD_NEXT, next, url, 0, 0);
             }
         }).start();
         return true;
@@ -206,7 +220,9 @@ public final class NativeQueue {
         synchronized (NativeQueue.class) { song = queue.current(); }
         if (song == null) return;
         final long gen = AudioPlayerPlugin.playGen.incrementAndGet();
+        final long askedAt = android.os.SystemClock.elapsedRealtime();
         loadingGen = gen;
+        CarSession.loading(song);
         if (AudioService.hasPlayer()) {
             // Un titre joue encore : un fondu déjà armé aboutirait pendant la recherche.
             AudioPlayerPlugin.sendAction(app, "com.sevenz.app.ABORT_CROSSFADE");
@@ -239,7 +255,7 @@ public final class NativeQueue {
             loadingGen = 0;
             if (!retry) AudioPlayerPlugin.retryAllowed(song.id);   // sinon un titre abîmé reviendrait sans fin
             if (song.seconds > 0) AudioService.setExpectedDuration(song.id, song.seconds);
-            if (!AudioPlayerPlugin.sendSong(app, AudioPlayerPlugin.ACTION_PLAY, song, url, startAtMs)) {
+            if (!AudioPlayerPlugin.sendSong(app, AudioPlayerPlugin.ACTION_PLAY, song, url, startAtMs, askedAt)) {
                 release();
                 PlayerWidget.failed(app);
                 return;
@@ -252,6 +268,7 @@ public final class NativeQueue {
     }
 
     private static void onStarted(Context app) {
+        AudioPlayerPlugin.clearUpcoming();   // la file préparée par la page ne vaut plus
         AudioPlayerPlugin.publishNativeQueue(true);
         save(app);
     }
@@ -264,8 +281,8 @@ public final class NativeQueue {
             int i = queue.index();
             // Avec du réseau, trois essais. Sans réseau, seul un titre téléchargé peut jouer :
             // on va droit au prochain.
-            for (int n = 0; n < queue.songs.size(); n++) {
-                i = queue.neighbour(i, step == 0 ? 1 : step, false);
+            for (int n = 0; step != 0 && n < queue.songs.size(); n++) {
+                i = queue.neighbour(i, step, false);
                 if (i < 0) break;
                 if (online ? failures < MAX_FAILURES : OfflineStore.localUri(queue.songs.get(i).id) != null) { found = i; break; }
                 if (online) break;
@@ -273,13 +290,16 @@ public final class NativeQueue {
             if (found >= 0) queue.moveTo(found);
         }
         if (found >= 0) { play(app, 0, step, false); return; }
-        if (AudioService.hasPlayer()) {
-            // Le titre d'avant est encore chargé : on y revient, la file reste utilisable.
+        if (AudioService.hasPlayer() && (step != 0 || before != null)) {
+            // Le titre d'avant est encore chargé : on y revient, sa file reste utilisable.
             loadingGen = 0;
             PlayerWidget.Last heard = PlayerWidget.last(app);
-            if (heard != null) synchronized (NativeQueue.class) { queue.alignTo(heard.id, heard.title, heard.artist); }
+            synchronized (NativeQueue.class) {
+                if (step == 0) queue = before;
+                if (heard != null) queue.alignTo(heard.id, heard.title, heard.artist);
+            }
         } else {
-            release();
+            release();   // rien ne joue, ou la page menait avant ce choix : elle continue
         }
         AudioPlayerPlugin.sendAction(app, AudioService.ACTION_LOAD_FAILED);
     }
@@ -329,7 +349,7 @@ public final class NativeQueue {
         return null;
     }
 
-    private static boolean isOnline(Context app) {
+    public static boolean isOnline(Context app) {
         try {
             ConnectivityManager cm = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
             return cm == null || cm.getActiveNetwork() != null;
@@ -365,7 +385,13 @@ public final class NativeQueue {
             JSONArray a = o.getJSONArray("tracks");
             List<Song> songs = new ArrayList<>();
             for (int i = 0; i < a.length(); i++) songs.add(songOf(a.getJSONObject(i)));
-            return songs.isEmpty() ? null : new SongQueue(songs, o.optInt("index"), o.optInt("repeat"));
+            if (songs.isEmpty()) return null;
+            SongQueue q = new SongQueue(songs, o.optInt("index"), o.optInt("repeat"));
+            JSONObject from = o.optJSONObject("source");
+            if (from != null) {
+                q.sourceKind = from.optString("kind"); q.sourceName = from.optString("name"); q.sourceRef = from.optString("ref");
+            }
+            return q;
         } catch (Exception e) {
             Log.w(TAG, "File enregistrée illisible", e);
             return null;
@@ -396,6 +422,9 @@ public final class NativeQueue {
             o.put("tracks", a);
             o.put("index", queue.index());
             o.put("repeat", queue.repeat);
+            if (!queue.sourceKind.isEmpty()) {
+                o.put("source", new JSObject().put("kind", queue.sourceKind).put("name", queue.sourceName).put("ref", queue.sourceRef));
+            }
             return o;
         }
     }

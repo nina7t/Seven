@@ -34,6 +34,24 @@
             </intent-filter>
         </service>
 
+        <!-- Android Auto. Pas d'action MEDIA_BUTTON ici : les touches de casque restent à AudioService. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
+        <service
+            android:name=".CarService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+
+        <provider
+            android:name=".ArtProvider"
+            android:authorities="com.sevenz.app.art"
+            android:exported="true" />
+
         <receiver
             android:name="androidx.media.session.MediaButtonReceiver"
             android:exported="true">

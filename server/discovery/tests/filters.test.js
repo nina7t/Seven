@@ -17,15 +17,26 @@ describe('isBadVariant', () => {
 
 describe('chansons de Noël', () => {
   const yes = ['Silent Night (Christmas Is Coming)', 'Santa Claus Is Coming To Town', 'What Christmas Means To Me', 'Christmas Song (Chestnuts Roasting)',
-    'Santa Tell Me', 'Dear Santa', 'Petit Papa Noël', 'Vive le vent', 'Let It Snow! Let It Snow! Let It Snow!', 'O Holy Night', 'Feliz Navidad', 'Last Xmas'];
+    'Santa Tell Me', 'Dear Santa', 'Petit Papa Noël', 'Vive le vent', 'Let It Snow! Let It Snow! Let It Snow!', 'O Holy Night', 'Oh Holy Night', 'Feliz Navidad', 'Last Xmas',
+    'Oh Santa!', "Santa's Coming for Us", "santa doesn't know you like i do", 'Soul Cake', 'A Warm Little Home On A Hill', "Mary's Boy Child / Oh My Lord",
+    "(Everybody's Waitin' For) The Man With The Bag", 'Fairytale of New York (feat. Kirsty MacColl)', 'Underneath the Tree - Live'];
   const no = ['Santa Monica', 'Santa Fe', 'Maria Maria (feat. Santana)', 'Sometimes It Snows in April', 'Noëlle', 'Smooth Operator', 'Silent Lucidity',
-    'Merry Christmas Mr. Lawrence', 'Ballad (feat. Noel Gallagher)', 'Winter', 'Holy Diver', 'Bells of War', 'Night Fever'];
+    'Merry Christmas Mr. Lawrence', 'Ballad (feat. Noel Gallagher)', 'Winter', 'Holy Diver', 'Bells of War', 'Night Fever',
+    'Santa', 'Semana Santa', 'Hallelujah', 'What A Wonderful World', 'Ave Maria', 'Happy New Year', 'Snowman', 'Winter Song', 'Joy to the World', 'Believe', 'Holiday', 'River', ''];
   test('reconnaît les titres de Noël, pas leurs voisins', () => {
     for (const title of yes) assert.equal(isChristmas({ title }), true, title);
     for (const title of no) assert.equal(isChristmas({ title }), false, title);
   });
   test('reconnaît un album de Noël', () => {
     assert.equal(isChristmas({ title: 'Someday at the Table', album: 'A Motown Christmas' }), true);
+    assert.equal(isChristmas({ title: 'The Snow It Melts The Soonest', artist: 'Sting', album: "If On A Winter's Night" }), true);
+    assert.equal(isChristmas({ title: "It Won't Cool Off", artist: 'Dean Martin', album: 'Let It Snow' }), true);
+    assert.equal(isChristmas({ title: 'Holiday', artist: 'Madonna', album: 'Holiday' }), false);
+  });
+  test('un titre partagé ne compte que chez l’artiste de la chanson de Noël', () => {
+    assert.equal(isChristmas({ title: 'Snowman', artist: 'Sia' }), true);
+    assert.equal(isChristmas({ title: 'Joy to the World', artist: 'Mariah Carey' }), true);
+    assert.equal(isChristmas({ title: 'Joy to the World', artist: 'Three Dog Night' }), false);
   });
   test('écartées d’une radio, gardées si elle part d’une chanson de Noël', () => {
     const list = [{ title: 'Silent Night', artist: 'Sting', normalizedKey: 'sting|silentnight' }, { title: 'Roxanne', artist: 'The Police', normalizedKey: 'police|roxanne' }];

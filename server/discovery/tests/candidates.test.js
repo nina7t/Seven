@@ -143,6 +143,16 @@ describe('similarArtistsTopTracks Deezer artistId', () => {
     assert.deepEqual(asked, ['202']);
   });
 
+  test('un titre écarté laisse sa place au suivant de l’artiste ; Noël reste si la graine en est', async t => {
+    const top = ['Last Christmas', 'Soul Cake', 'Un (Remastered)', 'Deux', 'Trois', 'Quatre', 'Cinq', 'Six', 'Sept'];
+    t.mock.method(lastfm, 'isConfigured', () => false);
+    t.mock.method(deezer, 'fetchSimilarArtistsById', async () => [{ name: 'Voisin', ids: { deezer: '1' } }]);
+    t.mock.method(deezer, 'fetchTopTracks', async (id, limit) => top.slice(0, limit).map((title, i) => ({ title, artist: 'Voisin', rank: i + 1, ids: {} })));
+    const titles = async title => (await similarArtistsTopTracks({ title, artist: 'Sade', ids: { artistDeezer: '202' } })).map(c => c.title);
+    assert.deepEqual(await titles('Smooth Operator'), ['Deux', 'Trois', 'Quatre', 'Cinq', 'Six']);
+    assert.deepEqual(await titles('Jingle Bells'), ['Last Christmas', 'Soul Cake', 'Deux', 'Trois', 'Quatre']);
+  });
+
   test('utilise ids.artistDeezer quand artistMeta.id est absent', async () => {
     const calledIds = [];
     const originals = {

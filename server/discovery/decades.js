@@ -34,7 +34,7 @@ function findDecade(id) {
 
 function normalizeTrack(t) {
   if (!t?.title || !t.artist?.name || isBadVariant(t.title)
-    || isChristmas({ title: t.title, album: t.album?.title })) return null;
+    || isChristmas({ title: t.title, artist: t.artist.name, album: t.album?.title })) return null;
   return {
     title: t.title,
     artist: t.artist.name,

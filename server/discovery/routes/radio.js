@@ -183,18 +183,19 @@ router.post('/start', async (req, res) => {
     });
 
     // Lot écourté (trop peu d'artistes variés, Last.fm muet en production :
-    // 40 titres au lieu de 49 mesurés le 19/12) : on réalimente une fois par
-    // les artistes proches déjà retenus, comme /next, et on complète seulement
-    // les places manquantes. Recomposer tout le lot laissait les titres des
-    // pivots, plus grand public, chasser les plus proches de la graine.
+    // 40 titres au lieu de 49 mesurés le 19/12) : on réalimente par les artistes
+    // proches déjà retenus, comme /next, deux fois au plus (la seconde part
+    // d'autres artistes), et on complète seulement les places manquantes.
+    // Recomposer tout le lot laissait les titres des pivots, plus grand public,
+    // chasser les plus proches de la graine.
     let pool = scored;
     const pivotsUsed = new Set();
-    if (tracks.length < batchSize) {
+    for (let round = 0; round < 2 && tracks.length < batchSize; round += 1) {
       try {
         const draft = { seed, served: [], pivotsUsed, history: [] };
         rememberServed(draft, tracks);
         const fresh = await fetchMoreCandidates(seed, {
-          excludeKeys: new Set(scored.map(c => c.normalizedKey)),
+          excludeKeys: new Set(candidates.map(c => c.normalizedKey)),
           pivots: choosePivots(draft)
         });
         const extra = filterCandidates(fresh, {
@@ -203,21 +204,22 @@ router.post('/start', async (req, res) => {
           excludeKeys: playedKeys,
           dislikedKeys
         });
-        if (extra.length) {
-          pool = rankCandidates([...candidates, ...extra], seed, {
-            knownArtists: knownForTagging,
-            knownTrackKeys: recentKeys
-          });
-          tracks = tracks.concat(buildQueue(pool, {
-            adventurousness,
-            batchSize: batchSize - tracks.length,
-            existingQueue: tracks,
-            seedArtist: seed.artist,
-            startPosition: startPosition + tracks.length
-          }));
-        }
+        if (!extra.length) break;
+        candidates = [...candidates, ...extra];
+        pool = rankCandidates(candidates, seed, {
+          knownArtists: knownForTagging,
+          knownTrackKeys: recentKeys
+        });
+        tracks = tracks.concat(buildQueue(pool, {
+          adventurousness,
+          batchSize: batchSize - tracks.length,
+          existingQueue: tracks,
+          seedArtist: seed.artist,
+          startPosition: startPosition + tracks.length
+        }));
       } catch (error) {
         console.warn('[radio/start] candidate replenishment failed:', error.message);
+        break;
       }
     }
 

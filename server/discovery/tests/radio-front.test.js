@@ -30,7 +30,6 @@ function setup(tracks = [track(0)]) {
     console: { log() {}, warn() {}, error() {} },
     document: { querySelector: () => null },
     lsParse: () => [], getRadioPersonalization: () => ({}),
-    trackTitleKey: title => String(title || '').toLowerCase(),
     moodTaste: () => [{ name: 'Nina Simone', weight: 3 }], markDecadeSeen() {},
     showToast: (...args) => toasts.push(args),
     playTrack: i => played.push(i), haltPlayback: text => halted.push(text),
@@ -46,6 +45,7 @@ function setup(tracks = [track(0)]) {
     getPlayerDuration: () => 200, getPlayerTime: () => 0,
   });
   vm.runInContext([
+    section('function radioPreparing(', 'function radioDuration('),
     section('function radioQueueTrack(', 'function mapRadioTrack('),
     section('function mapRadioTrack(', 'function getRadioPersonalization('),
     section('let _radioStartRequestId = 0;', 'function radioSeedTitleForArtist('),
@@ -58,14 +58,67 @@ function setup(tracks = [track(0)]) {
   return { context, S, calls, toasts, played, halted, fallbacks };
 }
 
-test('failed title station keeps the current queue without silently broadening to artist radio', async () => {
-  const { context, S, toasts, fallbacks } = setup();
-  const original = S.queue;
+test('le titre de départ se lance avant la réponse du serveur, la suite s’ajoute derrière', async () => {
+  const { context, S, played } = setup();
+  let resolve;
+  context.fetchWithRetry = () => new Promise(r => { resolve = r; });
+  const starting = context.startRadio('Sade', 'Smooth Operator');
+  assert.deepEqual(played, [0]);
+  assert.equal(S.queue.length, 1);
+  assert.equal(S.queue[0].title, 'Smooth Operator');
+  assert.equal(context.radioPreparing(), true);
+  const queue = S.queue;
+  resolve(result([{ title: 'Next', artist: 'Nearby', normalizedKey: 'nearby|next' }]));
+  await starting;
+  assert.equal(S.queue, queue);
+  assert.equal(S.queue.length, 2);
+  assert.equal(S.radioId, 'new-session');
+  assert.equal(context.radioPreparing(), false);
+  assert.deepEqual(played, [0]);
+});
+
+test('titre de départ déjà écouté : sa vidéo et sa pochette sont reprises', async () => {
+  const { context, S } = setup();
+  context.lsParse = key => key === 'sevenz_history' ? [{ id: 'yt-sade', title: 'Smooth Operator', channel: 'Sade', thumb: 'cover.jpg' }] : [];
+  context.fetchWithRetry = async () => result([{ title: 'Next', artist: 'Nearby', normalizedKey: 'nearby|next' }]);
+  await context.startRadio('Sade', 'Smooth Operator');
+  assert.equal(S.queue[0].id, 'yt-sade');
+  assert.equal(S.queue[0].thumb, 'cover.jpg');
+});
+
+test('autre lecture lancée pendant la préparation : la radio ne la touche pas', async () => {
+  const { context, S, played } = setup();
+  let resolve;
+  context.fetchWithRetry = () => new Promise(r => { resolve = r; });
+  const starting = context.startRadio('Sade', 'Smooth Operator');
+  const other = S.queue = [track(5)];
+  S.radioMode = false;
+  resolve(result([{ title: 'Next', artist: 'Nearby', normalizedKey: 'nearby|next' }]));
+  await starting;
+  assert.equal(S.queue, other);
+  assert.equal(other.length, 1);
+  assert.deepEqual(played, [0]);
+});
+
+test('artiste non diffusé : on attend, puis la radio part sur le premier titre de la suite', async () => {
+  const { context, S, played } = setup();
+  context.spTrackOff = t => t.channel === 'Sade';
+  context.fetchWithRetry = async () => result([{ title: 'Next', artist: 'Nearby', normalizedKey: 'nearby|next' }]);
+  await context.startRadio('Sade', 'Smooth Operator');
+  assert.deepEqual(played, [1]);
+});
+
+test('radio d’un titre en panne : le titre joue, message, aucun élargissement, et la suite est redemandée', async () => {
+  const { context, S, toasts, played, fallbacks } = setup();
   context.fetchWithRetry = async () => result([], 503);
   await context.startRadio('Original artist', 'Original title');
-  assert.equal(S.queue, original);
-  assert.ok(toasts.at(-1)[0].includes('indisponible'));
+  assert.deepEqual(played, [0]);
+  assert.equal(S.queue.length, 1);
+  assert.equal(toasts.at(-1)[1], 'error');
   assert.deepEqual(fallbacks, []);
+  context.fetchWithRetry = async () => result([{ title: 'Next', artist: 'Nearby', normalizedKey: 'nearby|next' }]);
+  await context.loadRecommendedTracks('v');
+  assert.deepEqual(played, [0, 1]);
 });
 
 test('radio d’artiste : moteur vide ou en panne, on passe à la radio Deezer du même artiste', async () => {
@@ -77,9 +130,8 @@ test('radio d’artiste : moteur vide ou en panne, on passe à la radio Deezer d
       return [track(1), track(2)];
     };
     await context.startRadio('Sade', 'Smooth Operator', { kind: 'artist' });
-    assert.equal(S.queue.length, 2);
+    assert.deepEqual([...S.queue].map(t => t.title), ['Smooth Operator', 'Title 1', 'Title 2']);
     assert.equal(S.radioSeed.artist, 'Sade');
-    assert.equal(S.radioId, null);
     assert.deepEqual(played, [0]);
   }
 });
@@ -187,7 +239,7 @@ test('the latest station click wins even when an earlier start resolves last', a
   resolveFirst(result([{ title: 'Old choice', artist: 'First artist', normalizedKey: 'first|old' }]));
   await first;
   assert.equal(S.radioSeed.artist, 'Second artist');
-  assert.equal(S.queue[0].title, 'New choice');
+  assert.deepEqual([...S.queue].map(t => t.title), ['Second title', 'New choice']);
 });
 
 test('a late session restart cannot overwrite the new station after response parsing', async () => {

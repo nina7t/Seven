@@ -7,7 +7,7 @@ const { PAGES } = require('./genre-pages');
 const { GENRES } = require('./genres');
 const { findDecade, loadDecadePool } = require('./decades');
 const { loadPool, fetchRelated, likedWeights, weighTracks, normalizeMoodTrack, artistKey } = require('./moods');
-const { UNPLAYABLE, NOEL, patient, inBatches, neighbours, likedTracksOf, uniqueSongs, arrange } = require('./mixes');
+const { UNPLAYABLE, NOEL, patient, inBatches, neighbours, likedTracksOf, uniqueSongs, songKey, arrange } = require('./mixes');
 const { freshTracks } = require('./taste-mixes');
 const { findStyle, findContext, datedSources } = require('./styles');
 const P = require('./ask-parse');
@@ -25,6 +25,8 @@ const MIN_FANS = 2000;             // nom cité sans « comme » : un mot quelco
 const MIN_FANS_ASKED = 100;
 const MAX_LOOKUPS = 10;
 const NEAR = 15;                   // artistes proches lus par artiste demandé
+const HITS = 10;                   // « moins connu » pour un artiste : sans ses dix titres les plus écoutés
+const WIDE = 10;                   // voisins dont on lit aussi les voisins, si la liste est courte
 const MAX_FAMILIAR = 0.4;          // au plus 20 titres sur 50 d'artistes déjà écoutés, comme les ambiances
 const OWN_ARTISTS = 14;
 const RECENT_DAYS = 365;
@@ -129,8 +131,15 @@ async function topOf(artist, limit) {
   return cache.set('search', id, 'ask-top', tracks, { ttl: 6 * 60 * 60 * 1000 });
 }
 
+/** Titres d'un artiste au-delà de ses plus écoutés, autres versions de ceux-ci comprises. */
+function beyondHits(tracks, n) {
+  const songs = uniqueSongs(tracks);
+  const hits = new Set(songs.slice(0, n).map(t => songKey(t.title, t.artist)));
+  return songs.filter(t => !hits.has(songKey(t.title, t.artist)));
+}
+
 /** Titres d'un artiste demandé, et de ses proches pour « comme X ». */
-async function loadArtist(name, mode, recent) {
+async function loadArtist(name, mode, recent, popularity) {
   const a = await neighbours(name);
   if (!a) return null;
   const cast = [{ id: a.id, name: a.name, main: true }, ...(mode === 'like' ? a.related.slice(0, NEAR) : [])];
@@ -138,10 +147,16 @@ async function loadArtist(name, mode, recent) {
   const lists = await inBatches(cast, 5, async x => {
     const tracks = recent
       ? await freshTracks(x, day(Date.now() - RECENT_DAYS * DAY_MS), day(Date.now()), x.main ? 12 : 3, () => true).then(l => l.filter(t => artistKey(t.artist) === artistKey(x.name)).map(toTrack)).catch(() => [])
-      : await topOf(x, x.main ? 100 : 15).catch(() => []);
-    return { name: x.name, main: !!x.main, tracks };
+      : await topOf(x, x.main ? 100 : popularity < 0 ? 50 : 15).catch(() => []);
+    return popularity < 0 && !recent ? beyondHits(tracks, HITS * -popularity) : tracks;
   });
-  return { ...group(mode, a.name, a.name, lists.flatMap(l => l.tracks)), name: a.name, near: new Set(cast.map(x => artistKey(x.name))) };
+  return { ...group(mode, a.name, a.name, lists.flat()), name: a.name, near: new Set(cast.map(x => artistKey(x.name))), wide: new Set(), related: a.related };
+}
+
+/** Voisins des voisins : « comme X, en plus calme » n'a souvent aucun titre parmi les 15 premiers. */
+async function widen(g) {
+  const lists = await inBatches(g.related.slice(0, WIDE), 4, a => patient(() => deezer.fetchSimilarArtistsById(a.id)).catch(() => []));
+  [...g.related, ...lists.flat()].forEach(a => { if (!g.near.has(artistKey(a.name))) g.wide.add(artistKey(a.name)); });
 }
 
 // ── Choix des titres ────────────────────────────────────────────────
@@ -216,7 +231,7 @@ async function buildAsk(criteria, { taste = [], likedTracks = [], blockedArtists
 
   const fresh = async id => group('genre', id, findStyle(id).label, await loadPool({ sources: dated(id).map(g => PAGES[g].fresh) }));
   const genres = await list(c.genres, recent ? fresh : id => loadGenre(id, c.decades));
-  const artistOr = mode => n => loadArtist(n, mode, recent).catch(e => { console.warn('[ask] artiste', e.message); notes.push(`Deezer n’a pas répondu pour ${n}`); return null; });
+  const artistOr = mode => n => loadArtist(n, mode, recent, c.popularity).catch(e => { console.warn('[ask] artiste', e.message); notes.push(`Deezer n’a pas répondu pour ${n}`); return null; });
   const like = await list(c.like, artistOr('like'));
   const by = await list(c.by, artistOr('by'));
   const moods = await list(c.moods, id => loadMood(id, crossed));
@@ -257,9 +272,9 @@ async function buildAsk(criteria, { taste = [], likedTracks = [], blockedArtists
 
   // Chaque famille de critères doit être satisfaite ; à l'intérieur d'une famille, une suffit.
   const inGenre = t => genres.find(g => g.keys.has(t.normalizedKey)) || genres.find(g => g.artists.has(artistKey(t.artist)));
-  const inLike = t => like.find(g => g.near.has(artistKey(t.artist)));
+  const inLike = t => like.find(g => g.near.has(artistKey(t.artist))) || like.find(g => g.wide.has(artistKey(t.artist)));
   const inBy = t => by.find(g => artistKey(g.name) === artistKey(t.artist));
-  const inMood = t => moods.find(g => g.keys.has(t.normalizedKey)) || moods.find(g => g.minBpm && (t.bpm || 0) >= g.minBpm);
+  const inMood = t => moods.find(g => g.keys.has(t.normalizedKey)) || moods.find(g => g.minBpm && (t.bpm ? t.bpm >= g.minBpm : !!tempo));   // tempo inconnu : écarté plus bas, et compté
   const inDecade = t => decades.find(g => g.keys.has(t.normalizedKey));
   const who = both => t => {
     if (by.length && inBy(t)) return true;
@@ -273,11 +288,15 @@ async function buildAsk(criteria, { taste = [], likedTracks = [], blockedArtists
     .map(t => ({ ...t, bpm: bpmFor(t) }))
     .filter(t => allowed(t) && (!moods.length || inMood(t)) && (!decades.length || inDecade(t)));
   let pool = universe.filter(who(true));
+  if (like.length && (moods.length || decades.length || genres.length) && pool.length < FEW * 2) {
+    await inBatches(like, 1, widen);
+    pool = universe.filter(who(true));
+  }
   let mixed = by.length > 0 && genres.length > 0;
   if (genres.length && like.length && pool.length < FEW) {
     pool = universe.filter(who(false));
     mixed = true;
-    notes.push(`Presque aucun artiste proche ${of(c.like.join(', '))} dans ${genres.map(g => g.label).join(', ')} : je mélange les deux`);
+    notes.push(`Presque aucun titre à la fois proche ${of(c.like.join(', '))} et ${genres.map(g => g.label).join(', ')} : je mélange les deux`);
   }
   if (tempo) {
     const timed = pool.filter(t => t.bpm);
@@ -285,7 +304,12 @@ async function buildAsk(criteria, { taste = [], likedTracks = [], blockedArtists
     pool = timed.filter(t => bpm.near(t.bpm, tempo.min ?? P.BPM_MIN, tempo.max ?? P.BPM_MAX));
     if (unknown > timed.length) notes.push(`Tempo connu pour ${timed.length} titres sur ${timed.length + unknown} : les autres sont écartés`);
   }
-  if (c.popularity) pool = byPopularity(pool, c.popularity);
+  if (c.popularity > 0) pool = byPopularity(pool, c.popularity);
+  else if (c.popularity) {
+    // Les titres des artistes cités sont déjà passés par beyondHits.
+    const cited = t => !!(inBy(t) || like.some(g => g.keys.has(t.normalizedKey)));
+    pool = [...pool.filter(cited), ...byPopularity(pool.filter(t => !cited(t)), c.popularity)];
+  }
 
   // Une demande sur un artiste précis n'est pas plafonnée à deux titres de lui.
   const onlyBy = by.length > 0 && !genres.length && !like.length;
@@ -315,7 +339,7 @@ async function buildAsk(criteria, { taste = [], likedTracks = [], blockedArtists
     const b = inBy(t), l = inLike(t), g = inGenre(t), d = inDecade(t), m = inMood(t);
     if (b) parts.push(`Titre ${of(b.name)}`);
     else {
-      if (l) parts.push(artistKey(l.name) === k ? `Titre ${of(l.name)}` : `Artiste proche ${of(l.name)}`);
+      if (l) parts.push(artistKey(l.name) === k ? `Titre ${of(l.name)}` : l.near.has(k) ? `Artiste proche ${of(l.name)}` : `Dans l’entourage ${of(l.name)}`);
       if (g) parts.push(recent ? `Nouveautés ${g.label}` : g.keys.has(t.normalizedKey) ? g.label : `Artiste ${g.label}`);
       if (!l && !g && general.length && !m?.keys.has(t.normalizedKey) && !d) { const x = general.find(x => x.keys.has(t.normalizedKey)); if (x) parts.push(recent ? `Nouveautés ${x.label}` : x.label); }
     }
@@ -357,4 +381,4 @@ async function ask({ text = '', previous = null, remove = null, median: before =
   return { ...answer, ...built, notes: [...answer.notes, ...built.notes] };
 }
 
-module.exports = { ask, readAsk, buildAsk, byPopularity, cutTo, draw, hasBpm, setBpm, LIMIT };
+module.exports = { ask, readAsk, buildAsk, beyondHits, byPopularity, cutTo, draw, hasBpm, setBpm, LIMIT };

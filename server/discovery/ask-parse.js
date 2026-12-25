@@ -22,7 +22,7 @@ function tokenize(text) {
   const out = [];
   let last = 0;
   for (const m of text.matchAll(/\p{L}[\p{L}\p{M}]*|\p{N}+|[&$]/gu)) {
-    out.push({ n: m[0] === '&' ? 'and' : fold(m[0]), s: m.index, e: m.index + m[0].length, cut: out.length > 0 && /[,;:.!?\n()+/]/.test(text.slice(last, m.index)) });
+    out.push({ n: m[0] === '&' ? 'and' : fold(m[0]), s: m.index, e: m.index + m[0].length, cut: out.length > 0 && /[,;:.!?\n()+/<>"«»]/.test(text.slice(last, m.index)) });
     last = m.index + m[0].length;
   }
   return out;

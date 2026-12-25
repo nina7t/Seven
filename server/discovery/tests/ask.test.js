@@ -93,6 +93,7 @@ const PHRASES = [
   ['comme Machinovitch', { missed: ['Machinovitch'] }],
   ['je sais pas trop, un truc cool', {}],
   ['?!…', {}],
+  ['du <b>jazz</b> "zblurf"', { genres: ['jazz'], missed: ['b', 'b', 'zblurf'] }],
   ['', {}]
 ];
 
@@ -250,6 +251,11 @@ describe('demander à l’app : choix des titres', () => {
     assert.ok(!low.some(x => x.artist === 'A'));
     assert.equal(A.byPopularity(pool, 1)[0].rank, 900);
     assert.equal(A.byPopularity(pool, -2).length, 10);
+  });
+
+  it('moins connus d’un artiste : sans ses plus écoutés ni leurs autres versions', () => {
+    const l = ['Tube', 'Autre tube', 'Face B', 'Tube (Acoustic)', 'Rare'].map(title => ({ title, artist: 'X' }));
+    assert.deepEqual(A.beyondHits(l, 2).map(t => t.title), ['Face B', 'Rare']);
   });
 
   it('durée : au plus près', () => {

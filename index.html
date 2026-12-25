@@ -8536,6 +8536,9 @@ function playTrack(index, opts) {
     showLoadingState(true);
     window.Capacitor.Plugins.AudioPlayerPlugin.playVideo({
       videoId: track.id,
+      // Titre touché : s'il ne se lit pas, le téléphone reste dessus au lieu de passer
+      // au suivant (RetryPolicy.java), et handlePlaybackFailure propose « Réessayer ».
+      picked: S._userPick?.track === track && Date.now() - S._userPick.at < 60000,
       ...nativeMetaOf(track)
     }).then(() => {
       if (reqId !== _playRequestId) return;
@@ -8726,6 +8729,7 @@ function syncPlayingMarkers() {
   if (typeof syncMoodPage === 'function') syncMoodPage();
   if (typeof syncMixPlaying === 'function') syncMixPlaying();
   if (typeof syncQueueSheet === 'function') syncQueueSheet();
+  syncRadioRows();
   document.querySelectorAll('.album-track, .result-item').forEach(row => {
     const name = norm(row.querySelector('.album-track-title, .result-title')?.textContent);
     const by = norm(row.querySelector('.album-track-sub, .result-artist')?.textContent);
@@ -9440,9 +9444,15 @@ async function extendQueueAhead() {
   }
 }
 
+// Titre demandé, son pas encore parti. Pendant ce temps le précédent joue toujours : ni
+// fondu ni file d'avance, sinon le téléphone passe droit au titre APRÈS celui demandé.
+function isTrackLoading() { return !!S.audioLoading && Date.now() - (S._loadingSince || 0) < 20000; }
+
 async function pushUpcomingToNative() {
   const plugin = window.Capacitor?.Plugins?.AudioPlayerPlugin;
   if (!plugin?.setUpcoming) return;   // web, ou APK plus ancien que ce code
+  if (isTrackLoading()) return;       // renvoyée par playTrack dès que le son part
+  const reqId = _playRequestId;
 
   // La file actuelle part tout de suite ; si la suite arrive, on la renvoie complétée.
   extendQueueAhead().then(ajout => { if (ajout) pushUpcomingToNative(); });
@@ -9488,6 +9498,7 @@ async function pushUpcomingToNative() {
     }
   }
 
+  if (reqId !== _playRequestId) return;   // autre titre demandé pendant la recherche
   sendUpcoming(plugin, tracks);
 }
 
@@ -9596,6 +9607,8 @@ function cancelNativeCrossfade() {
 async function preloadNextForCrossfade(depth = 0) {
   if (!window.Capacitor?.isNativePlatform()) return;
   if (!window.Capacitor.Plugins.AudioPlayerPlugin) return;
+  if (isTrackLoading()) return;
+  const reqId = _playRequestId;
 
   const auto = computeAutoNextIndex();
   if (auto === null) {
@@ -9625,7 +9638,7 @@ async function preloadNextForCrossfade(depth = 0) {
   // Résout la piste suivante si elle vient de la recherche Deezer
   if (!nextTrack.id) {
     await ensureVideoId(nextIndex).catch(() => null);
-    if (!nextTrack.id) return;
+    if (!nextTrack.id || reqId !== _playRequestId) return;
   }
 
   try {
@@ -9633,6 +9646,7 @@ async function preloadNextForCrossfade(depth = 0) {
       videoId: nextTrack.id,
       ...nativeMetaOf(nextTrack)
     });
+    if (reqId !== _playRequestId) return;   // autre titre demandé entre-temps
     console.log('[Crossfade] Next track loaded:', nextTrack.title);
     if (_XFADE_DEBUG) showToast('Suivante extraite: ' + (nextTrack.title || '').slice(0, 24), 'success');
 
@@ -14873,18 +14887,39 @@ function renderRadioView() {
   if (adventure) adventure.value = String(S.radioAdventurousness ?? 0.35);
 
   const rows = active ? S.queue.map((t, i) => `
-    <div class="rp-row${i === S.currentIndex ? ' playing' : ''}" onclick="playTrack(${i})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();playTrack(${i})}" role="button" tabindex="0">
+    <div class="rp-row" onclick="playTrack(${i})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();playTrack(${i})}" role="button" tabindex="0">
       <div class="rp-row-thumb"><img src="${esc(t.thumb || '')}" alt="" loading="lazy" onerror="this.remove()"></div>
       <div class="rp-row-info">
-        <div class="rp-row-title">${i === S.currentIndex ? '<span class="rp-eq" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}${esc(t.title || '')}</div>
+        <div class="rp-row-title">${esc(t.title || '')}</div>
         <div class="rp-row-artist">${t.channel ? artistLinkInline(t.channel) : ''}</div>
       </div>
       ${trackMenuBtn(t, { context: 'radio', index: i })}
     </div>`).join('') : '';
   const tracklist = document.getElementById('radioTracklist');
   tracklist.innerHTML = rows || `<div class="rp-empty">${active ? 'Préparation de la radio…' : 'Lance une nouvelle radio pour afficher sa sélection.'}</div>`;
+  tracklist.querySelectorAll('.rp-row').forEach((row, i) => { row._track = S.queue[i]; });
+  syncRadioRows();
   if (active && _radioFetching) tracklist.insertAdjacentHTML('beforeend', '<div class="rp-empty">La radio s’enrichit…</div>');
   bindRadioStickyHeader();
+}
+
+// Ligne verte de la radio affichée. Appelée à chaque changement de titre, y compris
+// quand le téléphone enchaîne seul (fondu, écran verrouillé) : avant, seul playTrack
+// redessinait la page, et le vert restait sur l'ancien titre.
+function syncRadioRows() {
+  if (_currentView() !== 'radio') return;
+  const queue = S.radioMode && S.queue === S._radioQueueRef ? S.queue : [];
+  const rows = [...document.querySelectorAll('#radioTracklist .rp-row')];
+  // Radio rallongée, réordonnée ou remplacée depuis l'affichage : redessiner.
+  if (rows.length !== queue.length || rows.some((row, i) => row._track !== queue[i])) { renderRadioView(); return; }
+  rows.forEach((row, i) => {
+    const on = i === S.currentIndex;
+    if (on === row.classList.contains('playing')) return;
+    row.classList.toggle('playing', on);
+    on ? row.setAttribute('aria-current', 'true') : row.removeAttribute('aria-current');
+    if (on) row.querySelector('.rp-row-title').insertAdjacentHTML('afterbegin', '<span class="rp-eq" aria-hidden="true"><i></i><i></i><i></i></span>');
+    else row.querySelector('.rp-eq')?.remove();
+  });
 }
 
 // Bouton lecture de la radio : pause si la radio joue, sinon lecture/reprise.
@@ -16775,7 +16810,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.Capacitor.Plugins.AudioPlayerPlugin.addListener('trackEnded', async () => {
       // Fin du titre PRÉCÉDENT pendant que celui qu'on vient de toucher se charge :
       // avancer ici partirait du nouveau titre et lancerait celui d'après.
-      if (S.audioLoading && Date.now() - (S._loadingSince || 0) < 20000) {
+      if (isTrackLoading()) {
         console.log('[Native] trackEnded ignoré : un titre est en cours de chargement');
         return;
       }
@@ -16825,6 +16860,8 @@ document.addEventListener('DOMContentLoaded', () => {
       // Le natif a déjà réagi seul (reprise, ou saut au titre suivant de sa
       // file) : un trackChanged suit et recale l'UI. Agir ici jouerait deux fois.
       if (e?.nativeRetry) {
+        // Compté : ces reprises et ces sauts décidés par le téléphone étaient invisibles.
+        mTrack('native_retry', { id: e.videoId || null, reason: String(e.name || '').slice(0, 80), skipped: !!e.nativeSkipped });
         if (e.nativeSkipped) markTrackDead(S.queue.find(t => t && t.id === e.videoId), e.name);
         return;
       }

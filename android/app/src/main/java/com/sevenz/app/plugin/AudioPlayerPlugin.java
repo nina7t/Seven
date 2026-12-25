@@ -124,20 +124,32 @@ public class AudioPlayerPlugin extends Plugin {
         }
     }
 
-    // Pistes déjà retentées après une erreur de lecture : une seule reprise
-    // par piste, au 2e échec on passe à la suivante.
-    private static final java.util.Set<String> retriedIds = ConcurrentHashMap.newKeySet();
+    // Réessayer, passer au suivant ou s'arrêter sur le titre touché : voir RetryPolicy.
+    private static final RetryPolicy retryPolicy = new RetryPolicy();
+
+    /** Appelé par le service dès que le son sort. */
+    public static void notifyPlaybackStarted(String videoId) { retryPolicy.onStarted(videoId); }
+
+    /** Le titre touché n'a pas pu être ré-extrait : rester dessus et prévenir l'app. */
+    private static boolean giveUpIfPicked(String videoId) {
+        if (!retryPolicy.isPicked(videoId)) return false;
+        notifyPlaybackError(videoId, "EXTRACTION", false, false);
+        return true;
+    }
 
     /**
      * Erreur du lecteur principal : reprise native sans le JS (écran verrouillé).
      * 1er échec -> la piste est remise en tête de file et ré-extraite (l'URL a
-     * été purgée du cache par l'appelant). 2e échec -> on saute à la suivante.
+     * été purgée du cache par l'appelant). 2e échec -> on saute à la suivante,
+     * sauf si l'utilisatrice vient de toucher ce titre (0 : le JS affiche l'erreur).
      * Renvoie 0 si rien n'a été pris en charge (file vide), 1 = reprise, 2 = saut.
      */
     public static int retryAfterError(android.content.Context context, String videoId,
                                       String title, String artist, String thumb) {
         if (context == null || videoId == null || videoId.isEmpty()) return 0;
-        boolean firstFailure = retriedIds.add(videoId);
+        RetryPolicy.Action action = retryPolicy.onError(videoId);
+        if (action == RetryPolicy.Action.GIVE_UP) return 0;
+        boolean firstFailure = action == RetryPolicy.Action.RETRY;
         if (firstFailure) {
             synchronized (upcoming) {
                 upcoming.addFirst(new Upcoming(videoId,
@@ -145,9 +157,6 @@ public class AudioPlayerPlugin extends Plugin {
                     artist != null ? artist : "Unknown Artist",
                     thumb != null ? thumb : ""));
             }
-        } else {
-            // Oubli après abandon : une écoute ultérieure aura droit à sa reprise.
-            retriedIds.remove(videoId);
         }
         if (!advanceNatively(context)) return 0;
         return firstFailure ? 1 : 2;
@@ -324,6 +333,7 @@ public class AudioPlayerPlugin extends Plugin {
                 if (playGen.get() != gen) return;
                 if (urls.isEmpty()) {
                     Log.e(TAG, "Avance native : aucun flux audio pour " + next.videoId);
+                    if (giveUpIfPicked(next.videoId)) return;
                     // Piste injouable : on tente la suivante plutôt que de
                     // laisser le silence s'installer.
                     if (!advanceNatively(app) && instance != null) {
@@ -336,6 +346,7 @@ public class AudioPlayerPlugin extends Plugin {
             } catch (Exception e) {
                 Log.e(TAG, "Avance native : extraction échouée pour " + next.videoId, e);
                 if (playGen.get() != gen) return;
+                if (giveUpIfPicked(next.videoId)) return;
                 if (!advanceNatively(app) && instance != null) {
                     instance.notifyListeners("trackEnded", new JSObject());
                 }
@@ -414,6 +425,8 @@ public class AudioPlayerPlugin extends Plugin {
         }
 
         Log.d(TAG, "playVideo called for: " + videoId);
+        // `picked` : titre touché à l'écran, à ne jamais remplacer par le suivant.
+        retryPolicy.onPlayRequested(videoId, Boolean.TRUE.equals(call.getBoolean("picked", false)));
         final long gen = playGen.incrementAndGet();
         final long requestedAt = android.os.SystemClock.elapsedRealtime();
         // La file native était calculée par rapport à l'ANCIENNE piste : la

@@ -562,6 +562,7 @@ public class AudioService extends Service {
                 // sur un lecteur pas encore "isPlaying" figeait la position remontée
                 // au JS, donc la barre de progression. Les deux appels sont idempotents.
                 if (isPlaying) {
+                    AudioPlayerPlugin.notifyPlaybackStarted(currentVideoId);
                     startCrossfadeMonitoring();
                     startProgressUpdates();
                 }

@@ -32,6 +32,7 @@ const lastfmProvider = require('./discovery/providers/lastfm');
 const { withQuotaRetry } = require('./discovery/retry');
 const { isChristmas } = require('./discovery/filters');
 const { songKey, uniqueSongs } = require('./discovery/normalize');
+const { summarizeYtdlError } = require('./ytdl-error');
 
 const app = express();
 // Faire confiance au premier proxy (Render, Netlify, Nginx) pour que req.ip
@@ -1541,6 +1542,10 @@ function classifyStreamError(message) {
   return { status: 503, reason: 'extraction_failed', error: 'Stream indisponible: ' + m };
 }
 
+// Une extraction saine prend 3 à 10 s. Au-delà, c'est YouTube qui refuse ou ne répond
+// pas : 40 s d'attente constatées le 25/12/2026, avant un échec quand même.
+const YTDL_TIMEOUT_MS = 20000;
+
 // Fallback yt-dlp quand Invidious est bloqué
 async function getAudioStreamWithYtdl(videoId, preferM4a = false) {
   const ytdl = getYtdl();
@@ -1552,7 +1557,9 @@ async function getAudioStreamWithYtdl(videoId, preferM4a = false) {
       dumpSingleJson: true,
       simulate: true,
       noCheckCertificates: true,
-      noWarnings: true,
+      // Pas de noWarnings : la vraie raison d'un refus n'est que dans les avertissements.
+      socketTimeout: 8,
+      extractorRetries: 1,
       preferFreeFormats: true,
       formatSort: 'abr',
       // yt-dlp a besoin d'un runtime JS pour dechiffrer les URLs ; sans lui il
@@ -1579,7 +1586,7 @@ async function getAudioStreamWithYtdl(videoId, preferM4a = false) {
     }
     if (extractorArgs.length) opts.extractorArgs = extractorArgs;
 
-    const result = await ytdl(`https://www.youtube.com/watch?v=${videoId}`, opts);
+    const result = await ytdl(`https://www.youtube.com/watch?v=${videoId}`, opts, { timeout: YTDL_TIMEOUT_MS });
 
     let audioFormats = (result.formats || [])
       .filter(f => f.vcodec === 'none' && f.acodec && f.acodec !== 'none')
@@ -1605,8 +1612,11 @@ async function getAudioStreamWithYtdl(videoId, preferM4a = false) {
       instance: 'yt-dlp'
     };
   } catch (e) {
-    console.error('[YTDL] échec', e.message);
-    throw e;
+    const { message, cause, warnings } = summarizeYtdlError(e, YTDL_TIMEOUT_MS);
+    console.error(`[YTDL] échec ${message}`);
+    console.error(`[YTDL] raison : ${cause || 'inconnue'}`);
+    warnings.slice(0, 8).forEach(w => console.error(`[YTDL]   ${w.slice(0, 300)}`));
+    throw Object.assign(new Error(message), { cause });
   }
 }
 
@@ -1900,7 +1910,7 @@ app.get('/api/stream/:videoId', rateLimit, async (req, res) => {
   } catch (error) {
     const { status, ...info } = classifyStreamError(error.message);
     console.error('[STREAM ERROR]', info.reason, '-', error.message);
-    res.status(status).json(info);
+    res.status(status).json({ ...info, cause: error.cause || undefined });
   }
 });
 

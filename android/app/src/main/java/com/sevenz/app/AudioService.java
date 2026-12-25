@@ -35,6 +35,7 @@ import com.bumptech.glide.Glide;
 import com.bumptech.glide.request.target.CustomTarget;
 import com.bumptech.glide.request.transition.Transition;
 import com.sevenz.app.plugin.AudioPlayerPlugin;
+import com.sevenz.app.plugin.NativeQueue;
 
 public class AudioService extends Service {
     
@@ -52,6 +53,10 @@ public class AudioService extends Service {
     private static final String ACTION_LOAD_NEXT = "com.sevenz.app.LOAD_NEXT";
     private static final String ACTION_ABORT_CROSSFADE = "com.sevenz.app.ABORT_CROSSFADE";
     private static final String ACTION_SEEK = "com.sevenz.app.SEEK";
+    // Lecture lancée sans la page web (voir NativeQueue)
+    public static final String ACTION_LOADING = "com.sevenz.app.LOADING";
+    public static final String ACTION_LOAD_FAILED = "com.sevenz.app.LOAD_FAILED";
+    public static final String ACTION_WIDGET = "com.sevenz.app.WIDGET";
     
     // ── Architecture DOUBLE LECTEUR (vrai crossfade avec chevauchement) ──
     // Deux ExoPlayer : `player` (ce qu'on entend, pilote notif/MediaSession/position)
@@ -112,6 +117,9 @@ public class AudioService extends Service {
     // (Android 12+ tue un foreground service lancé sans startForeground).
     private static volatile boolean serviceRunning = false;
     public static boolean isRunning() { return serviceRunning; }
+    private static volatile AudioService live;
+    /** Un titre est chargé (en lecture, en pause ou terminé). */
+    public static boolean hasPlayer() { AudioService s = live; return s != null && s.player != null; }
     private static volatile int pendingCrossfadeMs = -1;
     public static void setPendingCrossfade(int ms) { pendingCrossfadeMs = ms; }
 
@@ -179,6 +187,7 @@ public class AudioService extends Service {
     public void onCreate() {
         super.onCreate();
         serviceRunning = true;
+        live = this;
         OfflineStore.init(this);
         createNotificationChannel();
         // Pas de WakeLock ici : un service créé pour rien (bouton média, reprise
@@ -269,6 +278,8 @@ public class AudioService extends Service {
                 playAudio(url, playVideoId, intent.getFloatExtra("loudnessDb", Float.NaN));
                 // Après playAudio(), qui remet currentVideoId à vide.
                 currentVideoId = playVideoId != null ? playVideoId : "";
+                long startAt = intent.getLongExtra("startAtMs", 0L);   // reprise depuis le widget
+                if (startAt > 3000 && player != null) player.seekTo(startAt);
                 break;
             case ACTION_PAUSE:
                 android.util.Log.d("AudioService", "PAUSE action");
@@ -331,11 +342,68 @@ public class AudioService extends Service {
                 android.util.Log.d("AudioService", "ABORT_CROSSFADE action");
                 abortCrossfade();
                 break;
+            case ACTION_LOADING:
+                onLoading(intent);
+                break;
+            case ACTION_LOAD_FAILED:
+                if (player == null) stopAudio();
+                if (player != null && player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED) {
+                    updateNotification();   // le titre d'avant joue encore
+                } else {
+                    PlayerWidget.failed(this);
+                }
+                break;
+            case ACTION_WIDGET:
+                onWidgetCommand(intent.getStringExtra("cmd"));
+                break;
         }
         
         return START_STICKY;
     }
     
+    // Titre demandé sans la page web, son pas encore trouvé : le service passe au premier
+    // plan tout de suite, sinon Android le tue avant la fin de la recherche.
+    private void onLoading(Intent intent) {
+        if (mediaSession == null) initMediaSession();
+        if (player == null) {
+            currentVideoId = intent.getStringExtra("videoId");
+            currentTitle = intent.getStringExtra("title");
+            currentArtist = intent.getStringExtra("artist");
+            currentThumb = intent.getStringExtra("thumb");
+        }
+        startForeground(NOTIFICATION_ID, buildNotification());
+        acquireWakeLock();
+        if (player == null) PlayerWidget.loading(this, currentTitle, currentArtist);
+    }
+
+    // Bouton du widget. Le service vient peut-être de naître (app fermée) : passer au
+    // premier plan est obligatoire, qu'il y ait ou non quelque chose à jouer.
+    private void onWidgetCommand(String cmd) {
+        if (mediaSession == null) initMediaSession();
+        try {
+            startForeground(NOTIFICATION_ID, buildNotification());
+        } catch (Exception e) {
+            android.util.Log.w("AudioService", "startForeground refusé (widget)", e);
+        }
+        int step = "next".equals(cmd) ? 1 : "prev".equals(cmd) ? -1 : 0;
+        int state = player == null ? Player.STATE_IDLE : player.getPlaybackState();
+        if (state == Player.STATE_IDLE || state == Player.STATE_ENDED) {
+            if (NativeQueue.isLoading()) {
+                if (step != 0) NativeQueue.skip(this, step);
+            } else if (!NativeQueue.resumeLast(this, step)) {
+                stopAudio();
+            }
+        } else if (step != 0) {
+            NativeQueue.skip(this, step);
+        } else if (player.getPlayWhenReady()) {
+            lastPauseAt = android.os.SystemClock.elapsedRealtime();
+            pauseAudio();
+        } else {
+            lastPauseAt = 0L;
+            resumeAudio();
+        }
+    }
+
     // Single player for stable playback (crossfade disabled)
     private ExoPlayer player;
     // Set false by a PAUSE that arrives while still extracting/loading,
@@ -1252,6 +1320,7 @@ public class AudioService extends Service {
         if (crossfadeRunning) abortCrossfade();
         if (player != null) {
             player.pause();
+            PlayerWidget.savePosition(this, currentVideoId, player.getCurrentPosition());
             stopProgressUpdates();
             updatePlaybackState();
             updateNotification();
@@ -1280,10 +1349,12 @@ public class AudioService extends Service {
         lastPositionMs = 0;
 
         if (player != null) {
+            PlayerWidget.savePosition(this, currentVideoId, player.getCurrentPosition());
             player.stop();
             player.release();
             player = null;
         }
+        PlayerWidget.stopped(this);
         // Plus aucun lecteur sur la session : les effets sont libérés, le réglage
         // reste mémorisé pour la prochaine lecture.
         AudioFx.release();
@@ -1397,6 +1468,10 @@ public class AudioService extends Service {
         if (manager != null) {
             manager.notify(NOTIFICATION_ID, buildNotification());
         }
+        if (player != null) {
+            PlayerWidget.show(this, currentVideoId, currentTitle, currentArtist, currentThumb,
+                currentArtwork, player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED);
+        }
     }
     
     // Idempotent : un seul WakeLock, réutilisé, jamais empilé (non compté).
@@ -1430,9 +1505,11 @@ public class AudioService extends Service {
         releaseNextPlayer();
 
         if (player != null) {
+            PlayerWidget.savePosition(this, currentVideoId, player.getCurrentPosition());
             player.release();
             player = null;
         }
+        PlayerWidget.stopped(this);
         AudioFx.release();
 
         if (mediaSession != null) {
@@ -1442,6 +1519,7 @@ public class AudioService extends Service {
         }
         releaseWakeLock();
         serviceRunning = false;
+        live = null;
         super.onDestroy();
     }
     

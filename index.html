@@ -25440,5 +25440,100 @@ paintShuffle();
 })();
 </script>
 <!-- fin sp-demande -->
+<script id="sp-android-js">
+/* ==========================================================================
+   Android : widget d'écran d'accueil et voiture.
+   - envoie au téléphone la file à venir, pour qu'il puisse enchaîner app fermée ;
+   - suit ce qu'il joue quand c'est lui qui mène (NativeQueue.java), sans rien relancer.
+   Sans effet sur iPhone, sur le web et sur une app Android qui n'a pas ces méthodes.
+   ========================================================================== */
+(() => {
+  'use strict';
+  const C = window.Capacitor;
+  const plugin = C?.getPlatform?.() === 'android' && C.Plugins?.AudioPlayerPlugin;
+  const can = m => !!C.PluginHeaders?.some(h => h.name === 'AudioPlayerPlugin' && h.methods?.some(x => x.name === m));
+  if (!plugin || !can('saveQueue')) return;
+
+  const AFTER = 50, BEFORE = 20;
+  const song = t => ({ id: t.id || '', ...nativeMetaOf(t), dur: Math.round(Number(t.meta?.durationSec || t.duration) || 0) });
+  const keyOf = (title, artist) => trackTitleKey(title) + '|' + String(artist || '').toLowerCase();
+
+  /* ── File envoyée au téléphone, dans l'ordre où elle sera jouée ── */
+  function queueToSave() {
+    const cur = S.queue[S.currentIndex];
+    if (!cur || cur !== S.currentTrack) return null;
+    const ok = t => t && t !== cur && !trackSkipped(t);
+    let before, after;
+    if (S.shuffle) {
+      before = S._played.filter(t => ok(t) && S.queue.includes(t)).slice(-BEFORE);
+      // Même ordre que shuffleCandidates(), mais sans ouvrir de nouveau tour.
+      after = S.queue.filter(t => ok(t) && !S._shuffleSeen.has(t)).sort((a, b) => shuffleKeyOf(a) - shuffleKeyOf(b)).slice(0, AFTER);
+    } else {
+      before = S.queue.slice(0, S.currentIndex).filter(ok).slice(-BEFORE);
+      after = S.queue.slice(S.currentIndex + 1).filter(ok).slice(0, AFTER);
+    }
+    return { tracks: [...before, cur, ...after].map(song), index: before.length, repeat: S.repeat || 0 };
+  }
+  let sent = '';
+  function saveQueue() {
+    try {
+      const q = queueToSave(), json = JSON.stringify(q);
+      if (!q || json === sent) return;
+      sent = json;
+      plugin.saveQueue(q).catch(() => { sent = ''; });
+    } catch (e) { console.warn('[Android] file non envoyée', e); }
+  }
+  // sendUpcoming() part à chaque titre et à chaque changement de file : même moment ici.
+  const beforeSend = window.sendUpcoming;
+  window.sendUpcoming = (...a) => { beforeSend(...a); saveQueue(); };
+
+  /* ── Le téléphone mène la lecture : l'affichage le rejoint ── */
+  const itemOf = t => ({
+    id: t.id || null, title: t.title, channel: t.artist, thumb: t.thumb, duration: t.dur || null,
+    meta: { title: t.title, artist: t.artist, durationSec: t.dur || null, coverUrl: t.thumb, album: '' }
+  });
+  function follow(q) {
+    const now = q?.active && q.tracks?.[q.index];
+    if (!now) return;
+    sent = '';
+    const has = new Set();
+    S.queue.forEach(t => { if (t) { if (t.id) has.add(t.id); has.add(keyOf(nativeMetaOf(t).title, nativeMetaOf(t).artist)); } });
+    const known = t => (t.id && has.has(t.id)) || has.has(keyOf(t.title, t.artist));
+    const isNow = t => !!t && ((now.id && t.id === now.id) || keyOf(nativeMetaOf(t).title, nativeMetaOf(t).artist) === keyOf(now.title, now.artist));
+    let i;
+    if (q.tracks.every(known)) {
+      // C'est notre propre file, reprise par le téléphone : on la garde entière.
+      i = isNow(S.queue[S.currentIndex]) ? S.currentIndex : S.queue.findIndex(isNow);
+    } else {
+      S.queue = q.tracks.map(itemOf);
+      if (q.source?.name) setQueueSource(q.source.kind, q.source.name, q.source.ref);
+      i = q.index;
+    }
+    const t = S.queue[i];
+    if (!t) return;
+    if (now.id) t.id = now.id;
+    const same = t === S.currentTrack && i === S.currentIndex && !S._resumePending && !S.audioLoading;
+    if (!same) {
+      _playRequestId++;                 // une recherche lancée par la page n'est plus attendue
+      S._resumePending = null;
+      S._autoNextIndex = S._crossfadePendingIndex = S._crossfadePendingTrack = null;
+      S._userPick = null;
+      S.currentIndex = i;
+      S.currentTrack = t;
+      notePlayed(t);
+      showLoadingState(false);
+      refreshNowPlayingUI();
+    }
+    S.isPlaying = !!q.isPlaying;
+    updatePlayButton();
+    if (S.isPlaying) startProgress(); else stopProgress();
+  }
+  const catchUp = () => plugin.getNativeQueue().then(follow).catch(() => {});
+  plugin.addListener('nativeQueue', q => { try { follow(q); } catch (e) { console.warn('[Android] suivi impossible', e); } });
+  document.addEventListener('DOMContentLoaded', catchUp);   // après restorePlayerState()
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) catchUp(); });
+})();
+</script>
+<!-- fin sp-android -->
 </body>
 </html>

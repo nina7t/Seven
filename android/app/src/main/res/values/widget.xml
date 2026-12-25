@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_label">SEVENZ</string>
+    <string name="widget_description">Le titre en cours et ses commandes</string>
+    <string name="widget_empty">Touche ici pour choisir un titre</string>
+    <string name="widget_loading">Chargement…</string>
+    <string name="widget_failed">Lecture impossible, vérifie ta connexion</string>
+    <string name="widget_open">Ouvrir SEVENZ, %1$s, %2$s</string>
+    <string name="widget_play">Lecture</string>
+    <string name="widget_pause">Pause</string>
+    <string name="widget_prev">Titre précédent</string>
+    <string name="widget_next">Titre suivant</string>
+    <string name="widget_sample_title">Titre du morceau</string>
+    <string name="widget_sample_artist">Artiste</string>
+</resources>

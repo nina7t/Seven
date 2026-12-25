@@ -12,6 +12,11 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="sevenz-icone-180-apple.png">
+<script>
+// Lien de partage recopié avec une barre en trop (« /titre/?… ») : les fichiers de l'app sont relatifs
+// à la racine, ils ne se chargeraient pas. On revient à un seul niveau (voir le bloc sp-partage).
+(function (m) { if (m) location.replace('/' + m[1] + location.search + location.hash); })(/^\/(titre|album|artiste|playlist|invitation)\//.exec(location.pathname));
+</script>
 <script src="config.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
@@ -10568,6 +10573,7 @@ function applyView(view, params={}) {
       break;
     case 'mix': if (typeof showMixView === 'function') showMixView(params); break;
     case 'ask': if (typeof showAskView === 'function') showAskView(params); break;
+    case 'lien': if (typeof showLinkView === 'function') showLinkView(params); break;   // bloc sp-partage
     case 'genre':
       document.getElementById('genreView').style.display='block';
       document.getElementById('genreView').classList.add('active');
@@ -16307,7 +16313,8 @@ function playFromList(which, i) {
 
 // ── SPOTIFY IMPORT ────────────────────────────────────────────────────
 const SPOTIFY_CLIENT_ID = 'REMPLACE_PAR_TON_CLIENT_ID';
-const SPOTIFY_REDIRECT_URI = window.location.origin + window.location.pathname;
+// Arrivée par un lien de partage (« /titre?… ») : l'adresse déclarée chez Spotify reste la racine.
+const SPOTIFY_REDIRECT_URI = window.location.origin + window.location.pathname.replace(/^\/(titre|album|artiste|playlist|invitation)$/, '/');
 const SPOTIFY_SCOPES = 'playlist-read-private playlist-read-collaborative';
 
 function _spRandStr(len) {
@@ -17712,12 +17719,11 @@ function _shareLink(title, text, url) {
     .catch(err => { if (err?.name !== 'AbortError') copy(); });
 }
 
-async function shareTrack(track) {
+function shareTrack(track) {
   if (!track) { showToast('Aucune piste en lecture', 'info'); return; }
   const title = decodeEntities(track.title || track.meta?.title || '');
   const artist = _trackArtist(track);
-  const vid = await _trackVideoId(track);
-  _shareLink(title, artist ? `${title} — ${artist}` : title, vid ? `https://www.youtube.com/watch?v=${vid}` : '');
+  _shareLink(title, artist ? `${title} — ${artist}` : title, spLinkUrl('titre', { n: title, a: artist, v: track.id, d: track.meta?.sourceId }));
 }
 
 // openTrackMenu et openArtistMenu : bloc sp-menus, en fin de fichier.
@@ -21954,7 +21960,7 @@ function _spArtistItems(name, after) {
   const following = isFollowingArtist(name), blocked = isArtistBlocked(name);
   const then = fn => () => { fn(); after?.(); };
   return [
-    { icon: 'ti-share', label: 'Partager', run: () => _shareLink(name, name, `https://music.youtube.com/search?q=${encodeURIComponent(name)}`) },
+    { icon: 'ti-share', label: 'Partager', run: () => _shareLink(name, name, spLinkUrl('artiste', { n: name })) },
     { icon: following ? 'ti-user-check' : 'ti-user-plus', label: following ? 'Se désabonner' : 'S’abonner', on: following, run: then(() => toggleFollowArtist(name)) },
     { icon: 'ti-circle-minus', label: blocked ? 'Autoriser la diffusion de cet artiste' : 'Ne pas diffuser cet artiste', on: blocked, run: then(() => toggleBlockArtist(name)) },
     { icon: 'ti-broadcast', label: 'Accéder à la radio liée à l’artiste', run: () => startRadio(name, radioSeedTitleForArtist(name), { kind: 'artist' }) },
@@ -22017,7 +22023,7 @@ function openLibraryItemMenu(i) {
   let items = [pin];   // « Titres likés »
   if (type === 'artist') items = [..._spArtistItems(item.name, () => renderLibraryView()), pin];
   else if (type === 'album') items = [
-    { icon: 'ti-share', label: 'Partager', run: () => _shareLink(item.name, `${item.name} — ${item.artist || ''}`, item.albumId ? `https://www.deezer.com/album/${encodeURIComponent(item.albumId)}` : '') },
+    { icon: 'ti-share', label: 'Partager', run: () => shareAlbum({ id: item.albumId, title: item.name, artist: item.artist }) },
     { icon: 'ti-circle-check-filled', on: true, label: 'Supprimer de la Bibliothèque', run: () => removeLibraryAlbum(item) },
     item.artist && { icon: 'ti-user', label: 'Accéder à l’artiste', run: () => openArtistPage(item.artist) },
     // Comme Spotify : la radio de l'artiste, amorcée par un titre de l'album.
@@ -23758,7 +23764,7 @@ async function pgAlbumTracks(album, tracks) {
 }
 function shareAlbum(al) {
   if (!al) return;
-  _shareLink(al.title, al.artist ? `${al.title} — ${al.artist}` : al.title, `https://music.youtube.com/search?q=${encodeURIComponent(`${al.artist} ${al.title}`.trim())}`);
+  _shareLink(al.title, al.artist ? `${al.title} — ${al.artist}` : al.title, spLinkUrl('album', { id: al.id, n: al.title, a: al.artist }));
 }
 // Tous les titres, dans l'ordre, après le titre en cours et ce qui a déjà été ajouté à la main.
 function queueTracks(tracks) {
@@ -25440,5 +25446,241 @@ paintShuffle();
 })();
 </script>
 <!-- fin sp-demande -->
+<style id="sp-partage">
+/* ── PARTAGE : page ouverte par un lien ─────────────────────────────────
+   Composants des pages de radio et de mix ; pochette carrée, personne ronde. */
+#linkView { background: linear-gradient(180deg, color-mix(in srgb, var(--rp-color) 62%, var(--bg-primary)) 0, var(--bg-primary) calc(420px + var(--safe-top))); min-height: 100%; padding-bottom: 24px; }
+#linkView .rp-hero { padding: calc(56px + var(--safe-top)) 16px 20px; display: grid; justify-items: center; }
+.sl-cover { display: grid; place-items: center; width: min(248px, 64vw); aspect-ratio: 1; overflow: hidden; border-radius: var(--r-object); background: var(--c-surface-2) center / cover no-repeat; color: var(--c-text-subdued); font-size: 56px; box-shadow: 0 8px 32px rgba(0, 0, 0, .35); }
+.sl-cover > * { width: 100%; height: 100%; }
+.sl-cover > i { display: grid; place-items: center; }
+#linkView .rp-meta { margin-top: 0; }
+#linkView .rp-title { margin: 0; font-size: 24px; line-height: 1.15; letter-spacing: -.01em; text-shadow: none; }
+#linkView .rp-title:focus { outline: none; }   /* focus posé par le code, pour les lecteurs d'écran */
+.sl-by { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--c-text); }
+#linkView .rp-row-thumb.round { border-radius: var(--r-round); }
+#linkView .rp-row-thumb i { display: grid; place-items: center; height: 100%; font-size: 22px; color: var(--c-text-subdued); }
+#linkView :is(button, .rp-row, input):focus-visible { outline: 2px solid var(--c-text); outline-offset: 2px; }
+#linkView .rp-row:focus-visible { outline-offset: -2px; }
+.sl-msg { max-width: 440px; padding: calc(88px + var(--safe-top)) 16px 32px; }
+.sl-msg h1 { margin: 0; font: 700 24px/1.2 var(--font); letter-spacing: -.01em; text-wrap: balance; }
+.sl-msg h1:focus { outline: none; }
+.sl-msg p { margin: 12px 0 0; font-size: 16px; line-height: 1.45; color: var(--c-text-subdued); }
+.sl-btns { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+.sl-btn { min-height: 48px; padding: 0 24px; border: 1px solid rgba(255, 255, 255, .4); border-radius: var(--r-pill); background: none; color: var(--c-text); font: 700 16px/1.2 var(--font); }
+.sl-btn.cta { border-color: transparent; background: var(--c-accent); color: var(--on-accent); }
+.sl-btn:disabled { opacity: .5; }
+.sl-btn:active { filter: var(--press-dim, brightness(.7)); }
+.main[data-view="lien"] { background: var(--bg-primary); }
+@media (max-width: 768px) { .main[data-view="lien"] .topbar { display: none; } }
+@media (min-width: 769px) {
+  #linkView .rp-hero { padding: 32px 16px 24px; justify-items: start; }
+  #linkView .rp-back-top { display: none; }
+  .sl-msg { padding: 48px 16px; }
+}
+</style>
+<script id="sp-partage-js">
+/* PARTAGE PAR LIEN
+   https://sevenz-7beb7.web.app/titre?…  /album?…  /artiste?…  : tout est dans l'adresse, sans compte.
+   Un seul niveau d'adresse : les fichiers de l'app (config.js, icônes) sont relatifs à la racine.
+   Ouvrir un lien ne lance jamais la lecture.
+   Tout ce qui vient de l'adresse est écrit par quelqu'un d'autre : passé par linkText(), affiché avec
+   esc(), jamais placé dans un on*="…" (les actions passent par data-link-act).
+   Globales : spLinkUrl, showLinkView, spLinkVisit. */
+(() => {
+  const ORIGIN = 'https://sevenz-7beb7.web.app';
+  const CHEVRON = '<svg class="back-chev" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg>';
+
+  /* ── Lire et écrire une adresse ── */
+  /** Texte d'un inconnu : sans caractères de contrôle ni inversion du sens de lecture, borné. */
+  const linkText = (v, max = 200) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+  const isVideo = v => /^[\w-]{11}$/.test(v || '');
+  const isDeezer = v => /^\d{1,15}$/.test(String(v || ''));
+  const RULES = {
+    titre: { n: linkText, a: linkText, v: v => (isVideo(v) ? v : ''), d: v => (isDeezer(v) ? String(v) : '') },
+    album: { id: v => (isDeezer(v) ? String(v) : ''), n: linkText, a: linkText },
+    artiste: { n: linkText }
+  };
+  const clean = (route, params) => Object.fromEntries(Object.entries(RULES[route]).map(([k, fix]) => [k, fix(params[k])]).filter(([, v]) => v));
+  window.spLinkUrl = (route, params) => `${ORIGIN}/${route}?${new URLSearchParams(clean(route, params))}`;
+  /** { route, …champs vérifiés }, { route: 'casse' } si le lien est abîmé, null si ce n'est pas un lien de partage. */
+  function readLink(href) {
+    let u;
+    try { u = new URL(href); } catch (e) { return null; }
+    const route = u.pathname.split('/')[1];
+    if (!Object.hasOwn(RULES, route)) return null;
+    const p = clean(route, Object.fromEntries(u.searchParams));
+    const ok = route === 'titre' ? p.v || p.n : route === 'album' ? p.id || p.n : p.n;
+    return ok ? { route, ...p } : { route: 'casse' };
+  }
+
+  /* ── Page ── */
+  const view = document.createElement('div');
+  view.className = 'playlist-detail radio-page';
+  view.id = 'linkView';
+  document.getElementById('moodView').after(view);
+  ALL_VIEWS.push('linkView');
+  let shown = null, seq = 0;   // la dernière page demandée gagne
+  const here = n => n === seq && _currentView() === 'lien';
+  const backBtn = cls => `<button class="rp-back ${cls}" type="button" data-link-act="back" aria-label="Retour">${CHEVRON}</button>`;
+
+  /** Message pleine page : jamais un écran vide ou cassé. `buttons` : [[action, libellé, principal]] */
+  function renderMessage(title, text, buttons) {
+    view.style.setProperty('--rp-color', '#535353');
+    view.innerHTML = `${backBtn('rp-back-top')}<div class="sl-msg"><h1 tabindex="-1">${esc(title)}</h1><p>${esc(text)}</p>
+      <div class="sl-btns">${buttons.map(([act, label, main]) => `<button type="button" class="sl-btn${main ? ' cta' : ''}" data-link-act="${act}">${esc(label)}</button>`).join('')}</div></div>`;
+    focusTitle();
+  }
+  const focusTitle = () => view.querySelector('h1')?.focus({ preventScroll: true });
+  function tint(cover) {
+    view.style.setProperty('--rp-color', '#535353');
+    const mine = seq;
+    if (cover) getDominantColor(cover).then(c => { if (c && mine === seq) view.style.setProperty('--rp-color', c); });
+  }
+
+  /* ── Un titre ──
+     L'adresse suffit pour l'afficher ; le catalogue la complète (pochette, album, nom exact). */
+  async function showTrack(p) {
+    const n = seq;
+    const own = { id: p.v || null, title: p.n || '', channel: p.a || '', thumb: p.v ? `https://i.ytimg.com/vi/${p.v}/hqdefault.jpg` : '', duration: null };
+    const known = S.queue.concat(S.favorites).find(t => (p.v && t.id === p.v) || (p.d && String(t.meta?.sourceId) === p.d));
+    if (known) { renderTrack({ ...known }); return; }
+    if (own.title) renderTrack(own, true); else renderMessage('Un instant…', 'Je cherche ce titre.', []);
+    let found = null, failed = null;
+    if (own.title) {
+      try {
+        const r = await fetch(`${PROXY_URL}/search?q=${encodeURIComponent(`${own.channel} ${own.title}`.trim())}&limit=25`, { signal: proxySignal() });
+        if (!r.ok) throw Object.assign(new Error('recherche'), { status: r.status });
+        const list = (await r.json()).results || [];
+        const key = radioTrackKey(own), sound = key.length > 3;   // titre et artiste sans lettres latines : la clé est vide
+        found = list.find(m => p.d && String(m.sourceId) === p.d) || (sound && list.find(m => radioTrackKey(m) === key)) || null;
+      } catch (e) { failed = e; }
+    }
+    if (!here(n)) return;
+    if (found) { renderTrack({ ...metaToTrack(found), albumId: found.albumId || '', id: p.v || null }); return; }
+    if (p.v) { renderTrack({ ...own, title: own.title || 'Titre sans nom' }); return; }   // lisible quand même : la vidéo est dans le lien
+    if (failed) {
+      renderMessage('Titre indisponible pour l’instant', loadErrorText(failed), [['retry', 'Réessayer', true], ['home', 'Aller à l’accueil']]);
+      return;
+    }
+    renderMessage('Titre introuvable', `« ${own.title} » n’est pas dans le catalogue.`, [['search', 'Chercher ce titre', true], ['home', 'Aller à l’accueil']]);
+  }
+  function renderTrack(track, loading) {
+    shown.track = track;
+    const cover = track.thumb || track.meta?.coverUrl || '', artist = _trackArtist(track), album = track.album || track.meta?.album || '';
+    tint(cover);
+    view.innerHTML = `
+      <div class="rp-hero">${backBtn('rp-back-top')}<div class="sl-cover">${cover ? '' : '<i class="ti ti-music" aria-hidden="true"></i>'}</div></div>
+      <div class="rp-meta"><h1 class="rp-title" tabindex="-1">${esc(track.title)}</h1>
+        <div class="sl-by">${esc(artist)}</div>
+        <div class="rp-info" role="status">${loading ? 'Chargement…' : track.duration ? esc(formatTime(track.duration)) : ''}</div></div>
+      <div class="rp-actions"><div class="rp-actions-left">
+          <button class="rp-icon" type="button" data-link-act="like"></button>${trackMenuBtn(track, { context: 'lien' })}</div>
+        <div class="rp-actions-right"><button class="rp-play" type="button" data-link-act="play" aria-label="Lire ${esc(track.title)}"><i class="ti ti-player-play-filled"></i></button></div></div>
+      <section class="rp-tracks">
+        ${artist ? `<div class="rp-row" role="button" tabindex="0" data-link-act="artist"><div class="rp-row-thumb round"><i class="ti ti-user" aria-hidden="true"></i></div>
+          <div class="rp-row-info"><div class="rp-row-title">${esc(artist)}</div><div class="rp-row-artist">Artiste</div></div></div>` : ''}
+        ${album ? `<div class="rp-row" role="button" tabindex="0" data-link-act="album"><div class="rp-row-thumb">${cover ? `<img src="${esc(dzImg(cover, 250))}" alt="">` : '<i class="ti ti-disc" aria-hidden="true"></i>'}</div>
+          <div class="rp-row-info"><div class="rp-row-title">${esc(album)}</div><div class="rp-row-artist">Album</div></div></div>` : ''}
+      </section>`;
+    if (cover) view.querySelector('.sl-cover').style.backgroundImage = `url("${cssUrl(cover)}")`;
+    paintLike();
+    syncPlay();
+    if (loading) focusTitle();
+  }
+  function paintLike() {
+    const b = view.querySelector('[data-link-act="like"]');
+    if (!b || !shown?.track) return;
+    const on = isTrackLiked(shown.track);
+    b.classList.toggle('active', on);
+    b.innerHTML = `<i class="ti ti-heart${on ? '-filled' : ''}"></i>`;
+    b.setAttribute('aria-label', on ? 'Supprimer des Titres likés' : 'Ajouter aux Titres likés');
+  }
+  const isCurrent = () => !!shown?.track && !!S.currentTrack && _sameTrack(S.currentTrack, shown.track);
+  function syncPlay() {
+    if (_currentView() !== 'lien' || !shown?.track) return;
+    const b = view.querySelector('[data-link-act="play"]'), on = isCurrent() && S.isPlaying;
+    if (!b || b.dataset.on === String(on)) return;
+    b.dataset.on = on;
+    b.innerHTML = `<i class="ti ti-player-${on ? 'pause' : 'play'}-filled"></i>`;
+    b.setAttribute('aria-label', on ? 'Mettre en pause' : `Lire ${decodeEntities(shown.track.title)}`);
+  }
+  const before = window.syncMixPlaying;   // appelée à chaque changement d'état de la lecture
+  window.syncMixPlaying = () => { before(); syncPlay(); };
+
+  view.addEventListener('click', ev => {
+    const act = ev.target.closest('[data-link-act]')?.dataset.linkAct, t = shown?.track;
+    if (act === 'back') { if (spaIdx > 0) spaBack(); else navigateTo('home'); }
+    else if (act === 'home') navigateTo('home');
+    else if (act === 'retry') window.showLinkView(shown);
+    else if (act === 'search') navigateTo('search', { query: `${shown.a || ''} ${shown.n || ''}`.trim() });
+    else if (act === 'play' && t) {
+      if (isCurrent()) { togglePlay(); return; }
+      S.radioMode = false;
+      S.queue = [t]; S.currentIndex = 0;
+      if (t.id) playTrack(0); else resolveAndPlay(0);
+    }
+    else if (act === 'like' && t) { toggleTrackLike(t); paintLike(); }
+    else if (act === 'artist' && t) openArtistPage(trackArtistNames(t)[0] || _trackArtist(t));
+    else if (act === 'album' && t) { const id = t.albumId || t.meta?.albumId; id ? openAlbum(attrEnc(id)) : openAlbumNamed(_trackArtist(t), t.album || t.meta?.album); }
+  });
+
+  window.showLinkView = p => {
+    view.style.display = 'block';
+    view.classList.add('active');
+    seq++;
+    shown = p;
+    if (p.route === 'titre') showTrack(p);
+    else renderMessage('Ce lien est incomplet', 'Il a sans doute été coupé en le recopiant. Demande qu’on te le renvoie.', [['home', 'Aller à l’accueil', true]]);
+  };
+
+  /* ── Ouvrir ── */
+  function openLink(l) {
+    leaveGate();
+    dismissNowPlayingOverlay();
+    if (l.route === 'album') navigateTo('album', l.id ? { id: l.id } : { artist: l.a || '', name: l.n });
+    else if (l.route === 'artiste') navigateTo('artist', { name: l.n });
+    else navigateTo('lien', l);
+  }
+
+  /* ── Première connexion ──
+     Quelqu'un qui n'a jamais ouvert l'app doit voir ce qu'on lui envoie : ni la connexion ni le choix
+     d'artistes ne passent devant. Rien n'est coché à sa place : l'accueil habituel revient au
+     prochain lancement sans lien. */
+  let visit = false, _startupDone = false;
+  window.spLinkVisit = () => visit;
+  function leaveGate() {
+    visit = true;
+    if (_authForced) closeAuthModal(true);
+    document.getElementById('onboarding')?.classList.add('hidden');
+  }
+  for (const [name, skip] of [['openAuthModal', a => a[0] === true], ['maybeStartOnboarding', () => true]]) {
+    const own = window[name];
+    if (typeof own === 'function') window[name] = (...a) => (visit && !_startupDone && skip(a) ? undefined : own(...a));
+  }
+  // Seule la porte du démarrage est sautée : ensuite, tout ce que la personne demande s'ouvre.
+  const startGate = window.resolveStartupGate;
+  window.resolveStartupGate = user => { startGate(user); _startupDone = true; };
+
+  /* ── Arrivée ── */
+  const first = window.Capacitor?.isNativePlatform?.() ? null : readLink(location.href);
+  if (first) {
+    visit = true;
+    history.replaceState(history.state, '', '/');   // recharger la page ramène à l'accueil
+    const go = () => openLink(first);
+    document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', go) : go();
+  }
+  // App Android : le lien arrive par l'App Link, au lancement ou app déjà ouverte.
+  (function listen(tries) {
+    if (!window.Capacitor?.isNativePlatform?.()) return;
+    const App = window.Capacitor.Plugins?.App;
+    if (!App?.addListener) { if (tries < 40) setTimeout(listen, 250, tries + 1); return; }
+    const open = d => { const l = String(d?.url || '').startsWith(ORIGIN + '/') && readLink(d.url); if (l) openLink(l); };
+    App.addListener('appUrlOpen', open);
+    App.getLaunchUrl().then(open).catch(() => {});
+  })(0);
+})();
+</script>
+<!-- fin sp-partage -->
 </body>
 </html>

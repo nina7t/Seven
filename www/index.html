@@ -12,6 +12,11 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="sevenz-icone-180-apple.png">
+<script>
+// Lien de partage recopié avec une barre en trop (« /titre/?… ») : les fichiers de l'app sont relatifs
+// à la racine, ils ne se chargeraient pas. On revient à un seul niveau (voir le bloc sp-partage).
+(function (m) { if (m) location.replace('/' + m[1] + location.search + location.hash); })(/^\/(titre|album|artiste|playlist|invitation)\//.exec(location.pathname));
+</script>
 <script src="config.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
@@ -4630,7 +4635,9 @@ let librarySub = null;   // sous-filtre des playlists : 'mine' (Par vous) | 'sev
 function setLibrarySub(v) { librarySub = librarySub === v ? null : v; tapFeedback(); renderLibraryView(); }
 // ── Utilitaires ────────────────────────────────────────────────────
 function _plGet(id) { return S.playlists.find(p => p.id === (id || S.currentPlaylistId)); }
-function _plMine(pl) { return pl && !pl.smart && (!pl.ownerId || pl.ownerId === _currentUser?.uid); }
+function _plMine(pl) { return pl && !pl.smart && (!pl.ownerId || pl.ownerId === _currentUser?.uid || !!pl.collab); }   // collab : playlist à plusieurs (bloc sp-partage)
+// À plusieurs, chacun change les titres ; le nom et la pochette restent au créateur.
+function _plOwner(pl) { return _plMine(pl) && (!pl.collab || pl.ownerId === _currentUser?.uid); }
 function _plRefresh(id) {
   savePlaylists(); renderSidebarPlaylists();
   if (typeof renderPlaylistGrid === 'function') renderPlaylistGrid();
@@ -4729,7 +4736,7 @@ function plDurationText(sec) {
 function plMetaLine(pl) {
   const n = pl.tracks.length, sec = pl.tracks.reduce((a, t) => a + (Number(t.duration) || 0), 0);
   const mine = _plMine(pl), pub = mine && plIsPublic(pl);
-  return `<span class="pl-meta-line">${mine ? `<i class="ti ti-${pub ? 'world' : 'lock'} pl-lock" aria-label="Playlist ${pub ? 'publique' : 'privée'}"></i>` : ''}`
+  return `<span class="pl-meta-line">${pl.collab ? '<i class="ti ti-users pl-lock" aria-label="Playlist à plusieurs"></i>' : mine ? `<i class="ti ti-${pub ? 'world' : 'lock'} pl-lock" aria-label="Playlist ${pub ? 'publique' : 'privée'}"></i>` : ''}`
     + `<span class="pl-count">${n} titre${n !== 1 ? 's' : ''}</span>`
     + (sec ? `<span class="pl-dur-sep pl-count"> • </span><span class="pl-dur">${plDurationText(sec)}</span>` : '')
     + `</span>`;
@@ -4760,18 +4767,18 @@ function plDecorate(pl) {
   chips.innerHTML = mine ? `
     <button class="pl-chip" onclick="openAddToPlaylistScreen('${id}')"><i class="ti ti-plus"></i>Ajouter</button>
     <button class="pl-chip" onclick="plEditOpen('${id}')"><i class="ti ti-menu-2"></i>Modifier</button>
-    <button class="pl-chip" onclick="plInfoOpen('${id}')"><i class="ti ti-pencil"></i>Nom et informations</button>
+    ${_plOwner(pl) ? `<button class="pl-chip" onclick="plInfoOpen('${id}')"><i class="ti ti-pencil"></i>Nom et informations</button>` : ''}
     <button class="pl-chip" onclick="plSortSheet('${id}')"><i class="ti ti-arrows-sort"></i>Trier</button>
     <button class="pl-chip" onclick="plEditOpen('${id}',true)"><i class="ti ti-list-check"></i>Sélectionner</button>` : '';
   chips.style.display = mine && pl.tracks.length ? '' : 'none';
   const cover = document.getElementById('detailCover');
-  cover.onclick = mine && window.matchMedia('(max-width: 768px)').matches ? () => plCoverOpen(id) : null;
-  cover.style.cursor = mine ? 'pointer' : '';
+  cover.onclick = _plOwner(pl) && window.matchMedia('(max-width: 768px)').matches ? () => plCoverOpen(id) : null;
+  cover.style.cursor = _plOwner(pl) ? 'pointer' : '';
   // Mini-pochette : ouvre la pochette en plein écran [SEVENZ ; chez Spotify, elle lance un aperçu].
   const mini = document.getElementById('detailMiniCover');
   if (mini) {
     const art = pl.coverImage || playlistArtworks(pl, 1)[0];
-    mini.hidden = !mine;
+    mini.hidden = !_plOwner(pl);
     mini.style.backgroundImage = art ? `url(${JSON.stringify(String(art))})` : '';
     mini.classList.toggle('cv3', !art);
     mini.onclick = () => plCoverOpen(id);
@@ -4779,6 +4786,7 @@ function plDecorate(pl) {
   _plPaintShuffle();
   _plMetaFallback();
   plFindReset();
+  window.spCollabDecorate?.(pl);
 }
 
 // ── « Rechercher sur cette page » ──────────────────────────────────
@@ -4832,16 +4840,17 @@ function plOptionsSheet(id) {
   const pl = _plGet(id); if (!pl) return;
   const mine = _plMine(pl);
   _openSheet({ cls: 'lib-sheet sz-float', label: `Options pour ${pl.name}`, cover: pl.coverImage || playlistArtworks(pl, 1)[0] || '', icon: 'ti-music',
-    title: pl.name, sub: mine ? (plIsPublic(pl) ? 'Playlist publique' : 'Playlist privée') : 'Playlist',
+    title: pl.name, sub: pl.collab ? 'Playlist à plusieurs' : mine ? (plIsPublic(pl) ? 'Playlist publique' : 'Playlist privée') : 'Playlist',
     items: [
       { icon: 'ti-share-2', label: 'Partager', run: () => sharePlaylist() },
+      ...spCollabItems(pl),
       pl.tracks.length && pl.tracks.every(isDownloaded)
         ? { icon: 'ti-circle-arrow-down-filled', label: 'Supprimer le téléchargement', run: () => removePlaylistDownload(pl.id) }
         : { icon: 'ti-circle-arrow-down', label: 'Télécharger', run: () => downloadPlaylistOffline(pl.id) },
       mine && { icon: 'ti-circle-plus', label: 'Ajouter à cette playlist', run: () => openAddToPlaylistScreen(pl.id) },
       mine && pl.tracks.length && { icon: 'ti-menu-2', label: 'Modifier la playlist', run: () => plEditOpen(pl.id) },
-      mine && { icon: 'ti-pencil', label: 'Nom et informations', run: () => plInfoOpen(pl.id) },
-      mine && { icon: 'ti-photo-edit', label: 'Créer une pochette', run: () => plCoverCreateOpen(pl.id) },
+      _plOwner(pl) && { icon: 'ti-pencil', label: 'Nom et informations', run: () => plInfoOpen(pl.id) },
+      _plOwner(pl) && { icon: 'ti-photo-edit', label: 'Créer une pochette', run: () => plCoverCreateOpen(pl.id) },
       pl.smart && { icon: 'ti-refresh', label: 'Régénérer', run: () => refreshDiscoverWeekly(pl.id) },
       { icon: pl.noProfile ? 'ti-circle-check' : 'ti-circle-x', label: pl.noProfile ? 'Inclure dans votre profil d’écoute' : 'Exclure cette playlist de votre profil d’écoute', run: () => plToggleProfile(pl.id) },
     ] });
@@ -4893,7 +4902,7 @@ function plEditRender() {
 }
 function plEditSave() {
   const pl = _plGet(_pe?.id); if (!pl || !_peChanged()) return;
-  pl.tracks = _pe.list.slice();
+  pl.tracks = pl.collab ? spCollabMergeEdit(pl, _pe) : _pe.list.slice();
   pl.updatedAt = Date.now();
   const id = pl.id;
   plEditClose();
@@ -4947,7 +4956,7 @@ function plEditSave() {
 // ── Feuille « Nom et informations » ────────────────────────────────
 let _pli = null;   // { id, cover } — cover : undefined = inchangée
 function plInfoOpen(id) {
-  const pl = _plGet(id); if (!pl || !_plMine(pl)) return;
+  const pl = _plGet(id); if (!pl || !_plOwner(pl)) return;
   _pli = { id: pl.id, pub: plIsPublic(pl) };
   document.getElementById('plInfoName').value = pl.name;
   document.getElementById('plInfoDesc').value = pl.description || '';
@@ -4997,7 +5006,7 @@ async function plInfoDelete() {
 // ── Pochette : plein écran, photo, création ────────────────────────
 let _plcId = null;
 function plCoverOpen(id) {
-  const pl = _plGet(id); if (!pl || !_plMine(pl)) return;
+  const pl = _plGet(id); if (!pl || !_plOwner(pl)) return;
   _plcId = pl.id;
   const art = document.getElementById('plCoverArt');
   _plPaintCover(art, pl);
@@ -5036,7 +5045,7 @@ document.getElementById('plCoverFile').addEventListener('change', function () {
 const PLCC_COLORS = ['#1e3264', '#e8115b', '#148a08', '#bc5900', '#8d67ab', '#27856a', '#503750', '#e1118c'];
 let _plcc = null;
 function plCoverCreateOpen(id) {
-  const pl = _plGet(id || _plcId); if (!pl || !_plMine(pl)) return;
+  const pl = _plGet(id || _plcId); if (!pl || !_plOwner(pl)) return;
   const arts = playlistArtworks(pl, 4);
   _plcc = { id: pl.id, bg: PLCC_COLORS[0], arts, imgs: [] };
   document.getElementById('plccText').value = pl.name;
@@ -10396,6 +10405,7 @@ function applyView(view, params={}) {
       break;
     case 'mix': if (typeof showMixView === 'function') showMixView(params); break;
     case 'ask': if (typeof showAskView === 'function') showAskView(params); break;
+    case 'lien': if (typeof showLinkView === 'function') showLinkView(params); break;   // bloc sp-partage
     case 'genre':
       document.getElementById('genreView').style.display='block';
       document.getElementById('genreView').classList.add('active');
@@ -11212,7 +11222,7 @@ function renderLibraryView(filter=libraryFilter){
   let items=[];
   if(filter==='all'||filter==='playlists'){
     if(librarySub!=='sevenz')items.push({type:'liked',key:'liked',name:'Titres likés',meta:`Playlist • ${S.favorites.length} titre${S.favorites.length>1?'s':''}`,thumb:'',recent:Infinity,added:Infinity,action:`navigateTo('liked')`});
-    items.push(...S.playlists.filter(p=>!librarySub||(librarySub==='sevenz'?p.smart:_plMine(p))).map(p=>{const ids=new Set((p.tracks||[]).map(t=>t&&t.id));const n=(p.tracks||[]).length;return{type:'playlist',key:`playlist:${p.id}`,name:p.name,meta:`Playlist • ${me||`${n} titre${n>1?'s':''}`}`,thumb:p.coverImage||'',pl:p,recent:Math.max(p.updatedAt||p.createdAt||0,lastPlayed(h=>ids.has(h.id))),added:p.createdAt||0,action:`openPlaylist('${p.id}')`}}));
+    items.push(...S.playlists.filter(p=>!librarySub||(librarySub==='sevenz'?p.smart:_plMine(p))).map(p=>{const ids=new Set((p.tracks||[]).map(t=>t&&t.id));const n=(p.tracks||[]).length;return{type:'playlist',key:`playlist:${p.id}`,name:p.name,meta:`Playlist • ${(p.collab?spCollabNames(p):me)||`${n} titre${n>1?'s':''}`}`,thumb:p.coverImage||'',pl:p,recent:Math.max(p.updatedAt||p.createdAt||0,lastPlayed(h=>ids.has(h.id))),added:p.createdAt||0,action:`openPlaylist('${p.id}')`}}));
   }
   if(filter==='all'||filter==='artists')items.push(...artists.map(a=>({type:'artist',key:`artist:${a.name}`,name:a.name,meta:'Artiste',thumb:a.thumb,recent:lastPlayed(h=>cleanArtistName(h.channel)===a.name),added:0,action:`openArtistEncoded('${attrEnc(a.name)}')`})));
   if(filter==='all'||filter==='albums')items.push(...albums.map(a=>({type:'album',key:`album:${a.name}`,name:a.name,meta:`Album • ${a.artist||''}`,thumb:a.thumb,albumId:a.id,artist:a.artist,albumKeys:[...a.keys],recent:Math.max(a.savedAt,lastPlayed(h=>h.album===a.name)),added:a.savedAt,action:`openAlbumNamed(decodeURIComponent('${attrEnc(a.artist)}'),decodeURIComponent('${attrEnc(a.name)}'),'${attrEnc(a.id)}')`})));
@@ -11337,7 +11347,7 @@ function savePlaylists() {
   const slim = S.playlists.map(p => {
     if (p.coverImage) covers[p.id] = p.coverImage;
     const c = {...p}; delete c.coverImage; return c;
-  });
+  }).filter(p => !p.collab);   // les playlists à plusieurs ont leur propre stockage (bloc sp-partage)
   try {
     localStorage.setItem('sevenz_playlists', JSON.stringify(slim));
     localStorage.setItem('sevenz_covers', JSON.stringify(covers));
@@ -11916,7 +11926,7 @@ async function importCsvFiles() {
     // Même nom = on écrase. On garde l'id existant (référencé par
     // S.currentPlaylistId et par le stockage des covers) ainsi que la
     // cover perso, qui n'est pas portée par le CSV.
-    const existIdx = S.playlists.findIndex(p => p.name === plName);
+    const existIdx = S.playlists.findIndex(p => p.name === plName && !p.collab);
     if (existIdx >= 0) {
       S.playlists[existIdx] = {
         ...S.playlists[existIdx],
@@ -12732,7 +12742,7 @@ function _openPlaylistDirect(id) {
   if (!pl.smart && (!pl.ownerId || pl.ownerId === _currentUser?.uid)) {
     const who = _currentUser?.displayName || (_currentUser?.email || '').split('@')[0] || 'Vous';
     const av = _currentUser?.photoURL ? `<img src="${esc(_currentUser.photoURL)}" alt="">` : esc(who.charAt(0).toUpperCase());
-    infoEl.insertAdjacentHTML('afterbegin', `<div class="pl-owner"><button class="pl-owner-add" onclick="sharePlaylist()" aria-label="Inviter à écouter cette playlist"><i class="ti ti-plus"></i></button><span class="pl-owner-av">${av}</span><span>${esc(who)}</span></div>`);
+    infoEl.insertAdjacentHTML('afterbegin', `<div class="pl-owner"><button class="pl-owner-add" onclick="spInvite('${pl.id}')" aria-label="Inviter des collaborateurs"><i class="ti ti-plus"></i></button><span class="pl-owner-av">${av}</span><span>${esc(who)}</span></div>`);
   }
   if (pl.description) infoEl.innerHTML += `<div class="detail-desc">${esc(pl.description)}</div>`;
   if (pl.tags?.length) infoEl.innerHTML += `<div class="detail-tags">${pl.tags.map(t=>`<span class="detail-tag">${esc(t)}</span>`).join('')}</div>`;
@@ -12790,7 +12800,7 @@ function _openPlaylistDirect(id) {
           <div class="t-idx"><span class="t-num">${i+1}</span><i class="ti ti-player-play-filled t-play-icon"></i></div>
           <div class="t-main">
             <div class="t-thumb" data-thumb-id="${t.id||''}" style="${t.thumb?`background-image:url('`+cssUrl(t.thumb)+`')`:''}"></div>
-            <div class="t-text"><div class="t-name">${esc(t.title)}</div><div class="t-artist">${dlMark(t)}${artistLinkInline(t.channel, t.title)}${t.addedBy?.name?` · ajouté par ${esc(t.addedBy.name.split('@')[0])}`:''}</div></div>
+            <div class="t-text"><div class="t-name">${esc(t.title)}</div><div class="t-artist">${dlMark(t)}${artistLinkInline(t.channel, t.title)}${t.addedBy?.name&&!pl.collab?` · ajouté par ${esc(t.addedBy.name.split('@')[0])}`:''}</div></div>
           </div>
           <div class="t-dur${t.duration?'':' dur-pending'}" data-dur-id="${t.id||''}">${t.duration?formatTime(t.duration):''}</div>
           ${trackMenuBtn(t, { context: 'playlist', playlistId: id, index: i })}
@@ -13042,6 +13052,7 @@ function removeFromPlaylist(plId, index) {
 
 async function confirmDelete(id) {
   const pl = S.playlists.find(p => p.id === id);
+  if (pl?.collab) return spCollabRemove(pl);
   const ok = await askConfirm({
     title: 'Supprimer cette playlist ?',
     message: pl ? `« ${pl.name} » et ses ${(pl.tracks || []).length} titre(s) seront retirés. Cette action est définitive.` : 'Cette action est définitive.',
@@ -13049,6 +13060,7 @@ async function confirmDelete(id) {
   });
   if (!ok) return;
   S.playlists = S.playlists.filter(p => p.id !== id);
+  spForgetCopy(id);   // la copie partagée par lien disparaît aussi
   savePlaylists();
   renderPlaylistGrid();
   renderSidebarPlaylists();
@@ -13060,21 +13072,7 @@ function confirmDeletePlaylist() { if (S.currentPlaylistId) confirmDelete(S.curr
 // Menu ⋯ de la playlist (mobile) : feuille façon Spotify, bloc « pl-spotify-screens-js ».
 function showPlaylistOptions() { plOptionsSheet(S.currentPlaylistId); }
 
-function sharePlaylist() {
-  if (!S.currentPlaylistId) return;
-  const pl = S.playlists.find(p => p.id === S.currentPlaylistId);
-  if (!pl) return;
-  
-  // Copie le lien ou les infos dans le presse-papier
-  const text = `Écoute "${pl.name}" sur SEVENZ ! ${pl.tracks.length} titres`;
-  if (navigator.share) {
-    navigator.share({ title: pl.name, text: text });
-  } else if (navigator.clipboard) {
-    navigator.clipboard.writeText(text).then(() => showToast('Playlist copiée'));
-  } else {
-    showToast('Partage non disponible');
-  }
-}
+function sharePlaylist(id = S.currentPlaylistId) { spShareCopy(id); }   // bloc sp-partage
 
 // ── LIKED TRACKS ───────────────────────────────────────────────────
 // S.favorites reste stocké du plus ancien au plus récent (nouveau like = push) :
@@ -13565,6 +13563,7 @@ function openCreateModal() {
 }
 function openEditModal(id) {
   const pl = S.playlists.find(p=>p.id===(id||S.currentPlaylistId)); if (!pl) return;
+  if (pl.collab && !_plOwner(pl)) { showToast('Seul le créateur change le nom et la pochette', 'info'); return; }
   resetModalState(); S.modalMode='edit'; S.modalTargetId=pl.id;
   document.getElementById('modalTitle').textContent='Modifier la Playlist';
   document.getElementById('modalSubmit').textContent='Enregistrer';
@@ -15806,7 +15805,8 @@ function playFromList(which, i) {
 
 // ── SPOTIFY IMPORT ────────────────────────────────────────────────────
 const SPOTIFY_CLIENT_ID = 'REMPLACE_PAR_TON_CLIENT_ID';
-const SPOTIFY_REDIRECT_URI = window.location.origin + window.location.pathname;
+// Arrivée par un lien de partage (« /titre?… ») : l'adresse déclarée chez Spotify reste la racine.
+const SPOTIFY_REDIRECT_URI = window.location.origin + window.location.pathname.replace(/^\/(titre|album|artiste|playlist|invitation)$/, '/');
 const SPOTIFY_SCOPES = 'playlist-read-private playlist-read-collaborative';
 
 function _spRandStr(len) {
@@ -16124,7 +16124,7 @@ async function _importSpotifyCSV(input) {
     if (ytTracks.length > 0) {
       // Passe par S.playlists + savePlaylists() : relire localStorage perdait
       // les covers (stockées à part) et sautait la synchro cloud.
-      const existIdx = S.playlists.findIndex(p => p.name === plName + ' (Spotify)');
+      const existIdx = S.playlists.findIndex(p => p.name === plName + ' (Spotify)' && !p.collab);
       const newPl = {
         id: Date.now().toString() + fi, name: plName + ' (Spotify)',
         description: `Importée depuis Spotify · ${ytTracks.length} titre${ytTracks.length!==1?'s':''}`,
@@ -16734,6 +16734,7 @@ function closeTopLayer() {
     // Menu « ⋯ » (z-index 10040) : au-dessus de tout le reste, y compris du
     // lecteur plein écran, de Transitions et du panneau de file d'attente.
     ['wrapStory',           'open',   () => closeWrapStory()],
+    ['spDialog',            'open',   () => spDialogClose()],
     ['trackSheet',          'open',   () => closeTrackMenu()],
     ['npTitleSheet',        'open',   () => closeSpSheet('npTitleSheet')],
     ['npCreditsSheet',      'open',   () => closeSpSheet('npCreditsSheet')],
@@ -17203,17 +17204,22 @@ function _shareLink(title, text, url) {
       .then(() => showToast('Lien copié dans le presse-papier'))
       .catch(() => showToast('Impossible de copier', 'error'));
   };
-  if (!navigator.share) { copy(); return; }
+  if (!navigator.share) {
+    // La page web d'une app Android n'a pas navigator.share : le menu du téléphone est ouvert par le plugin.
+    const native = window.Capacitor?.PluginHeaders?.some(h => h.name === 'AudioPlayerPlugin' && h.methods?.some(m => m.name === 'shareText'));
+    if (native) window.Capacitor.Plugins.AudioPlayerPlugin.shareText({ title, text: url ? `${text}\n${url}` : text }).catch(copy);
+    else copy();
+    return;
+  }
   navigator.share(url ? { title, text, url } : { title, text })
     .catch(err => { if (err?.name !== 'AbortError') copy(); });
 }
 
-async function shareTrack(track) {
+function shareTrack(track) {
   if (!track) { showToast('Aucune piste en lecture', 'info'); return; }
   const title = decodeEntities(track.title || track.meta?.title || '');
   const artist = _trackArtist(track);
-  const vid = await _trackVideoId(track);
-  _shareLink(title, artist ? `${title} — ${artist}` : title, vid ? `https://www.youtube.com/watch?v=${vid}` : '');
+  _shareLink(title, artist ? `${title} — ${artist}` : title, spLinkUrl('titre', { n: title, a: artist, v: track.id, d: track.meta?.sourceId }));
 }
 
 // openTrackMenu et openArtistMenu : bloc sp-menus, en fin de fichier.
@@ -18516,15 +18522,17 @@ function pushToCloud() {
   clearTimeout(_syncTimer);
   _syncTimer = null;
   if (!_currentUser) { _syncPending = false; return; }
-  const playlistsWithoutCovers = S.playlists.map(p => { const c={...p}; delete c.coverImage; return c; });
+  const playlistsWithoutCovers = S.playlists.filter(p => !p.collab).map(p => { const c={...p}; delete c.coverImage; return c; });
   const albums = _albumsCloudUid === _currentUser.uid ? S.savedAlbums : null;
-  return _db.collection('users').doc(_currentUser.uid).set({
+  // JSON : retire les champs `undefined`. Firestore les refuse, et l'erreur bloquait toute la
+  // synchronisation du compte jusqu'au redémarrage de l'app.
+  return _db.collection('users').doc(_currentUser.uid).set(JSON.parse(JSON.stringify({
     playlists: playlistsWithoutCovers,
     favorites: S.favorites,
     ...(albums ? { savedAlbums: albums } : {}),
     updatedAt: Date.now()
   // merge : le même document porte le profil (bio, photo) — un set() nu l'effaçait.
-  }, { merge: true })
+  })), { merge: true })
     .then(() => { if (albums && albums === S.savedAlbums) setAlbumsDirty(false); })
     .catch(e => { console.error('syncToCloud:', e); showToast('Synchronisation impossible : ' + (e.code || e.message), 'error'); })
     .finally(() => { _syncPending = false; });
@@ -18555,7 +18563,7 @@ function startCloudWatch(uid) {
     const cloudAlbums = mergeCloudAlbums(data.savedAlbums);
     _albumsCloudUid = uid;
     const strip = pl => JSON.stringify(pl.map(p => { const c = {...p}; delete c.coverImage; return c; }));
-    if (strip(cloudPl) === strip(S.playlists) && JSON.stringify(cloudFavs) === JSON.stringify(S.favorites)
+    if (strip(cloudPl) === strip(S.playlists.filter(p => !p.collab)) && JSON.stringify(cloudFavs) === JSON.stringify(S.favorites)
       && JSON.stringify(cloudAlbums) === JSON.stringify(S.savedAlbums)) return;
 
     const savedCovers = lsParse('sevenz_covers', {});
@@ -19785,7 +19793,7 @@ setInterval(async () => {
   // cassé, seule une mise à jour peut le réparer.
   function busy() {
     if (typeof S === 'object' && (S.isPlaying || S.audioLoading)) return true;
-    if (document.querySelector('.modal-overlay.active:not(#authModal), #plEdit.open, #plInfo.open, #plCover.open, #plCoverCreate.open, #cplName.open, #cplAdd.open, #artistPicker.open .ga-a[aria-pressed="true"]')) return true;
+    if (document.querySelector('.modal-overlay.active:not(#authModal), #plEdit.open, #plInfo.open, #plCover.open, #plCoverCreate.open, #cplName.open, #cplAdd.open, #spDialog.open, .main[data-view="lien"] #linkView form, #artistPicker.open .ga-a[aria-pressed="true"]')) return true;
     var sp = document.getElementById('spImportModal'), el = document.activeElement;
     if (sp && sp.style.display && sp.style.display !== 'none') return true;
     return !!(el && el.matches('textarea, input:not([type=range]):not([type=checkbox]):not([type=file])'));
@@ -20528,7 +20536,9 @@ body.sz-edge-page .edge-back-ind { display: none; }
     a11yPass();
     new MutationObserver(() => { if (!a11yT) a11yT = setTimeout(() => (window.requestIdleCallback || setTimeout)(a11yPass), 400); }).observe(document.body, { childList: true, subtree: true });
     // Entrée / Espace activent un rôle « button » non natif (clavier, TalkBack, commutateurs).
+    // Une ligne qui a déjà traité la touche a appelé preventDefault : ne pas cliquer une deuxième fois.
     document.addEventListener('keydown', e => {
+      if (e.defaultPrevented) return;
       const t = e.target; if ((e.key !== 'Enter' && e.key !== ' ') || !t || t.getAttribute?.('role') !== 'button' || /^(BUTTON|A|INPUT)$/.test(t.tagName)) return;
       e.preventDefault(); t.click();
     });
@@ -20935,7 +20945,7 @@ body.sz-edge-page .edge-back-ind { display: none; }
     if (!tracks.length) return;
     const name = `Mes titres ${agg.isYear ? agg.label : cap1(agg.label)}`;
     const now = Date.now(), uid = _currentUser?.uid || null;
-    const existing = S.playlists.find(p => p.name === name);
+    const existing = S.playlists.find(p => p.name === name && !p.collab);
     if (existing) { existing.tracks = tracks; existing.updatedAt = now; }
     else S.playlists.unshift({ id: now.toString(), name, description: `Tes ${tracks.length} titres les plus écoutés`, tags: [], coverImage: null, tracks, createdAt: now, updatedAt: now, ownerId: uid, members: uid ? { [uid]: 'owner' } : {}, isShared: false, shareCode: null });
     savePlaylists();
@@ -21619,7 +21629,7 @@ function _spArtistItems(name, after) {
   const following = isFollowingArtist(name), blocked = isArtistBlocked(name);
   const then = fn => () => { fn(); after?.(); };
   return [
-    { icon: 'ti-share', label: 'Partager', run: () => _shareLink(name, name, `https://music.youtube.com/search?q=${encodeURIComponent(name)}`) },
+    { icon: 'ti-share', label: 'Partager', run: () => _shareLink(name, name, spLinkUrl('artiste', { n: name })) },
     { icon: following ? 'ti-user-check' : 'ti-user-plus', label: following ? 'Se désabonner' : 'S’abonner', on: following, run: then(() => toggleFollowArtist(name)) },
     { icon: 'ti-circle-minus', label: blocked ? 'Autoriser la diffusion de cet artiste' : 'Ne pas diffuser cet artiste', on: blocked, run: then(() => toggleBlockArtist(name)) },
     { icon: 'ti-broadcast', label: 'Accéder à la radio liée à l’artiste', run: () => startRadio(name, radioSeedTitleForArtist(name), { kind: 'artist' }) },
@@ -21682,7 +21692,7 @@ function openLibraryItemMenu(i) {
   let items = [pin];   // « Titres likés »
   if (type === 'artist') items = [..._spArtistItems(item.name, () => renderLibraryView()), pin];
   else if (type === 'album') items = [
-    { icon: 'ti-share', label: 'Partager', run: () => _shareLink(item.name, `${item.name} — ${item.artist || ''}`, item.albumId ? `https://www.deezer.com/album/${encodeURIComponent(item.albumId)}` : '') },
+    { icon: 'ti-share', label: 'Partager', run: () => shareAlbum({ id: item.albumId, title: item.name, artist: item.artist }) },
     { icon: 'ti-circle-check-filled', on: true, label: 'Supprimer de la Bibliothèque', run: () => removeLibraryAlbum(item) },
     item.artist && { icon: 'ti-user', label: 'Accéder à l’artiste', run: () => openArtistPage(item.artist) },
     // Comme Spotify : la radio de l'artiste, amorcée par un titre de l'album.
@@ -21691,16 +21701,16 @@ function openLibraryItemMenu(i) {
     pin,
   ];
   else if (pl) {
-    const text = `Écoute "${pl.name}" sur SEVENZ ! ${pl.tracks.length} titres`;
     const saved = pl.tracks.length && pl.tracks.every(isDownloaded);
     items = [
-      { icon: 'ti-share', label: 'Partager', run: () => _shareLink(pl.name, text, '') },
-      { icon: mine ? 'ti-trash' : 'ti-circle-check-filled', on: !mine, label: mine ? 'Supprimer la playlist' : 'Supprimer de la Bibliothèque', run: () => confirmDelete(pl.id).then(() => renderLibraryView()) },
+      { icon: 'ti-share', label: 'Partager', run: () => sharePlaylist(pl.id) },
+      ...spCollabItems(pl),
+      !(pl.collab && !_plOwner(pl)) && { icon: mine ? 'ti-trash' : 'ti-circle-check-filled', on: !mine, label: mine ? 'Supprimer la playlist' : 'Supprimer de la Bibliothèque', run: () => confirmDelete(pl.id).then(() => renderLibraryView()) },
       pl.tracks.length && (saved
         ? { icon: 'ti-circle-arrow-down-filled', on: true, label: 'Supprimer le téléchargement', run: () => removePlaylistDownload(pl.id) }
         : { icon: 'ti-circle-arrow-down', label: 'Télécharger', run: () => downloadPlaylistOffline(pl.id) }),
       mine && { icon: 'ti-music-plus', label: 'Ajouter à cette playlist', run: () => openAddToPlaylistScreen(pl.id) },
-      mine && { icon: 'ti-pencil', label: 'Nom et informations', run: () => CPL_MOBILE.matches ? plInfoOpen(pl.id) : openEditModal(pl.id) },
+      _plOwner(pl) && { icon: 'ti-pencil', label: 'Nom et informations', run: () => CPL_MOBILE.matches ? plInfoOpen(pl.id) : openEditModal(pl.id) },
       pl.tracks.length && { icon: 'ti-circle-plus', label: 'Ajouter à une autre playlist', run: () => addTracksToPlaylistSheet(pl.tracks, { exceptId: pl.id, name: `${pl.name} (copie)` }) },
       { icon: pl.noProfile ? 'ti-circle-check' : 'ti-circle-x', label: pl.noProfile ? 'Inclure la playlist dans le profil d’écoute' : 'Exclure la playlist du profil d’écoute', run: () => plToggleProfile(pl.id) },
       pin,
@@ -23480,7 +23490,7 @@ async function pgAlbumTracks(album, tracks) {
 }
 function shareAlbum(al) {
   if (!al) return;
-  _shareLink(al.title, al.artist ? `${al.title} — ${al.artist}` : al.title, `https://music.youtube.com/search?q=${encodeURIComponent(`${al.artist} ${al.title}`.trim())}`);
+  _shareLink(al.title, al.artist ? `${al.title} — ${al.artist}` : al.title, spLinkUrl('album', { id: al.id, n: al.title, a: al.artist }));
 }
 // Tous les titres, dans l'ordre, après le titre en cours et ce qui a déjà été ajouté à la main.
 function queueTracks(tracks) {
@@ -25496,8 +25506,15 @@ paintShuffle();
     if (opener?.isConnected) opener.focus?.({ preventScroll: true });
   }
   // Croix, Échap ou retour Android : d'abord la recherche, puis l'écran.
-  window.closeArtistPicker = () => {
+  // `aside` : un lien partagé s'ouvre. L'écran se retire sans noter de réponse, il reviendra au prochain lancement.
+  window.closeArtistPicker = aside => {
     if (busy) return;
+    if (aside === true) {
+      if (root.hidden) return;
+      if (first && save().length) window.homeTasteChanged?.();   // ce qui est déjà coché reste
+      close();
+      return;
+    }
     if (!end.hidden) { goHome(); return; }
     if (main.hidden || input.value) { endSearch(); return; }
     if (first) {
@@ -25572,5 +25589,1322 @@ paintShuffle();
 })();
 </script>
 <!-- fin sp-gouts -->
+<script id="sp-android-js">
+/* ==========================================================================
+   Android : widget d'écran d'accueil et voiture.
+   - envoie au téléphone la file à venir, pour qu'il puisse enchaîner app fermée ;
+   - lui envoie un résumé de la bibliothèque, montré par Android Auto ;
+   - suit ce qu'il joue quand c'est lui qui mène (NativeQueue.java), sans rien relancer.
+   Sans effet sur iPhone, sur le web et sur une app Android qui n'a pas ces méthodes.
+   ========================================================================== */
+(() => {
+  'use strict';
+  const C = window.Capacitor;
+  const plugin = C?.getPlatform?.() === 'android' && C.Plugins?.AudioPlayerPlugin;
+  const can = m => !!C.PluginHeaders?.some(h => h.name === 'AudioPlayerPlugin' && h.methods?.some(x => x.name === m));
+  if (!plugin || !can('saveQueue')) return;
+
+  const AFTER = 50, BEFORE = 20;
+  const song = t => ({ id: t.id || '', ...nativeMetaOf(t), dur: Math.round(Number(t.meta?.durationSec || t.duration) || 0) });
+  const keyOf = (title, artist) => trackTitleKey(title) + '|' + String(artist || '').toLowerCase();
+
+  /* ── File envoyée au téléphone, dans l'ordre où elle sera jouée ── */
+  function queueToSave() {
+    const cur = S.queue[S.currentIndex];
+    if (!cur || cur !== S.currentTrack) return null;
+    const ok = t => t && t !== cur && !trackSkipped(t);
+    let before, after;
+    if (S.shuffle) {
+      before = S._played.filter(t => ok(t) && S.queue.includes(t)).slice(-BEFORE);
+      // Même ordre que shuffleCandidates(), mais sans ouvrir de nouveau tour.
+      after = S.queue.filter(t => ok(t) && !S._shuffleSeen.has(t)).sort((a, b) => shuffleKeyOf(a) - shuffleKeyOf(b)).slice(0, AFTER);
+    } else {
+      before = S.queue.slice(0, S.currentIndex).filter(ok).slice(-BEFORE);
+      after = S.queue.slice(S.currentIndex + 1).filter(ok).slice(0, AFTER);
+    }
+    return { tracks: [...before, cur, ...after].map(song), index: before.length, repeat: S.repeat || 0 };
+  }
+  let sent = '';
+  function saveQueue() {
+    try {
+      const q = queueToSave(), json = JSON.stringify(q);
+      if (!q || json === sent) return;
+      sent = json;
+      plugin.saveQueue(q).catch(() => { sent = ''; });
+    } catch (e) { console.warn('[Android] file non envoyée', e); }
+  }
+  // sendUpcoming() part à chaque titre et à chaque changement de file : même moment ici.
+  const beforeSend = window.sendUpcoming;
+  window.sendUpcoming = (...a) => { beforeSend(...a); saveQueue(); };
+
+  /* ── Bibliothèque pour l'écran de la voiture ──
+     Chaque titre n'est écrit qu'une fois, les listes ne portent que des places. */
+  function libraryToSave() {
+    const tracks = [], places = new Map();
+    const add = t => {
+      if (!t?.title || t.dead || (typeof spTrackOff === 'function' && spTrackOff(t))) return -1;
+      const s = song(t), k = keyOf(s.title, s.artist);
+      if (!places.has(k)) { places.set(k, tracks.length); tracks.push(s); }
+      else if (!tracks[places.get(k)].id && s.id) tracks[places.get(k)] = s;
+      return places.get(k);
+    };
+    const list = (from, max) => [...new Set(from.slice(0, max).map(add))].filter(i => i >= 0);
+    const playlists = S.playlists.slice(0, 60).map(p => ({ id: String(p.id), name: p.name || '', tracks: list(spVisibleOrder(p).map(i => p.tracks[i]), 200) }));
+    const everything = [...S.favorites, ...S.playlists.flatMap(p => p.tracks || []), ...lsParse('sevenz_history', [])];
+    const seen = new Set();
+    return {
+      liked: list(likedAllList(), 500),
+      recent: list(lsParse('sevenz_history', []), 30),
+      offline: list(everything.filter(t => t && isDownloaded(t) && !seen.has(t.id) && seen.add(t.id)), 500),
+      playlists, tracks
+    };
+  }
+  const digest = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) | 0; return s.length + ':' + h; };
+  function saveLibrary() {
+    try {
+      const json = JSON.stringify(libraryToSave()), d = digest(json);
+      if (localStorage.getItem('sevenz_car_library') === d) return;   // rien de neuf depuis le dernier envoi
+      plugin.saveLibrary({ json }).then(() => localStorage.setItem('sevenz_car_library', d)).catch(() => {});
+    } catch (e) { console.warn('[Android] bibliothèque non envoyée', e); }
+  }
+  if (can('saveLibrary')) {
+    const whenIdle = window.requestIdleCallback || (f => setTimeout(f, 0));
+    const soon = () => _dl.ready?.then(() => whenIdle(saveLibrary));
+    document.addEventListener('DOMContentLoaded', () => setTimeout(soon, 12000));
+    // En quittant l'app : c'est là que la voiture prend le relais.
+    document.addEventListener('visibilitychange', () => { if (document.hidden) saveLibrary(); });
+  }
+
+  /* ── Le téléphone mène la lecture : l'affichage le rejoint ── */
+  const itemOf = t => ({
+    id: t.id || null, title: t.title, channel: t.artist, thumb: t.thumb, duration: t.dur || null,
+    meta: { title: t.title, artist: t.artist, durationSec: t.dur || null, coverUrl: t.thumb, album: '' }
+  });
+  // Les titres déjà connus de la page gardent toutes leurs informations.
+  function queueFrom(list) {
+    const known = new Map();
+    [...(S.favorites || []), ...S.playlists.flatMap(p => p.tracks || []), ...lsParse('sevenz_history', [])].forEach(t => {
+      if (!t?.title) return;
+      const m = nativeMetaOf(t), k = keyOf(m.title, m.artist);
+      if (!known.has(k)) known.set(k, t);
+    });
+    return list.map(t => ({ ...(known.get(keyOf(t.title, t.artist)) || itemOf(t)) }));
+  }
+  function follow(q) {
+    const now = q?.active && q.tracks?.[q.index];
+    if (!now) return;
+    sent = '';
+    const has = new Set();
+    S.queue.forEach(t => { if (t) { if (t.id) has.add(t.id); has.add(keyOf(nativeMetaOf(t).title, nativeMetaOf(t).artist)); } });
+    const known = t => (t.id && has.has(t.id)) || has.has(keyOf(t.title, t.artist));
+    const isNow = t => !!t && ((now.id && t.id === now.id) || keyOf(nativeMetaOf(t).title, nativeMetaOf(t).artist) === keyOf(now.title, now.artist));
+    const from = q.source, mine = S._queueSource;   // `source` : liste choisie dans la voiture
+    let i;
+    if (q.tracks.every(known) && (!from || (mine?.queue === S.queue && mine.kind === from.kind && mine.name === from.name))) {
+      // C'est notre propre file, reprise par le téléphone : on la garde entière.
+      i = isNow(S.queue[S.currentIndex]) ? S.currentIndex : S.queue.findIndex(isNow);
+    } else {
+      S.queue = queueFrom(q.tracks);
+      S.currentIndex = i = q.index;
+      if (from) setQueueSource(from.kind, from.name, from.ref);
+    }
+    const t = S.queue[i];
+    if (!t) return;
+    if (now.id) t.id = now.id;
+    const same = t === S.currentTrack && i === S.currentIndex && !S._resumePending && !S.audioLoading;
+    if (!same) {
+      _playRequestId++;                 // une recherche lancée par la page n'est plus attendue
+      S._resumePending = null;
+      S._autoNextIndex = S._crossfadePendingIndex = S._crossfadePendingTrack = null;
+      S._userPick = null;
+      S.currentIndex = i;
+      S.currentTrack = t;
+      notePlayed(t);
+      showLoadingState(false);
+      refreshNowPlayingUI();
+    }
+    S.isPlaying = !!q.isPlaying;
+    updatePlayButton();
+    if (S.isPlaying) startProgress(); else stopProgress();
+  }
+  const catchUp = () => plugin.getNativeQueue().then(follow).catch(() => {});
+  plugin.addListener('nativeQueue', q => { try { follow(q); } catch (e) { console.warn('[Android] suivi impossible', e); } });
+  document.addEventListener('DOMContentLoaded', catchUp);   // après restorePlayerState()
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) catchUp(); });
+})();
+</script>
+<!-- fin sp-android -->
+<style id="sp-partage">
+/* ── PARTAGE : page ouverte par un lien ─────────────────────────────────
+   Composants des pages de radio et de mix ; pochette carrée, personne ronde. */
+#linkView { background: linear-gradient(180deg, color-mix(in srgb, var(--rp-color) 62%, var(--bg-primary)) 0, var(--bg-primary) calc(420px + var(--safe-top))); min-height: 100%; padding-bottom: 24px; }
+#linkView .rp-hero { padding: calc(56px + var(--safe-top)) 16px 20px; display: grid; justify-items: center; }
+.sl-cover { position: relative; display: grid; place-items: center; width: min(248px, 64vw); aspect-ratio: 1; overflow: hidden; border-radius: var(--r-object); background: var(--c-surface-2) center / cover no-repeat; color: var(--c-text-subdued); font-size: 56px; box-shadow: 0 8px 32px rgba(0, 0, 0, .35); }
+.sl-cover > * { width: 100%; height: 100%; }
+.sl-cover > i { display: grid; place-items: center; }
+#linkView .rp-meta { margin-top: 0; }
+#linkView .rp-title { margin: 0; font-size: 24px; line-height: 1.15; letter-spacing: -.01em; text-shadow: none; }
+#linkView .rp-title:focus { outline: none; }   /* focus posé par le code, pour les lecteurs d'écran */
+.sl-by { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--c-text); }
+#linkView .rp-row-thumb.round { border-radius: var(--r-round); }
+#linkView .rp-row-thumb i { display: grid; place-items: center; height: 100%; font-size: 22px; color: var(--c-text-subdued); }
+#linkView :is(button, .rp-row, input):focus-visible { outline: 2px solid var(--c-text); outline-offset: 2px; }
+#linkView .rp-row:focus-visible { outline-offset: -2px; }
+.sl-msg { max-width: 440px; padding: calc(88px + var(--safe-top)) 16px 32px; }
+.sl-msg h1 { margin: 0; font: 700 24px/1.2 var(--font); letter-spacing: -.01em; text-wrap: balance; }
+.sl-msg h1:focus { outline: none; }
+.sl-msg p { margin: 12px 0 0; font-size: 16px; line-height: 1.45; color: var(--c-text-subdued); }
+.sl-btns { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+.sl-btn { min-height: 48px; padding: 0 24px; border: 1px solid rgba(255, 255, 255, .4); border-radius: var(--r-pill); background: none; color: var(--c-text); font: 700 16px/1.2 var(--font); }
+.sl-btn.cta { border-color: transparent; background: var(--c-accent); color: var(--on-accent); }
+.sl-btn:disabled { opacity: .5; }
+.sl-btn:active { filter: var(--press-dim, brightness(.7)); }
+.main[data-view="lien"] { background: var(--bg-primary); }
+.sl-msg > .sl-face { width: 64px; height: 64px; margin-bottom: 20px; font-size: 26px; }
+.sl-msg form { margin-top: 0; }
+.sl-shared { display: flex; align-items: center; gap: 8px; }
+/* ── Playlists à plusieurs ── */
+.sl-face { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; overflow: hidden; border-radius: var(--r-round); color: #000; font: 700 12px/1 var(--font); }
+.sl-face img { width: 100%; height: 100%; object-fit: cover; }
+.sl-people { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.sl-faces { position: relative; display: flex; align-items: center; min-width: 0; min-height: 24px; padding: 0; border: 0; background: none; color: var(--c-text); font: 700 var(--fs-body)/1.3 var(--font); cursor: pointer; }
+.sl-faces::after { content: ''; position: absolute; inset: -10px -4px; }   /* cible de 44 px */
+.sl-faces .sl-face + .sl-face { margin-left: -6px; box-shadow: 0 0 0 2px #2a2a2a; }
+.sl-faces > span:last-child { margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sl-wait { font-size: var(--fs-small); color: var(--c-text-subdued); }
+#detailInfo :is(.sl-faces, .pl-owner-add):focus-visible { outline: 2px solid var(--c-text); outline-offset: 2px; }
+#detailTracklist .t-main > .sl-face { margin-left: auto; width: 20px; height: 20px; font-size: 10px; }
+/* Fenêtres : la feuille de « Nom et informations » */
+.sl-dialog { padding: 6px 20px calc(24px + var(--safe-bottom)); max-height: 80vh; overflow-y: auto; color: var(--c-text); }
+.sl-dialog h2 { margin: 0 0 12px; font: 700 20px/1.25 var(--font); }
+.sl-dialog h2:focus { outline: none; }
+.sl-dialog p { margin: 0 0 12px; font-size: 15px; line-height: 1.45; color: var(--c-text-subdued); }
+.sl-field { display: block; margin-top: 16px; }
+.sl-field span { display: block; margin-bottom: 6px; font-size: var(--fs-small); font-weight: 700; color: var(--c-text); }
+.sl-field input { width: 100%; height: 48px; padding: 0 12px; border: 1px solid #8a8a8a; border-radius: var(--r-object); background: var(--c-bg); color: var(--c-text); font: 400 16px/1 var(--font); }
+.sl-dialog .sl-error, .sl-msg .sl-error { margin: 6px 0 0; min-height: 20px; font-size: var(--fs-small); color: #ff8a8a; }
+.sl-dialog .sl-btns { margin-top: 12px; }
+.sl-btn.small { min-height: 36px; padding: 0 14px; font-size: var(--fs-body); }
+.sl-text { min-height: 44px; margin-top: 8px; padding: 0; border: 0; background: none; color: var(--c-text); font: 700 var(--fs-body)/1.2 var(--font); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.sl-texts { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.sl-list { margin: 0; padding: 0; list-style: none; }
+.sl-list li { display: flex; align-items: center; gap: 12px; min-height: 60px; }
+.sl-list .sl-face { width: 40px; height: 40px; font-size: 16px; }
+.sl-who { flex: 1; min-width: 0; }
+.sl-who b, .sl-who em { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; }
+.sl-who b { font-size: 16px; font-weight: 500; }
+.sl-who em { font-size: var(--fs-small); color: var(--c-text-subdued); }
+#spDialog :is(button, input):focus-visible { outline: 2px solid var(--c-text); outline-offset: 2px; }
+@media (max-width: 768px) { .main[data-view="lien"] .topbar { display: none; } }
+@media (min-width: 769px) {
+  #linkView .rp-hero { padding: 32px 16px 24px; justify-items: start; }
+  #linkView .rp-back-top { display: none; }
+  .sl-msg { padding: 48px 16px; }
+  #spDialog { align-items: center; }
+  #spDialog .pls { max-width: 460px; border-radius: var(--r-control); transform: none; }
+  #spDialog .pls-grab { display: none; }
+  .sl-dialog { padding: 28px; }
+}
+</style>
+<script id="sp-partage-js">
+/* PARTAGE PAR LIEN
+   https://sevenz-7beb7.web.app/titre?…  /album?…  /artiste?…  : tout est dans l'adresse, sans compte.
+   Un seul niveau d'adresse : les fichiers de l'app (config.js, icônes) sont relatifs à la racine.
+   Ouvrir un lien ne lance jamais la lecture.
+   Tout ce qui vient de l'adresse est écrit par quelqu'un d'autre : passé par linkText(), affiché avec
+   esc(), jamais placé dans un on*="…" (les actions passent par data-link-act).
+   https://sevenz-7beb7.web.app/playlist#… (copie en lecture seule, sans compte) et /invitation#… (playlist à
+   plusieurs, avec un compte) lisent Firestore ; voir « Playlists à plusieurs » plus bas et firestore.rules.
+   Globales : spLinkUrl, showLinkView, spLinkVisit, spInvite, spShareCopy, spForgetCopy, spDialogClose,
+   spCollabNames, spCollabItems, spCollabRemove, spCollabMergeEdit, spCollabDecorate. */
+(() => {
+  const ORIGIN = 'https://sevenz-7beb7.web.app';
+  const CHEVRON = '<svg class="back-chev" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6l6 6"/></svg>';
+
+  /* ── Lire et écrire une adresse ── */
+  /** Texte d'un inconnu : sans caractères de contrôle ni inversion du sens de lecture, borné. */
+  const linkText = (v, max = 200) => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).replace(/[\ud800-\udbff]$/, '');
+  const isVideo = v => typeof v === 'string' && /^[\w-]{11}$/.test(v);
+  const isDeezer = v => /^\d{1,15}$/.test(String(v || ''));
+  const RULES = {
+    titre: { n: linkText, a: linkText, v: v => (isVideo(v) ? v : ''), d: v => (isDeezer(v) ? String(v) : '') },
+    album: { id: v => (isDeezer(v) ? String(v) : ''), n: linkText, a: linkText },
+    artiste: { n: linkText }
+  };
+  const clean = (route, params) => Object.fromEntries(Object.entries(RULES[route]).map(([k, fix]) => [k, fix(params[k])]).filter(([, v]) => v));
+  window.spLinkUrl = (route, params) => `${ORIGIN}/${route}?${new URLSearchParams(clean(route, params))}`;
+  /** { route, …champs vérifiés }, { route: 'casse' } si le lien est abîmé, null si ce n'est pas un lien de partage. */
+  function readLink(href) {
+    let u;
+    try { u = new URL(href); } catch (e) { return null; }
+    const route = u.pathname.split('/')[1];
+    // Playlist et invitation : l'identifiant est après « # », il ne part donc jamais dans les journaux d'un serveur.
+    if (route === 'playlist' || route === 'invitation') { const k = u.hash.slice(1); return SECRET.test(k) ? { route, k } : { route: 'casse' }; }
+    if (!Object.hasOwn(RULES, route)) return null;
+    const p = clean(route, Object.fromEntries(u.searchParams));
+    const ok = route === 'titre' ? p.v || p.n : route === 'album' ? p.id || p.n : p.n;
+    return ok ? { route, ...p } : { route: 'casse' };
+  }
+
+  /* ── Page ── */
+  const view = document.createElement('div');
+  view.className = 'playlist-detail radio-page';
+  view.id = 'linkView';
+  document.getElementById('moodView').after(view);
+  ALL_VIEWS.push('linkView');
+  let shown = null, seq = 0;   // la dernière page demandée gagne
+  const here = n => n === seq && _currentView() === 'lien';
+  const backBtn = cls => `<button class="rp-back ${cls}" type="button" data-link-act="back" aria-label="Retour">${CHEVRON}</button>`;
+
+  /** Message pleine page : jamais un écran vide ou cassé. `buttons` : [[action, libellé, principal]] */
+  function renderMessage(title, text, buttons) {
+    view.style.setProperty('--rp-color', '#535353');
+    view.innerHTML = `${backBtn('rp-back-top')}<div class="sl-msg"><h1 tabindex="-1">${esc(title)}</h1><p>${esc(text)}</p>
+      <div class="sl-btns">${buttons.map(([act, label, main]) => `<button type="button" class="sl-btn${main ? ' cta' : ''}" data-link-act="${act}">${esc(label)}</button>`).join('')}</div></div>`;
+    focusTitle();
+  }
+  const focusTitle = () => view.querySelector('h1')?.focus({ preventScroll: true });
+  function tint(cover) {
+    view.style.setProperty('--rp-color', '#535353');
+    const mine = seq;
+    if (cover) getDominantColor(cover).then(c => { if (c && mine === seq) view.style.setProperty('--rp-color', c); });
+  }
+
+  /* ── Un titre ──
+     L'adresse suffit pour l'afficher ; le catalogue la complète (pochette, album, nom exact). */
+  async function showTrack(p) {
+    const n = seq;
+    const own = { id: p.v || null, title: p.n || '', channel: p.a || '', thumb: p.v ? `https://i.ytimg.com/vi/${p.v}/hqdefault.jpg` : '', duration: null };
+    const known = S.queue.concat(S.favorites).find(t => (p.v && t.id === p.v) || (p.d && String(t.meta?.sourceId) === p.d));
+    if (known) { renderTrack({ ...known }); return; }
+    if (own.title) renderTrack(own, true); else renderMessage('Un instant…', 'Je cherche ce titre.', []);
+    let found = null, failed = null;
+    if (own.title) {
+      try {
+        const r = await fetch(`${PROXY_URL}/search?q=${encodeURIComponent(`${own.channel} ${own.title}`.trim())}&limit=25`, { signal: proxySignal() });
+        if (!r.ok) throw Object.assign(new Error('recherche'), { status: r.status });
+        const list = (await r.json()).results || [];
+        const key = radioTrackKey(own), sound = key.length > 3;   // titre et artiste sans lettres latines : la clé est vide
+        found = list.find(m => p.d && String(m.sourceId) === p.d) || (sound && list.find(m => radioTrackKey(m) === key)) || null;
+      } catch (e) { failed = e; }
+    }
+    if (!here(n)) return;
+    if (found) { renderTrack({ ...metaToTrack(found), albumId: found.albumId || '', id: p.v || null }); return; }
+    if (p.v) { renderTrack({ ...own, title: own.title || 'Titre sans nom' }); return; }   // lisible quand même : la vidéo est dans le lien
+    if (failed) {
+      renderMessage('Titre indisponible pour l’instant', loadErrorText(failed), [['retry', 'Réessayer', true], ['home', 'Aller à l’accueil']]);
+      return;
+    }
+    renderMessage('Titre introuvable', `« ${own.title} » n’est pas dans le catalogue.`, [['search', 'Chercher ce titre', true], ['home', 'Aller à l’accueil']]);
+  }
+  function renderTrack(track, loading) {
+    shown.track = track;
+    const cover = track.thumb || track.meta?.coverUrl || '', artist = _trackArtist(track), album = track.album || track.meta?.album || '';
+    tint(cover);
+    view.innerHTML = `
+      <div class="rp-hero">${backBtn('rp-back-top')}<div class="sl-cover">${cover ? '' : '<i class="ti ti-music" aria-hidden="true"></i>'}</div></div>
+      <div class="rp-meta"><h1 class="rp-title" tabindex="-1">${esc(track.title)}</h1>
+        <div class="sl-by">${esc(artist)}</div>
+        <div class="rp-info" role="status">${loading ? 'Chargement…' : track.duration ? esc(formatTime(track.duration)) : ''}</div></div>
+      <div class="rp-actions"><div class="rp-actions-left">
+          <button class="rp-icon" type="button" data-link-act="like"></button>${trackMenuBtn(track, { context: 'lien' })}</div>
+        <div class="rp-actions-right"><button class="rp-play" type="button" data-link-act="play" aria-label="Lire ${esc(track.title)}"><i class="ti ti-player-play-filled"></i></button></div></div>
+      <section class="rp-tracks">
+        ${artist ? `<div class="rp-row" role="button" tabindex="0" data-link-act="artist"><div class="rp-row-thumb round"><i class="ti ti-user" aria-hidden="true"></i></div>
+          <div class="rp-row-info"><div class="rp-row-title">${esc(artist)}</div><div class="rp-row-artist">Artiste</div></div></div>` : ''}
+        ${album ? `<div class="rp-row" role="button" tabindex="0" data-link-act="album"><div class="rp-row-thumb">${cover ? `<img src="${esc(dzImg(cover, 250))}" alt="">` : '<i class="ti ti-disc" aria-hidden="true"></i>'}</div>
+          <div class="rp-row-info"><div class="rp-row-title">${esc(album)}</div><div class="rp-row-artist">Album</div></div></div>` : ''}
+      </section>`;
+    if (cover) view.querySelector('.sl-cover').style.backgroundImage = `url("${cssUrl(cover)}")`;
+    paintLike();
+    syncPlay();
+    if (loading) focusTitle();
+  }
+  function paintLike() {
+    const b = view.querySelector('[data-link-act="like"]');
+    if (!b || !shown?.track) return;
+    const on = isTrackLiked(shown.track);
+    b.classList.toggle('active', on);
+    b.innerHTML = `<i class="ti ti-heart${on ? '-filled' : ''}"></i>`;
+    b.setAttribute('aria-label', on ? 'Supprimer des Titres likés' : 'Ajouter aux Titres likés');
+  }
+  const isCurrent = () => !!S.currentTrack && (shown?.copy ? S.queue === shown.copy.queue : !!shown?.track && _sameTrack(S.currentTrack, shown.track));
+  function syncPlay() {
+    if (_currentView() !== 'lien' || !(shown?.track || shown?.copy)) return;
+    if (shown.copy) view.querySelectorAll('.rp-row').forEach((row, i) => row.classList.toggle('playing', _sameTrack(S.currentTrack, shown.copy.tracks[i])));
+    const b = view.querySelector('[data-link-act="play"]'), on = isCurrent() && S.isPlaying;
+    if (!b || b.dataset.on === String(on)) return;
+    b.dataset.on = on;
+    b.innerHTML = `<i class="ti ti-player-${on ? 'pause' : 'play'}-filled"></i>`;
+    b.setAttribute('aria-label', on ? 'Mettre en pause' : shown.copy ? 'Lire la playlist' : `Lire ${decodeEntities(shown.track.title)}`);
+  }
+  const before = window.syncMixPlaying;   // appelée à chaque changement d'état de la lecture
+  window.syncMixPlaying = () => { before(); syncPlay(); };
+
+  view.addEventListener('click', ev => {
+    const hit = ev.target.closest('[data-link-act], .track-more, a'), act = hit?.dataset.linkAct, t = shown?.track;
+    if (act === 'back') { if (spaIdx > 0) spaBack(); else navigateTo('home'); }
+    else if (act === 'home') navigateTo('home');
+    else if (act === 'retry') window.showLinkView(shown);
+    else if (act === 'search') navigateTo('search', { query: `${shown.a || ''} ${shown.n || ''}`.trim() });
+    else if (act === 'play' && shown.copy) { if (isCurrent()) togglePlay(); else playCopy(0); }
+    else if (act === 'row') playCopy(Number(hit.dataset.i));
+    else if (act === 'shuffle') playListShuffled(shown.copy.tracks, playCopy);
+    else if (act === 'save') saveCopy();
+    else if (act === 'openroom') openPlaylist(shown.invite.pl);
+    else if (act === 'login') { keepInvite(shown.k); openAuthModal(); }
+    else if (act === 'decline') { keepInvite(''); navigateTo('home'); }
+    else if (act === 'play' && t) {
+      if (isCurrent()) { togglePlay(); return; }
+      S.radioMode = false;
+      S.queue = [t]; S.currentIndex = 0;
+      if (t.id) playTrack(0); else resolveAndPlay(0);
+    }
+    else if (act === 'like' && t) { toggleTrackLike(t); paintLike(); }
+    else if (act === 'artist' && t) openArtistPage(trackArtistNames(t)[0] || _trackArtist(t));
+    else if (act === 'album' && t) { const id = t.albumId || t.meta?.albumId; id ? openAlbum(attrEnc(id)) : openAlbumNamed(_trackArtist(t), t.album || t.meta?.album); }
+  });
+
+  window.showLinkView = p => {
+    view.style.display = 'block';
+    view.classList.add('active');
+    seq++;
+    shown = p;
+    if (p.route === 'titre') showTrack(p);
+    else if (p.route === 'playlist') showCopy(p);
+    else if (p.route === 'invitation') showInvite(p);
+    else renderMessage('Ce lien est incomplet', 'Il a sans doute été coupé en le recopiant. Demande qu’on te le renvoie.', [['home', 'Aller à l’accueil', true]]);
+  };
+
+  /* ════ PLAYLISTS À PLUSIEURS ════
+     Gestes relevés sur support.spotify.com (« Collaborative playlists ») et newsroom.spotify.com (29/09/2020, 07/12/2021) :
+     [observé]   « Inviter des collaborateurs » depuis ⋯ ou l'en-tête ; lien valable 7 jours ; chaque membre ajoute, retire
+                 et déplace des titres ; photos des membres sous le nom, à toucher pour les voir ; photo de qui a ajouté
+                 à côté du titre ; le créateur retire un membre depuis cette liste ; les titres d'un membre parti restent.
+     [hypothèse] on quitte la playlist depuis cette même liste.
+     [SEVENZ]    seul le créateur invite, renomme et change la pochette ; 30 membres et 1 000 titres au plus ; retirer
+                 quelqu'un annule le lien en cours ; arrêter la collaboration rend la playlist personnelle au créateur ;
+                 qui perd l'accès peut garder une copie.
+
+     Une playlist à plusieurs est un objet ordinaire de S.playlists, avec `collab` : lecture, tri, recherche et
+     téléchargement ne voient pas la différence. Ce bloc compare la liste à la dernière version du serveur (`base`)
+     et n'envoie que les titres ajoutés, retirés ou déplacés, un document chacun (règles : firestore.rules).
+     Les playlists personnelles ne bougent pas : elles restent dans users/{uid}. */
+  const SECRET = /^[A-Za-z0-9]{22,40}$/, ROOMS_KEY = 'sevenz_collabs';
+  const MAX_TRACKS = 1000, MAX_PEOPLE = 30, DAY = 864e5;
+  const saved = lsParse(ROOMS_KEY, {});
+  const rooms = new Map();                       // id → { id, pl, base, keys, info, rev… }
+  const todo = { rooms: new Set(saved.todo?.rooms || []), copies: new Set(saved.todo?.copies || []) };   // à effacer du serveur
+  let me = saved.uid || null, myName = saved.name || '';
+  let known = !_auth;   // false tant que Firebase n'a pas dit si quelqu'un est connecté
+  let metaStop = null, syncStop = null, lastMeta = null, batchSize = 200;
+
+  /** Identifiant de partage : 24 caractères au hasard, environ 142 bits. */
+  const secret = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), b => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'[b % 62]).join('');
+  /** Empreinte stable d'un texte (cyrb53, deux graines) : pas un secret, une clé. */
+  function digest(str) {
+    const one = seed => {
+      let a = 0xdeadbeef ^ seed, b = 0x41c6ce57 ^ seed;
+      for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+      a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+      b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+      return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+    };
+    return one(1) + one(2);
+  }
+
+  /* ── Ce qui vient d'ailleurs est nettoyé ici, une fois ── */
+  const COVER_HOSTS = /(^|\.)(dzcdn\.net|ytimg\.com|googleusercontent\.com|ggpht\.com|scdn\.co|mzstatic\.com|coverartarchive\.org)$/;
+  /** Pochettes : seulement les catalogues que l'app utilise. Une adresse libre dirait à son auteur qui ouvre la playlist. */
+  function safeCover(v) {
+    try { const u = new URL(String(v || '')); return u.protocol === 'https:' && COVER_HOSTS.test(u.hostname) && u.href.length <= 500 && !/[\s"'<>()\\]/.test(u.href) ? u.href : ''; } catch (e) { return ''; }
+  }
+  const safePhoto = v => (typeof v === 'string' && v.length <= 500 && /^https:\/\/[a-z0-9-]+\.googleusercontent\.com\/[A-Za-z0-9._~/=-]+$/.test(v) ? v : '');
+  const person = m => ({ n: linkText(m?.n, 60) || 'Quelqu’un', p: safePhoto(m?.p) });
+  const digits = v => (isDeezer(v) ? String(v) : '');
+  const seconds = v => (v > 0 && v < 86400 ? Math.round(v) : 0);
+  const isrc = v => (/^[A-Z0-9]{12}$/i.test(v || '') ? String(v) : '');
+  const text = (v, max) => linkText(decodeEntities(String(v ?? '')), max);
+  const millis = v => (typeof v?.toMillis === 'function' ? v.toMillis() : Number(v) || 0);
+  function toDoc(t) {
+    const m = t.meta || {};
+    return { t: text(t.title || m.title, 300) || 'Titre sans nom', a: text(_trackArtist(t), 200), al: text(t.album || m.album, 300), ai: digits(t.albumId || m.albumId),
+      v: isVideo(t.id) ? t.id : '', d: seconds(t.duration || m.durationSec), s: digits(m.sourceId), i: isrc(m.isrc), c: safeCover(t.thumb || m.coverUrl) };
+  }
+  function fromDoc(d) {
+    const id = isVideo(d?.v) ? d.v : null, title = linkText(d?.t, 300) || 'Titre sans nom', artist = linkText(d?.a, 200), album = linkText(d?.al, 300);
+    const cover = safeCover(d?.c) || (id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : ''), sec = seconds(d?.d), albumId = digits(d?.ai);
+    return { id, title, channel: artist, thumb: cover, duration: sec || null, album, albumId,
+      meta: { title, artist, album, coverUrl: cover, durationSec: sec || null, isrc: isrc(d?.i), albumId, sourceId: digits(d?.s) } };
+  }
+
+  /* ── Moi : un nom choisi et, si le compte Google en a une, sa photo. Jamais l'e-mail. ── */
+  const nameError = n => (!n ? 'Écris le nom que les autres verront.' : n.includes('@') ? 'Choisis un nom, pas une adresse email.' : '');
+  function suggestedName() { const n = myName || linkText(_currentUser?.displayName, 60); return nameError(n) ? '' : n; }
+  const myPhoto = () => (_profilePhotoBase64 ? '' : safePhoto(_currentUser?.photoURL));   // photo changée dans SEVENZ : l'ancienne ne ressort pas
+  const isOwner = room => room.pl.ownerId === me;
+  const rankOf = (pl, uid) => Object.keys(pl.collab.people).sort().indexOf(uid);
+  const peopleOf = pl => Object.entries(pl.collab.people).sort(([a], [b]) => (b === pl.ownerId) - (a === pl.ownerId));
+  window.spCollabNames = pl => {
+    const names = peopleOf(pl).map(([, p]) => p.n);
+    return names.length < 3 ? names.join(' et ') : `${names[0]} et ${names.length - 1} autres`;
+  };
+
+  /* ── Serveur ──
+     Tout passe par des transactions : hors connexion elles échouent au lieu d'attendre dans une file qu'on ne
+     maîtrise pas. Les changements non envoyés restent dans la liste locale et repartent au retour du réseau. */
+  const late = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('délai'), { code: 'unavailable' })), ms))]);
+  function send(write) {
+    if (!_db || navigator.onLine === false) return Promise.reject(Object.assign(new Error('hors connexion'), { code: 'unavailable' }));
+    return late(_db.runTransaction(async tx => { write(tx); }), 25000);
+  }
+  const fromServer = ref => late(ref.get({ source: 'server' }), 15000);
+  const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+  const docOf = id => _db.collection('collabs').doc(id);
+  const stamp = () => firebase.firestore.FieldValue.serverTimestamp();
+  const REFUSED = new Set(['permission-denied', 'not-found', 'failed-precondition', 'already-exists', 'aborted', 'invalid-argument']);
+  const whyNot = e => (e?.code === 'unavailable' || navigator.onLine === false ? 'Pas de connexion. Réessaie quand le réseau revient.'
+    : e?.code === 'resource-exhausted' ? 'Trop de demandes aujourd’hui. Réessaie demain.' : 'Ça n’a pas marché. Réessaie dans un moment.');
+
+  /* ── Stockage local ── */
+  const OWN_FIELDS = ['tags', 'sort', 'noProfile', 'hiddenTracks'];   // réglages de cet appareil, pas partagés
+  function persist() {
+    const list = [...rooms.values()].map(({ id, pl, info, rev, base, keys }) => ({
+      id, owner: pl.ownerId, name: pl.name, desc: pl.description, info, rev, people: pl.collab.people, at: pl.createdAt, upd: pl.updatedAt, base: [...base],
+      ...Object.fromEntries(OWN_FIELDS.map(f => [f, pl[f]])),
+      tracks: pl.tracks.map(t => ({ ...toDoc(t), by: t.addedBy?.uid, at: t.addedAt, ...keys.get(t) }))
+    }));
+    try {
+      if (!me && !list.length) localStorage.removeItem(ROOMS_KEY);
+      else localStorage.setItem(ROOMS_KEY, JSON.stringify({ uid: me, name: myName, rooms: list, todo: { rooms: [...todo.rooms], copies: [...todo.copies] } }));
+    } catch (e) { console.warn('[À plusieurs] stockage plein', e); }
+  }
+  function makeRoom(id) {
+    const pl = { id, name: '', description: '', tags: [], coverImage: null, tracks: [], createdAt: 0, updatedAt: 0, ownerId: null, collab: { people: {} } };
+    return { id, pl, base: new Map(), keys: new WeakMap(), info: { name: '', desc: '', cover: '' }, rev: 0, metaRev: 0, synced: false, busy: false, tries: 0 };
+  }
+  function restore() {
+    const covers = lsParse('sevenz_covers', {});
+    for (const r of saved.rooms || []) {
+      if (!SECRET.test(r.id)) continue;
+      const room = makeRoom(r.id), { pl } = room;
+      Object.assign(pl, { name: r.name, description: r.desc, ownerId: r.owner, createdAt: r.at, updatedAt: r.upd, coverImage: covers[r.id] || r.info?.cover || null });
+      OWN_FIELDS.forEach(f => { if (r[f] !== undefined && r[f] !== null) pl[f] = r[f]; });
+      pl.collab.people = r.people || {};
+      pl.tracks = (r.tracks || []).map(d => { const t = credit(pl, fromDoc(d), d.by, d.at); room.keys.set(t, { k: d.k, p: d.p }); return t; });
+      Object.assign(room, { info: r.info || room.info, rev: r.rev || 0, base: new Map(r.base) });
+      rooms.set(r.id, room);
+    }
+  }
+  function credit(pl, t, by, at) {
+    t.addedBy = by ? { uid: by, name: pl.collab.people[by]?.n || '' } : null;
+    if (at) t.addedAt = at;
+    return t;
+  }
+
+  /* ── S.playlists ──
+     Le compte remplace la liste entière à chaque synchronisation : les playlists à plusieurs y sont toujours
+     remises, et toujours le même objet (jamais une copie). */
+  let list = S.playlists;
+  function withRooms(next) {
+    const left = new Set(rooms.keys()), out = [];
+    for (const p of next || []) {
+      if (rooms.has(p?.id)) { if (left.delete(p.id)) out.push(rooms.get(p.id).pl); }
+      else if (!p?.collab) out.push(p);
+    }
+    return [...[...left].map(id => rooms.get(id).pl), ...out];
+  }
+  Object.defineProperty(S, 'playlists', { configurable: true, enumerable: true, get: () => list, set: v => { list = withRooms(v); } });
+  const ownSave = window.savePlaylists;
+  window.savePlaylists = () => { if (rooms.size) saveRooms(); ownSave(); };
+  const repaint = () => { try { renderSidebarPlaylists(); renderPlaylistGrid(); if (_currentView() === 'library') renderLibraryView(); } catch (e) { console.error('[À plusieurs]', e); } };
+
+  /* ── Ordre des titres ──
+     Chaque titre a une clé (le même titre a la même clé chez tout le monde) et une place, un nombre.
+     Ajouter ou déplacer ne change que la place des titres concernés. */
+  function keyOf(t) {
+    const d = toDoc(t), k = `${radioKeyPart(d.a)}|${radioKeyPart(d.t)}`;
+    return digest(k.length > 3 ? k : `${d.a}|${d.t}`.toLowerCase());   // titres sans lettres latines : le texte tel quel
+  }
+  /** Indices de la plus longue suite déjà dans l'ordre : ces titres-là ne bougent pas. */
+  function inOrder(places) {
+    const tails = [], prev = [];
+    places.forEach((p, i) => {
+      if (!Number.isFinite(p)) return;
+      let lo = 0, hi = tails.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; places[tails[mid]] < p ? lo = mid + 1 : hi = mid; }
+      prev[i] = lo ? tails[lo - 1] : -1; tails[lo] = i;
+    });
+    const keep = new Set();
+    for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = prev[i]) keep.add(i);
+    return keep;
+  }
+  function placeTracks({ pl, keys }) {
+    const tracks = pl.tracks, used = new Set(), objects = new Set();
+    tracks.forEach((t, i) => {
+      if (objects.has(t)) t = tracks[i] = { ...t };   // deux fois le même objet dans la liste
+      objects.add(t);
+      const e = keys.get(t);
+      if (e && !used.has(e.k)) used.add(e.k); else keys.delete(t);
+    });
+    for (const t of tracks) {
+      if (keys.has(t)) continue;
+      const k = keyOf(t); let key = k;
+      for (let n = 2; used.has(key); n++) key = `${k}_${n}`;
+      used.add(key); keys.set(t, { k: key, p: NaN });
+    }
+    const es = tracks.map(t => keys.get(t)), keep = inOrder(es.map(e => e.p));
+    let tight = false;
+    for (let i = 0; i < es.length; i++) {
+      if (keep.has(i)) continue;
+      let j = i; while (j < es.length && !keep.has(j)) j++;
+      const m = j - i, before = i ? es[i - 1].p : null, after = j < es.length ? es[j].p : null;
+      const lo = before ?? (after === null ? 0 : after - m - 1), step = ((after ?? lo + m + 1) - lo) / (m + 1);
+      if (step < 1e-6) tight = true;
+      // Un peu de hasard : deux ajouts simultanés en fin de liste n'ont pas exactement la même place.
+      for (let x = 0; x < m; x++) es[i + x].p = lo + step * (x + 1 + Math.random() * .4);
+      i = j;
+    }
+    if (tight) es.forEach((e, i) => { e.p = i + 1; });
+  }
+  /** Ce qui sépare la liste affichée de la dernière version du serveur. */
+  function pendingWrites(room) {
+    placeTracks(room);
+    const { base, keys } = room, gone = new Set(base.keys()), out = [], ref = k => docOf(room.id).collection('tracks').doc(k);
+    for (const t of room.pl.tracks) {
+      const { k, p } = keys.get(t);
+      gone.delete(k);
+      if (!base.has(k)) out.push({ write: tx => tx.set(ref(k), { ...toDoc(t), pos: p, by: me, at: stamp() }), done: () => base.has(k) || base.set(k, p) });
+      else if (base.get(k) !== p) out.push({ write: tx => tx.update(ref(k), { pos: p }), done: () => base.set(k, p) });
+    }
+    for (const k of gone) out.push({ write: tx => tx.delete(ref(k)), done: () => base.delete(k) });
+    return out;
+  }
+  function pendingInfo({ pl, info }) {
+    const now = { name: text(pl.name, 100) || info.name, desc: text(pl.description, 300), cover: safeCover(pl.coverImage) };
+    const diff = Object.entries(now).filter(([k, v]) => v !== info[k]);
+    return diff.length ? Object.fromEntries(diff) : null;
+  }
+  /** Version du serveur + ce qui n'est pas encore parti d'ici. */
+  function merge(room, docs) {
+    placeTracks(room);
+    const { pl, keys, base } = room, mine = new Map(pl.tracks.map(t => [keys.get(t).k, t])), next = new Map(), out = [];
+    for (const { k, d } of docs) {
+      const p = Number(d.pos) || 0, local = mine.get(k);
+      next.set(k, p);
+      if (!local && base.has(k)) continue;   // retiré ici, pas encore envoyé
+      const moved = local && base.has(k) && base.get(k) !== keys.get(local).p;
+      const t = credit(pl, local || fromDoc(d), typeof d.by === 'string' ? d.by : '', millis(d.at));
+      if (!t.id && isVideo(d.v)) t.id = d.v;
+      if (!moved) keys.set(t, { k, p });
+      out.push(t);
+    }
+    for (const t of pl.tracks) { const { k } = keys.get(t); if (!next.has(k) && !base.has(k)) out.push(t); }   // ajouté ici, pas encore envoyé
+    const at = t => keys.get(t);
+    out.sort((a, b) => at(a).p - at(b).p || (at(a).k < at(b).k ? -1 : 1));
+    const changed = out.length !== pl.tracks.length || out.some((t, i) => t !== pl.tracks[i]);
+    room.base = next;
+    if (changed) pl.tracks = out;
+    return changed;
+  }
+
+  /* ── Envoi ── */
+  function saveRooms() {
+    if (list.some(p => p.collab && rooms.get(p.id)?.pl !== p) || [...rooms.values()].some(r => !list.includes(r.pl))) list = withRooms(list);
+    for (const room of rooms.values()) {
+      const { pl, info, keys, base } = room;
+      if (!isOwner(room)) Object.assign(pl, { name: info.name, description: info.desc, coverImage: info.cover || null });
+      if (pl.tracks.length > MAX_TRACKS) {
+        placeTracks(room);
+        for (let i = pl.tracks.length - 1; i >= 0 && pl.tracks.length > MAX_TRACKS; i--) if (!base.has(keys.get(pl.tracks[i]).k)) pl.tracks.splice(i, 1);
+        setTimeout(() => showToast('1 000 titres au plus dans une playlist à plusieurs', 'info'), 50);
+      }
+      for (const t of pl.tracks) if (!keys.has(t)) credit(pl, t, me, Date.now());
+      if (pendingWrites(room).length || pendingInfo(room)) flush(room);
+    }
+    persist();
+  }
+  const live = room => rooms.get(room.id) === room;
+  /** Envoie tout ce qui attend, par lots. Lève une erreur si le réseau manque. */
+  async function sendAll(room) {
+    let refused = 0;
+    for (;;) {
+      const info = isOwner(room) && pendingInfo(room), ops = info ? [] : pendingWrites(room).slice(0, batchSize);
+      if (!info && !ops.length) return;
+      try {
+        if (info) { await send(tx => tx.update(docOf(room.id), info)); Object.assign(room.info, info); }
+        else {
+          await send(tx => { ops.forEach(o => o.write(tx)); tx.update(docOf(room.id), { rev: stamp() }); });
+          ops.forEach(o => o.done());
+        }
+        refused = 0;
+      } catch (e) {
+        if (!REFUSED.has(e.code)) throw e;
+        // Quelqu'un a touché aux mêmes titres, ou le lot dépasse ce que les règles acceptent de vérifier d'un coup.
+        console.warn('[À plusieurs] envoi refusé', e.code);
+        batchSize = 15;
+        await pull(room, ++refused > 3);
+        if (refused > 3) { showToast(`« ${room.pl.name} » : ton dernier changement a été refusé`, 'error'); return; }
+      }
+      persist();
+    }
+  }
+  async function flush(room) {
+    if (room.busy || !room.synced || !live(room)) return;
+    room.busy = true;
+    clearTimeout(room.timer);
+    try { await sendAll(room); room.tries = 0; }
+    catch (e) {
+      if (live(room)) room.timer = setTimeout(flush, Math.min(300, 10 * 2 ** room.tries++) * 1000, room);
+      if (navigator.onLine !== false) console.warn('[À plusieurs] envoi remis à plus tard', e);
+    }
+    finally { room.busy = false; paintWaiting(); }
+  }
+  const tracksOf = room => docOf(room.id).collection('tracks').orderBy('pos').limit(MAX_TRACKS + 200);
+  const readTracks = snap => snap.docs.map(x => ({ k: x.id, d: x.data() }));
+  /** Relit les titres. `reset` : abandonne aussi les changements d'ici. */
+  async function pull(room, reset) {
+    const docs = readTracks(await fromServer(tracksOf(room)));
+    if (reset) {
+      const there = new Set(docs.map(x => x.k));
+      room.pl.tracks = room.pl.tracks.filter(t => there.has(room.keys.get(t)?.k));
+      room.base = new Map();
+      room.pl.tracks.forEach(t => { const e = room.keys.get(t); room.base.set(e.k, e.p); });
+    }
+    if (merge(room, docs) || reset) redraw(room);
+  }
+
+  /* ── Réception ── */
+  function onMeta(snap) {
+    if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;   // seul le serveur dit qui est membre
+    lastMeta = snap;
+    const seen = new Set();
+    let changed = false;
+    for (const doc of snap.docs) {
+      const id = doc.id, d = doc.data();
+      if (!SECRET.test(id) || !d.members?.[me]) continue;
+      if (offstage.has(id)) continue;
+      if (todo.rooms.has(id)) { if (d.owner === me) destroy(id); continue; }
+      seen.add(id);
+      let room = rooms.get(id);
+      if (!room) { room = makeRoom(id); rooms.set(id, room); list = withRooms(list); changed = true; }
+      changed = applyMeta(room, d) || changed;
+      if (room.metaRev !== room.rev) watch(room); else room.synced = true;
+      flush(room);
+    }
+    const listed = new Set(snap.docs.map(d => d.id));
+    for (const id of todo.rooms) if (!listed.has(id) && !offstage.has(id)) todo.rooms.delete(id);
+    for (const room of [...rooms.values()]) if (!seen.has(room.id) && !room.unseen) { lose(room); changed = true; }
+    persist();
+    if (changed) { repaint(); refreshLink(); }
+    [...todo.copies].forEach(dropCopy);
+  }
+  function applyMeta(room, d) {
+    const { pl, info } = room, old = JSON.stringify([pl.name, pl.description, pl.coverImage, pl.collab.people]);
+    const now = { name: linkText(d.name, 100) || 'Playlist', desc: linkText(d.desc, 300), cover: safeCover(d.cover) };
+    if (pl.name === info.name) pl.name = now.name;                 // sinon : renommée ici, pas encore envoyé
+    if ((pl.description || '') === info.desc) pl.description = now.desc;
+    if ((pl.coverImage || '') === info.cover) pl.coverImage = now.cover || null;
+    room.info = now; room.unseen = false;
+    pl.collab.people = Object.fromEntries(Object.entries(d.members).slice(0, MAX_PEOPLE).map(([uid, m]) => [uid, person(m)]));
+    pl.ownerId = d.owner; pl.createdAt ||= millis(d.at); room.metaRev = millis(d.rev);
+    pl.updatedAt = Math.max(pl.updatedAt || 0, room.metaRev);
+    if (old === JSON.stringify([pl.name, pl.description, pl.coverImage, pl.collab.people])) return false;
+    pl.tracks.forEach(t => credit(pl, t, t.addedBy?.uid, t.addedAt));
+    redraw(room);
+    return true;
+  }
+  function watch(room) {
+    if (room.stop) return;
+    room.stop = tracksOf(room).onSnapshot({ includeMetadataChanges: true }, snap => {
+      if (snap.metadata.fromCache || !live(room)) return;
+      const first = !room.fresh;
+      room.fresh = room.synced = true;
+      if (merge(room, readTracks(snap)) || first) { redraw(room); repaint(); dlAutoSchedule(); }
+      flush(room);
+    }, e => { room.stop = null; console.warn('[À plusieurs]', e.code); });
+  }
+  // Les deux écoutes sont au même point : la liste gardée correspond bien à cette date. Au prochain
+  // lancement, si la date n'a pas changé, les titres ne sont pas relus.
+  function inSync() {
+    for (const room of rooms.values()) if (room.fresh && room.rev !== room.metaRev) { room.rev = room.metaRev; persist(); }
+  }
+  const showing = room => _currentView() === 'playlist' && S.currentPlaylistId === room.id;
+  /** Redessine la page ouverte tout de suite (les lignes portent des indices), sans perdre la recherche ni la ligne active. */
+  function redraw(room) {
+    if (!showing(room)) return;
+    const input = document.getElementById('plFindInput'), q = input?.value, open = document.getElementById('playlistDetail').classList.contains('pl-find-open');
+    const rows = () => [...document.querySelectorAll('#detailTracklist .track')], order = () => plOrder(room.pl).map(i => room.pl.tracks[i]);
+    const at = document.activeElement?.closest?.('#detailTracklist .track'), track = at && order()[rows().indexOf(at)], cls = at && document.activeElement.classList[0];
+    _openPlaylistDirect(room.id);
+    if (open || q) { document.getElementById('playlistDetail').classList.add('pl-find-open'); input.value = q; if (q) plFindApply(q); }
+    if (track) { const row = rows()[order().indexOf(track)]; (cls && cls !== 'track' ? row?.querySelector('.' + CSS.escape(cls)) : row)?.focus({ preventScroll: true }); }
+  }
+  function forget(room) {
+    room.stop?.(); clearTimeout(room.timer);
+    rooms.delete(room.id);
+    list = list.filter(p => p !== room.pl);
+  }
+  /** Retiré, parti ou playlist arrêtée : proposer de garder les titres. Le créateur, lui, l'a décidé (peut-être sur un autre appareil). */
+  function lose(room) {
+    const here = showing(room), { pl } = room;
+    forget(room);
+    if (here) navigateTo(CPL_MOBILE.matches ? 'library' : 'playlists');
+    if (room.leaving || pl.ownerId === me || !pl.tracks.length) return;
+    if (document.getElementById('spDialog')?.classList.contains('open')) spDialogClose();
+    askConfirm({ title: `Tu ne fais plus partie de « ${pl.name} »`, message: 'La playlist n’est plus partagée avec toi. Tu peux garder une copie de ses titres, rien qu’à toi.', okLabel: 'Garder une copie', cancelLabel: 'Non merci' })
+      .then(ok => { if (!ok) return; list.unshift(personal(pl)); savePlaylists(); repaint(); showToast('Copie ajoutée à ta bibliothèque'); });
+  }
+  /** La même playlist, personnelle : sans les noms des autres. */
+  function personal(pl) {
+    const now = Date.now();
+    return { id: String(now), name: pl.name, description: pl.description || '', tags: [], coverImage: pl.coverImage || null, tracks: pl.tracks.map(({ addedBy, ...t }) => t),
+      createdAt: now, updatedAt: now, ownerId: me, members: me ? { [me]: 'owner' } : {}, isShared: false, shareCode: null,
+      ...Object.fromEntries(OWN_FIELDS.filter(f => pl[f]).map(f => [f, pl[f]])) };
+  }
+
+  /* ── Compte ── */
+  function listen() {
+    if (metaStop || !me || !_db) return;
+    metaStop = _db.collection('collabs').where('memberIds', 'array-contains', me).onSnapshot({ includeMetadataChanges: true }, onMeta,
+      e => { metaStop = null; console.warn('[À plusieurs]', e.code); });   // retenté au retour du réseau ou de l'app
+    syncStop ||= _db.onSnapshotsInSync(inSync);
+  }
+  function setUser(user) {
+    metaStop?.(); syncStop?.(); metaStop = syncStop = lastMeta = null;
+    const uid = user?.uid || null;
+    known = true;
+    if (me !== uid) {   // un autre compte, ou déconnexion : rien ne reste sur l'appareil
+      const had = rooms.size;
+      [...rooms.values()].forEach(forget);
+      todo.rooms.clear(); todo.copies.clear();
+      me = uid; myName = '';
+      persist();
+      if (had) repaint();
+    }
+    listen();
+    refreshLink();
+  }
+  const wake = () => { listen(); rooms.forEach(flush); };
+  window.addEventListener('online', wake);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+
+  /* ── Gestes du créateur ── */
+  const offstage = new Set();   // en cours de création ou d'effacement : pas à afficher
+  const batches = async keys => { for (let i = 0; i < keys.length; i += batchSize) await send(tx => { keys.slice(i, i + batchSize).forEach(k => tx.delete(k)); tx.update(keys[0].parent.parent, { rev: stamp() }); }); };
+  /** Efface une playlist à plusieurs du serveur. Interrompu : repris au prochain lancement (todo). */
+  async function destroy(id) {
+    if (offstage.has(id)) return;
+    offstage.add(id);
+    try {
+      for (;;) {
+        const snap = await fromServer(docOf(id).collection('tracks').limit(200));
+        if (snap.empty) break;
+        try { await batches(snap.docs.map(d => d.ref)); } catch (e) { if (!REFUSED.has(e.code) || batchSize === 15) throw e; batchSize = 15; }
+      }
+      await send(tx => tx.delete(docOf(id)));
+      todo.rooms.delete(id); persist();
+    } catch (e) { console.warn('[À plusieurs] effacement remis à plus tard', e.code); }
+    finally { offstage.delete(id); }
+  }
+  /** Ce qui désignait l'ancien identifiant désigne le nouveau (épingle, téléchargement, profil, page ouverte). */
+  function moveRefs(from, to) {
+    const swap = (key, fallback, fn) => { const v = lsParse(key, fallback), n = fn(v); if (n) localStorage.setItem(key, JSON.stringify(n)); };
+    swap('sevenz_library_pinned', ['liked'], v => v.includes(`playlist:${from}`) && v.map(x => (x === `playlist:${from}` ? `playlist:${to}` : x)));
+    swap(DL_AUTO_KEY, {}, v => { if (!Object.hasOwn(v, from)) return null; v[to] = v[from]; delete v[from]; return v; });
+    const move = a => a.map(x => (x === from ? to : x));
+    if ([..._profilePl.hidden, ..._profilePl.order].includes(from)) { _profilePl = { order: move(_profilePl.order), hidden: move(_profilePl.hidden) }; saveProfilePl(); }
+    [spaStack, ...Object.values(_tabStacks).map(t => t?.stack || [])].forEach(st => st.forEach(e => { if (e?.view === 'playlist' && e.params?.id === from) e.params = { ...e.params, id: to }; }));
+    if (S._queuePl?.id === from) S._queuePl.id = to;
+    if (S.currentPlaylistId === from) { S.currentPlaylistId = to; if (_currentView() === 'playlist') _openPlaylistDirect(to); }
+  }
+  /** Une playlist personnelle devient une playlist à plusieurs. Rien ne change ici tant que tout n'est pas envoyé. */
+  async function openRoom(pl, who) {
+    const room = makeRoom(secret()), { id } = room, info = { name: text(pl.name, 100) || 'Playlist', desc: text(pl.description, 300), cover: safeCover(pl.coverImage) };
+    offstage.add(id); todo.rooms.add(id); persist();
+    try {
+      await send(tx => tx.set(docOf(id), { v: 1, owner: me, ...info, memberIds: [me], members: { [me]: who }, at: stamp(), rev: stamp() }));
+      Object.assign(room.pl, { name: info.name, description: info.desc, coverImage: pl.coverImage || null, createdAt: pl.createdAt, updatedAt: Date.now(), ownerId: me, collab: { people: { [me]: person(who) } } });
+      OWN_FIELDS.forEach(f => { if (pl[f]) room.pl[f] = pl[f]; });
+      room.info = info;
+      room.pl.tracks = pl.tracks.map(t => credit(room.pl, { ...t }, me, t.addedAt || Date.now()));
+      await sendAll(room);
+    } catch (e) { offstage.delete(id); destroy(id); throw e; }
+    const at = list.indexOf(pl);
+    if (at < 0) { offstage.delete(id); destroy(id); throw new Error('playlist supprimée entre-temps'); }
+    offstage.delete(id); todo.rooms.delete(id);
+    rooms.set(id, room);
+    list[at] = room.pl;
+    room.synced = room.unseen = true;
+    moveRefs(pl.id, id);
+    savePlaylists(); repaint();
+    if (lastMeta?.docs.some(d => d.id === id)) onMeta(lastMeta);
+    return room;
+  }
+  const myInvites = async () => (await fromServer(_db.collection('invites').where('owner', '==', me))).docs;
+  const invitesOf = async id => (await myInvites()).filter(d => d.data().pl === id).map(d => d.ref);
+  async function newInvite(room) {
+    const token = secret(), old = (await myInvites()).filter(d => millis(d.data().exp) < Date.now()).slice(0, 10);
+    const who = room.pl.collab.people[me];
+    await send(tx => {
+      tx.set(_db.collection('invites').doc(token), { pl: room.id, owner: me, name: room.info.name, by: { n: who.n, p: who.p }, exp: firebase.firestore.Timestamp.fromMillis(Date.now() + 7 * DAY) });
+      old.forEach(d => tx.delete(d.ref));
+    });
+    return token;
+  }
+  /** Retire des membres et annule les liens en cours : sinon ils reviendraient avec. */
+  async function removePeople(room, uids) {
+    const invites = await invitesOf(room.id), F = firebase.firestore.FieldValue, ref = docOf(room.id);
+    if (!uids.length && !invites.length) return;
+    await send(tx => {
+      if (uids.length) tx.update(ref, 'memberIds', F.arrayRemove(...uids), ...uids.flatMap(u => [new firebase.firestore.FieldPath('members', u), F.delete()]));
+      uids.forEach(u => tx.delete(ref.collection('joins').doc(u)));
+      invites.forEach(i => tx.delete(i));
+    });
+  }
+  const others = room => Object.keys(room.pl.collab.people).filter(u => u !== me);
+  /** Attente visible pendant une action, message si elle échoue. */
+  async function act(label, fn) {
+    showToast(label, 'info');
+    try { await fn(); return true; } catch (e) { console.warn('[À plusieurs]', e); showToast(whyNot(e), 'error'); return false; }
+  }
+  /** Mêmes données que syncToCloud(), mais on attend la réponse. */
+  const saveAccount = () => send(tx => tx.set(_db.collection('users').doc(me), { playlists: JSON.parse(JSON.stringify(list.filter(p => !p.collab).map(({ coverImage, ...p }) => p))), updatedAt: Date.now() }, { merge: true }));
+  async function stopRoom(room) {
+    const n = others(room).length;
+    if (!await askConfirm({ title: 'Arrêter la collaboration ?', message: `${n ? `${plural(n, 'membre')} ${n > 1 ? 'perdent' : 'perd'} l’accès et le lien d’invitation ne marche plus.` : 'Le lien d’invitation ne marche plus.'} La playlist redevient la tienne, avec tous ses titres.`, okLabel: 'Arrêter', danger: true })) return;
+    await act('Un instant…', async () => {
+      await removePeople(room, others(room));
+      await pull(room);
+      const at = list.indexOf(room.pl), mine = personal(room.pl);
+      offstage.add(room.id);
+      forget(room);
+      list.splice(Math.max(0, at), 0, mine);
+      moveRefs(room.id, mine.id);
+      savePlaylists(); persist(); repaint();
+      try { await saveAccount(); } finally { offstage.delete(room.id); }   // d'abord dans le compte, ensuite on efface
+      todo.rooms.add(room.id); persist();
+      destroy(room.id);
+      showToast('La playlist est de nouveau à toi');
+    });
+  }
+  async function leaveRoom(room) {
+    if (!await askConfirm({ title: `Quitter « ${room.pl.name} » ?`, message: 'Les titres que tu as ajoutés y restent. Pour revenir, il faudra une nouvelle invitation.', okLabel: 'Quitter', danger: true })) return;
+    room.leaving = true;
+    const F = firebase.firestore.FieldValue, ref = docOf(room.id);
+    if (await act('Un instant…', () => send(tx => {
+      tx.update(ref, 'memberIds', F.arrayRemove(me), new firebase.firestore.FieldPath('members', me), F.delete());
+      tx.delete(ref.collection('joins').doc(me));
+    }))) { if (live(room)) { lose(room); persist(); repaint(); } showToast('Tu as quitté la playlist'); }
+    else room.leaving = false;
+  }
+  /** « Supprimer la playlist » : pour tout le monde si elle est à toi, sinon c'est quitter. */
+  window.spCollabRemove = async pl => {
+    const room = rooms.get(pl.id);
+    if (!room) return;
+    if (!isOwner(room)) return leaveRoom(room);
+    const n = others(room).length;
+    if (!await askConfirm({ title: 'Supprimer cette playlist ?', message: `« ${pl.name} » disparaît${n ? ` aussi pour ${n > 1 ? `les ${n} autres membres` : 'l’autre membre'}` : ''}. Cette action est définitive.`, okLabel: 'Supprimer', danger: true })) return;
+    await act('Un instant…', async () => {
+      await removePeople(room, others(room));
+      room.leaving = true;
+      todo.rooms.add(room.id);
+      lose(room);
+      window.spForgetCopy(room.id);
+      savePlaylists(); persist(); repaint();
+      destroy(room.id);
+      showToast('Playlist supprimée', 'info');
+    });
+  };
+  /** Enregistrer l'écran « Modifier » : ce que les autres ont changé pendant ce temps est gardé. */
+  window.spCollabMergeEdit = (pl, { orig, list: edited }) => {
+    const before = new Set(orig), now = new Set(pl.tracks), out = edited.filter(t => now.has(t) || !before.has(t));
+    pl.tracks.forEach((t, i) => {   // ajouté entre-temps : après le titre qui le précède
+      if (before.has(t)) return;
+      while (--i >= 0 && !out.includes(pl.tracks[i]));
+      out.splice(i < 0 ? 0 : out.indexOf(pl.tracks[i]) + 1, 0, t);
+    });
+    return out;
+  };
+  window.spCollabItems = pl => {
+    if (!_plMine(pl)) return [];
+    const invite = { icon: 'ti-user-plus', label: 'Inviter des collaborateurs', run: () => window.spInvite(pl.id) };
+    if (!pl.collab) return [invite];
+    const people = { icon: 'ti-users', label: 'Voir les membres', run: () => peopleDialog(rooms.get(pl.id)) };
+    return _plOwner(pl) ? [invite, people] : [people, { icon: 'ti-logout', label: 'Quitter la playlist', run: () => leaveRoom(rooms.get(pl.id)) }];
+  };
+
+  /* ── Page de la playlist ── */
+  const TINTS = ['#c87d55', '#9bb8d3', '#b9a6d9', '#8fc29a', '#d9b45c', '#d98fa8'];   // initiale noire dessus : contraste AA
+  /** Rond d'une personne : sa photo, sinon son initiale. `n` : son rang, pour que deux membres n'aient pas la même couleur. */
+  const face = (n, p, extra = '') => `<span class="sl-face" style="background:${TINTS[n % TINTS.length]}"${extra}>${p.p ? `<img src="${esc(p.p)}" alt="" referrerpolicy="no-referrer">` : esc([...p.n][0].toUpperCase())}</span>`;
+  window.spCollabDecorate = pl => {
+    const detail = document.getElementById('playlistDetail'), info = document.getElementById('detailInfo'), own = _plOwner(pl);
+    desktopButtons(detail, pl, own);
+    if (!pl.collab) return;
+    const people = peopleOf(pl);
+    info.querySelector('.pl-owner')?.remove();
+    info.insertAdjacentHTML('afterbegin', `<div class="sl-people">${own ? '<button type="button" class="pl-owner-add" data-sl="invite" aria-label="Inviter des collaborateurs"><i class="ti ti-plus" aria-hidden="true"></i></button>' : ''}
+      <button type="button" class="sl-faces" data-sl="people" aria-label="${plural(people.length, 'membre')} : ${esc(people.map(([, p]) => p.n).join(', '))}">${people.slice(0, 3).map(([u, p]) => face(rankOf(pl, u), p)).join('')}<span>${esc(window.spCollabNames(pl))}</span></button></div>`);
+    info.insertAdjacentHTML('beforeend', '<div class="sl-wait" role="status"></div>');
+    if (people.length > 1) {
+      const tracks = plOrder(pl).map(i => pl.tracks[i]);
+      document.querySelectorAll('#detailTracklist .track').forEach((row, i) => {
+        const uid = tracks[i]?.addedBy?.uid, p = pl.collab.people[uid];
+        if (p) row.querySelector('.t-main')?.insertAdjacentHTML('beforeend', face(rankOf(pl, uid), p, ` role="img" aria-label="Ajouté par ${esc(p.n)}" title="Ajouté par ${esc(p.n)}"`));
+      });
+    }
+    paintWaiting();
+  };
+  document.getElementById('detailInfo').addEventListener('click', ev => {
+    const what = ev.target.closest('[data-sl]')?.dataset.sl;
+    if (what === 'invite') window.spInvite(S.currentPlaylistId); else if (what === 'people') peopleDialog(rooms.get(S.currentPlaylistId));
+  });
+  function paintWaiting() {
+    const el = document.querySelector('#detailInfo .sl-wait'), room = rooms.get(S.currentPlaylistId);
+    if (!el || !room) return;
+    const waits = !room.busy && (pendingWrites(room).length || (isOwner(room) && pendingInfo(room)));
+    el.textContent = waits ? 'Tes changements partiront au retour du réseau.' : '';
+  }
+  window.addEventListener('offline', paintWaiting);
+  function desktopButtons(detail, pl, own) {
+    if (!document.getElementById('detailShareBtn')) {
+      document.getElementById('detailDownloadBtn').insertAdjacentHTML('afterend', `<button type="button" class="ghost-btn desktop-only" id="detailInviteBtn"><i class="ti ti-user-plus" aria-hidden="true"></i> Inviter</button><button type="button" class="ghost-btn desktop-only" id="detailShareBtn"><i class="ti ti-share-2" aria-hidden="true"></i> Partager</button>`);
+      document.getElementById('detailInviteBtn').onclick = () => window.spInvite(S.currentPlaylistId);
+      document.getElementById('detailShareBtn').onclick = () => sharePlaylist();
+    }
+    const show = (b, on) => { b.style.display = on ? '' : 'none'; };
+    show(document.getElementById('detailInviteBtn'), own);
+    const edit = detail.querySelector('.detail-actions [onclick^="openEditModal"]'), del = detail.querySelector('.detail-actions [onclick^="confirmDeletePlaylist"]');
+    show(edit, !pl.collab || own);
+    del.innerHTML = pl.collab && !own ? '<i class="ti ti-logout"></i> Quitter' : '<i class="ti ti-trash"></i> Supprimer';
+  }
+
+  /* ── Fenêtre (feuille sur mobile, centrée sur ordinateur) ── */
+  const dialog = document.createElement('div');
+  dialog.className = 'pls-overlay'; dialog.id = 'spDialog';
+  dialog.innerHTML = '<div class="pls" role="dialog" aria-modal="true" aria-labelledby="spDialogTitle"><div class="pls-grab"><div class="pls-handle"></div></div><div class="sl-dialog"></div></div>';
+  document.body.appendChild(dialog);
+  const sheet = dialog.firstElementChild, content = sheet.lastElementChild;
+  let handlers = {}, opener = null, turn = 0;   // turn : une réponse tardive n'écrase pas la fenêtre suivante
+  window.spDialogClose = () => { turn++; dialog.classList.remove('open'); handlers = {}; opener?.isConnected && opener.focus({ preventScroll: true }); opener = null; };
+  _plSheetDrag(sheet, window.spDialogClose);
+  /** `html` est écrit ici, avec esc() pour tout texte ; `on` : { nom de data-do : fonction(élément) } */
+  function showDialog(title, html, on = {}) {
+    if (!dialog.classList.contains('open')) { opener = document.activeElement; tapFeedback(); }
+    content.innerHTML = `<h2 id="spDialogTitle" tabindex="-1">${esc(title)}</h2>${html}`;
+    handlers = on;
+    dialog.classList.add('open');
+    (content.querySelector('input:not([readonly])') && !CPL_MOBILE.matches ? content.querySelector('input') : content.querySelector('h2')).focus({ preventScroll: true });
+    return ++turn;
+  }
+  dialog.addEventListener('click', ev => {
+    if (ev.target === dialog) { window.spDialogClose(); return; }
+    const b = ev.target.closest('[data-do]');
+    if (b) (b.dataset.do === 'close' ? window.spDialogClose : handlers[b.dataset.do])?.(b);
+  });
+  dialog.addEventListener('submit', ev => { ev.preventDefault(); handlers.submit?.(ev.target); });
+  dialog.addEventListener('keydown', ev => {
+    if (ev.key !== 'Tab') return;
+    const all = [...sheet.querySelectorAll('button:not(:disabled), input')], first = all[0], last = all[all.length - 1], at = document.activeElement;
+    if (!all.length) ev.preventDefault();
+    else if (ev.shiftKey && (at === first || !all.includes(at))) { ev.preventDefault(); last.focus(); }
+    else if (!ev.shiftKey && at === last) { ev.preventDefault(); first.focus(); }
+  });
+  const nameField = id => `<label class="sl-field"><span>Ton nom, vu par les autres</span><input name="who" maxlength="60" autocomplete="nickname" value="${esc(suggestedName())}" aria-describedby="${id}"></label><p class="sl-error" id="${id}" role="alert"></p>`;
+  /** Lit le champ du nom ; null (et message) s'il ne convient pas. */
+  function readName(form) {
+    const n = linkText(form.elements.who.value, 60), wrong = nameError(n);
+    form.querySelector('.sl-error').textContent = wrong;
+    if (wrong) { form.elements.who.focus(); return null; }
+    myName = n; persist();
+    return { n, p: myPhoto() };
+  }
+  /** Bouton occupé pendant `fn` ; l'erreur s'affiche dans le formulaire. */
+  async function working(form, fn) {
+    const b = form.querySelector('[type="submit"], .cta'), was = b.textContent;
+    b.disabled = true; b.textContent = 'Un instant…';
+    try { await fn(); } catch (e) {
+      console.warn('[Partage]', e);
+      if (form.isConnected) { form.querySelector('.sl-error').textContent = whyNot(e); }
+    } finally { b.disabled = false; b.textContent = was; }
+  }
+  const needAccount = what => showDialog('Il te faut un compte', `<p>${esc(what)} Tes playlists restent sur cet appareil en attendant.</p>
+    <div class="sl-btns"><button type="button" class="sl-btn cta" data-do="login">Se connecter ou créer un compte</button><button type="button" class="sl-btn" data-do="close">Plus tard</button></div>`,
+    { login: () => { window.spDialogClose(); openAuthModal(); } });
+  const linkBox = url => `<label class="sl-field"><span>Lien</span><input readonly value="${esc(url)}"></label>
+    <div class="sl-btns"><button type="button" class="sl-btn cta" data-do="share">Envoyer le lien</button><button type="button" class="sl-btn" data-do="copy">Copier</button></div>`;
+  const linkActions = (title, message, url) => ({
+    share: () => _shareLink(title, message, url),
+    copy: () => (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => showToast('Lien copié'), () => { content.querySelector('input[readonly]')?.select(); showToast('Copie le lien sélectionné', 'info'); })
+  });
+  const dateText = ms => new Date(ms).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }).replace(/^1 /, '1er ');
+
+  /* ── Inviter ── */
+  window.spInvite = async id => {
+    const pl = _plGet(id);
+    if (!pl || !_plOwner(pl)) return;
+    if (!me) { needAccount('Pour faire une playlist à plusieurs, chacun a besoin d’un compte SEVENZ.'); return; }
+    let room = rooms.get(pl.id);
+    if (!room) {
+      if (pl.tracks.length > MAX_TRACKS) { showToast('1 000 titres au plus dans une playlist à plusieurs', 'info'); return; }
+      showDialog('Inviter des collaborateurs', `<p>Avec ton lien, on peut ajouter, retirer et déplacer des titres dans « ${esc(pl.name)} ».</p>
+        <p>Les membres voient ton nom${myPhoto() ? ' et ta photo' : ''}. Jamais ton email.</p>
+        <form novalidate>${nameField('slNameErr')}<div class="sl-btns"><button type="submit" class="sl-btn cta">Créer le lien</button><button type="button" class="sl-btn" data-do="close">Annuler</button></div></form>`,
+        { submit: form => { const who = readName(form); if (who) working(form, async () => { const mine = turn; room = await openRoom(pl, who); const token = await newInvite(room); if (mine === turn) inviteLink(room, token, Date.now() + 7 * DAY); }); } });
+      return;
+    }
+    const mine = showDialog('Inviter des collaborateurs', '<p role="status">Un instant…</p>');
+    try {
+      const now = (await myInvites()).filter(d => d.data().pl === room.id && millis(d.data().exp) > Date.now() + 36e5).sort((a, b) => millis(b.data().exp) - millis(a.data().exp))[0];
+      const token = now?.id || await newInvite(room), exp = now ? millis(now.data().exp) : Date.now() + 7 * DAY;
+      if (mine === turn) inviteLink(room, token, exp);
+    } catch (e) { console.warn('[Partage]', e); if (mine === turn) showDialog('Inviter des collaborateurs', `<p role="alert">${esc(whyNot(e))}</p><div class="sl-btns"><button type="button" class="sl-btn cta" data-do="again">Réessayer</button></div>`, { again: () => window.spInvite(id) }); }
+  };
+  function inviteLink(room, token, exp) {
+    const url = `${ORIGIN}/invitation#${token}`, name = room.pl.name;
+    showDialog('Lien d’invitation', `<p>Toute personne qui a ce lien peut rejoindre « ${esc(name)} », jusqu’au ${esc(dateText(exp))}. Il faut un compte SEVENZ.</p>${linkBox(url)}
+      <button type="button" class="sl-text" data-do="revoke">Annuler ce lien</button>`,
+      { ...linkActions(name, `Ajoute tes titres à « ${name} » sur SEVENZ`, url),
+        revoke: async () => { window.spDialogClose(); if (await act('Un instant…', () => removePeople(room, []))) showToast('Le lien ne marche plus'); } });
+  }
+  function peopleDialog(room) {
+    if (!room) return;
+    const own = isOwner(room), people = peopleOf(room.pl);
+    showDialog(`${plural(people.length, 'membre')}`, `<ul class="sl-list">${people.map(([u, p]) => `<li>${face(rankOf(room.pl, u), p)}<span class="sl-who"><b>${esc(p.n)}</b><em>${[u === room.pl.ownerId && 'Créateur', u === me && 'Toi'].filter(Boolean).join(' • ')}</em></span>
+        ${own && u !== me ? `<button type="button" class="sl-btn small" data-do="kick" data-uid="${esc(u)}" aria-label="Retirer ${esc(p.n)}">Retirer</button>` : ''}</li>`).join('')}</ul>
+      <div class="sl-btns">${own ? '<button type="button" class="sl-btn cta" data-do="invite">Inviter</button><button type="button" class="sl-btn" data-do="stop">Arrêter la collaboration</button>' : '<button type="button" class="sl-btn" data-do="leave">Quitter la playlist</button>'}</div>`,
+      { invite: () => window.spInvite(room.id), stop: () => { window.spDialogClose(); stopRoom(room); }, leave: () => { window.spDialogClose(); leaveRoom(room); },
+        kick: async b => {
+          const uid = b.dataset.uid, p = room.pl.collab.people[uid];
+          window.spDialogClose();
+          if (!p || !await askConfirm({ title: `Retirer ${p.n} ?`, message: 'Ses titres restent dans la playlist. Le lien d’invitation en cours est annulé.', okLabel: 'Retirer', danger: true })) return;
+          if (await act('Un instant…', () => removePeople(room, [uid]))) showToast(`${p.n} ne fait plus partie de la playlist`);
+        } });
+  }
+
+  /* ── Copie en lecture seule ──
+     [SEVENZ] le lien d'une playlist montre une copie, faite au moment du partage : la playlist elle-même reste privée. */
+  const srcOf = id => digest(`pl:${id}`);
+  const findCopy = async src => (await fromServer(_db.collection('shares').where('owner', '==', me).where('src', '==', src).limit(1))).docs[0];
+  async function dropCopy(src) {
+    if (!me || !_db) return;
+    try { const doc = await findCopy(src); if (doc) await send(tx => tx.delete(doc.ref)); todo.copies.delete(src); persist(); } catch (e) { console.warn('[Partage] copie à effacer plus tard', e.code); }
+  }
+  window.spForgetCopy = id => { if (me && _db) { todo.copies.add(srcOf(id)); persist(); dropCopy(srcOf(id)); } };
+  window.spShareCopy = async id => {
+    const pl = _plGet(id);
+    if (!pl) return;
+    if (!pl.tracks.length) { showToast('Ajoute un titre avant de partager', 'info'); return; }
+    if (pl.tracks.length > MAX_TRACKS) { showToast('Un lien montre 1 000 titres au plus', 'info'); return; }
+    if (!me) { needAccount('Pour partager une playlist par un lien, il te faut un compte SEVENZ. Ceux qui l’ouvrent n’en ont pas besoin.'); return; }
+    const mine = showDialog('Partager la playlist', '<p role="status">Un instant…</p>');
+    let doc;
+    try { doc = await findCopy(srcOf(pl.id)); } catch (e) {
+      console.warn('[Partage]', e);
+      if (mine === turn) showDialog('Partager la playlist', `<p role="alert">${esc(whyNot(e))}</p><div class="sl-btns"><button type="button" class="sl-btn cta" data-do="again">Réessayer</button></div>`, { again: () => window.spShareCopy(id) });
+      return;
+    }
+    if (mine !== turn) return;
+    if (doc) { copyLink(pl, doc.id, person(doc.data().by), millis(doc.data().at)); return; }
+    showDialog('Partager la playlist', `<p>Toute personne qui a le lien pourra écouter « ${esc(pl.name)} », même sans compte. Elle verra le nom, les titres et ton nom${myPhoto() ? ' avec ta photo' : ''}.</p>
+      <p>C’est une copie : tes prochains changements n’y seront pas.</p>
+      <form novalidate>${nameField('slNameErr')}<div class="sl-btns"><button type="submit" class="sl-btn cta">Créer le lien</button><button type="button" class="sl-btn" data-do="close">Annuler</button></div></form>`,
+      { submit: form => { const who = readName(form); if (who) working(form, async () => { const token = secret(), on = turn; await writeCopy(pl, token, who); if (on === turn) copyLink(pl, token, who, Date.now()); }); } });
+  };
+  const writeCopy = (pl, token, who) => send(tx => tx.set(_db.collection('shares').doc(token), { v: 1, owner: me, src: srcOf(pl.id), name: text(pl.name, 100) || 'Playlist', by: { n: who.n, p: who.p }, tracks: pl.tracks.map(toDoc), at: stamp() }));
+  function copyLink(pl, token, who, at) {
+    const url = `${ORIGIN}/playlist#${token}`;
+    showDialog('Partager la playlist', `<p>Copie du ${esc(dateText(at))}, partagée au nom de ${esc(who.n)}.</p>${linkBox(url)}
+      <div class="sl-texts"><button type="button" class="sl-text" data-do="update">Mettre la copie à jour</button><button type="button" class="sl-text" data-do="revoke">Arrêter le partage</button></div>`,
+      { ...linkActions(pl.name, `Écoute « ${pl.name} » sur SEVENZ`, url),
+        update: async () => { window.spDialogClose(); if (await act('Un instant…', () => writeCopy(pl, token, { n: who.n, p: myPhoto() }))) showToast('Copie mise à jour'); },
+        revoke: async () => { window.spDialogClose(); if (await act('Un instant…', () => send(tx => tx.delete(_db.collection('shares').doc(token))))) showToast('Le lien ne marche plus'); } });
+  }
+  const NO_DB = Object.assign(new Error('Firebase absent'), { code: 'unavailable' });
+  const gone = e => REFUSED.has(e?.code);
+  async function showCopy(p) {
+    const n = seq;
+    if (p.copy) { renderCopy(p.copy); return; }   // retour sur la page
+    renderMessage('Un instant…', 'J’ouvre cette playlist.', []);
+    try {
+      if (!_db) throw NO_DB;
+      const d = (await fromServer(_db.collection('shares').doc(p.k))).data();
+      if (!here(n)) return;
+      const tracks = (Array.isArray(d?.tracks) ? d.tracks : []).slice(0, MAX_TRACKS).map(fromDoc);
+      if (!tracks.length) { renderMessage('Playlist introuvable', 'La personne qui l’a partagée a sans doute arrêté le partage.', [['home', 'Aller à l’accueil', true]]); return; }
+      shown.copy = { name: linkText(d.name, 100) || 'Playlist', by: person(d.by), at: millis(d.at), tracks };
+      renderCopy(shown.copy);
+    } catch (e) {
+      console.warn('[Partage]', e);
+      if (here(n)) renderMessage('Playlist indisponible', gone(e) ? 'Ce lien ne marche plus.' : whyNot(e), [['retry', 'Réessayer', true], ['home', 'Aller à l’accueil']]);
+    }
+  }
+  const savedCopy = () => S.playlists.find(x => x.copyOf === shown?.k);
+  function renderCopy({ name, by, at, tracks }) {
+    const sec = tracks.reduce((a, t) => a + (t.duration || 0), 0), art = playlistArtworks({ tracks }, 1)[0];
+    tint(art);
+    view.innerHTML = `
+      <div class="rp-hero">${backBtn('rp-back-top')}<div class="sl-cover">${playlistCoverInner({ tracks }, '<i class="ti ti-music" aria-hidden="true"></i>')}</div></div>
+      <div class="rp-meta"><h1 class="rp-title" tabindex="-1">${esc(name)}</h1>
+        <div class="sl-by sl-shared">${face(1, by)}<span>Partagée par ${esc(by.n)}</span></div>
+        <div class="rp-info">${plural(tracks.length, 'titre')}${sec ? ` • ${plDurationText(sec)}` : ''} • copie du ${esc(dateText(at))}</div></div>
+      <div class="rp-actions"><div class="rp-actions-left"><button class="rp-icon" type="button" data-link-act="save"></button></div>
+        <div class="rp-actions-right"><button class="rp-icon" type="button" data-link-act="shuffle" aria-label="Lire en aléatoire"><i class="ti ti-arrows-shuffle"></i></button>
+          <button class="rp-play" type="button" data-link-act="play" aria-label="Lire la playlist"><i class="ti ti-player-play-filled"></i></button></div></div>
+      <section class="rp-tracks">${tracks.map((t, i) => `<div class="rp-row" role="button" tabindex="0" data-link-act="row" data-i="${i}"><div class="rp-row-thumb">${t.thumb ? `<img src="${esc(dzImg(t.thumb, 250))}" alt="" loading="lazy">` : ''}</div>
+        <div class="rp-row-info"><div class="rp-row-title">${esc(t.title)}</div><div class="rp-row-artist">${esc(t.channel)}</div></div>${trackMenuBtn(t, { context: 'lien' })}</div>`).join('')}</section>`;
+    paintSaved(); syncPlay(); focusTitle();
+  }
+  function paintSaved() {
+    const b = view.querySelector('[data-link-act="save"]'), on = !!savedCopy();
+    if (!b) return;
+    b.classList.toggle('active', on);
+    b.innerHTML = `<i class="ti ti-circle-${on ? 'check-filled' : 'plus'}"></i>`;
+    b.setAttribute('aria-label', on ? 'Ouvrir la playlist dans ta bibliothèque' : 'Ajouter à ta bibliothèque');
+  }
+  function playCopy(i) {
+    S.radioMode = false;
+    S.queue = shown.copy.tracks.slice();
+    shown.copy.queue = S.queue;
+    setQueueSource('playlist', shown.copy.name);
+    if (S.queue[i].id) playTrack(i); else resolveAndPlay(i);
+  }
+  function saveCopy() {
+    const had = savedCopy();
+    if (had) { openPlaylist(had.id); return; }
+    const pl = createPlaylistFromTracks(shown.copy.tracks, { name: shown.copy.name, extra: { copyOf: shown.k } });
+    if (!pl) return;
+    paintSaved(); haptic('success');
+    showToast(`« ${pl.name} » ajoutée à ta bibliothèque`);
+  }
+
+  /* ── Recevoir une invitation ── */
+  const PENDING = 'sevenz_invite';   // gardée pendant la connexion, qui peut recharger la page
+  const pendingInvite = () => { try { return SECRET.test(sessionStorage[PENDING] || '') ? sessionStorage[PENDING] : ''; } catch (e) { return ''; } };
+  const keepInvite = k => { try { k ? sessionStorage[PENDING] = k : delete sessionStorage[PENDING]; } catch (e) {} };
+  async function showInvite(p) {
+    const n = seq;
+    if (!shown.invite) renderMessage('Un instant…', 'J’ouvre cette invitation.', []);
+    try {
+      if (!_db) throw NO_DB;
+      const d = shown.invite || (await fromServer(_db.collection('invites').doc(p.k))).data();
+      if (!here(n)) return;
+      if (!SECRET.test(d?.pl)) throw Object.assign(new Error('invitation vide'), { code: 'not-found' });
+      shown.invite = d;
+      if (!known) return;   // refreshLink() reprend dès que le compte est connu
+      const name = linkText(d.name, 100) || 'Playlist', by = person(d.by);
+      if (rooms.has(d.pl)) { keepInvite(''); renderMessage(`« ${name} » est dans ta bibliothèque`, 'Tu fais déjà partie de cette playlist.', [['openroom', 'Ouvrir la playlist', true]]); return; }
+      renderMessage(`${by.n} t’invite dans « ${name} »`, 'À plusieurs, chacun ajoute, retire et déplace des titres.', []);
+      const box = view.querySelector('.sl-msg');
+      box.insertAdjacentHTML('afterbegin', face(0, by));
+      box.querySelector('.sl-btns').outerHTML = me
+        ? `<form novalidate><p>Les membres verront ton nom${myPhoto() ? ' et ta photo' : ''}. Jamais ton email.</p>${nameField('slJoinErr')}<div class="sl-btns"><button type="submit" class="sl-btn cta">Rejoindre la playlist</button><button type="button" class="sl-btn" data-link-act="decline">Non merci</button></div></form>`
+        : '<p>Il te faut un compte SEVENZ pour participer.</p><div class="sl-btns"><button type="button" class="sl-btn cta" data-link-act="login">Se connecter ou créer un compte</button><button type="button" class="sl-btn" data-link-act="decline">Non merci</button></div>';
+      focusTitle();
+    } catch (e) {
+      if (!here(n)) return;
+      if (gone(e)) { keepInvite(''); renderMessage('Cette invitation ne marche plus', 'Elle a expiré ou a été annulée. Demande un nouveau lien.', [['home', 'Aller à l’accueil', true]]); }
+      else { console.warn('[Partage]', e); renderMessage('Invitation indisponible', whyNot(e), [['retry', 'Réessayer', true], ['home', 'Aller à l’accueil']]); }
+    }
+  }
+  view.addEventListener('submit', ev => {
+    ev.preventDefault();
+    const form = ev.target, who = readName(form), { k, invite } = shown;
+    if (who) working(form, async () => {
+      const F = firebase.firestore, ref = docOf(invite.pl);
+      try {
+        await send(tx => {
+          tx.update(ref, 'memberIds', F.FieldValue.arrayUnion(me), new F.FieldPath('members', me), who);
+          tx.set(ref.collection('joins').doc(me), { token: k });
+        });
+      } catch (e) {
+        if (!gone(e)) throw e;
+        keepInvite('');
+        renderMessage('Impossible de rejoindre cette playlist', `Le lien ne marche plus, ou elle compte déjà ${MAX_PEOPLE} membres.`, [['home', 'Aller à l’accueil', true]]);
+        return;
+      }
+      keepInvite('');
+      for (let i = 0; i < 40 && !rooms.has(invite.pl); i++) { listen(); await new Promise(r => setTimeout(r, 250)); }
+      haptic('success');
+      if (rooms.has(invite.pl)) { openPlaylist(invite.pl); showToast('Tu fais partie de la playlist'); }
+      else showToast('C’est fait. La playlist arrive dans ta bibliothèque.');
+    });
+  });
+  /** L'état du compte ou des playlists a changé : la page d'invitation en dépend. */
+  function refreshLink() {
+    if (_currentView() !== 'lien' || shown?.route !== 'invitation' || view.querySelector('form [disabled]')) return;
+    if (view.querySelector('form') && me && !rooms.has(shown.invite?.pl)) return;   // en train d'écrire son nom
+    seq++; showInvite(shown);
+  }
+
+  /* ════ OUVRIR UN LIEN ════ */
+  function openLink(l) {
+    leaveGate();
+    dismissNowPlayingOverlay();
+    if (l.route === 'album') navigateTo('album', l.id ? { id: l.id } : { artist: l.a || '', name: l.n });
+    else if (l.route === 'artiste') navigateTo('artist', { name: l.n });
+    else navigateTo('lien', l);
+  }
+
+  /* ── Première connexion ──
+     Quelqu'un qui n'a jamais ouvert l'app doit voir ce qu'on lui envoie : ni la connexion ni le choix
+     d'artistes ne passent devant. Rien n'est coché à sa place : l'accueil habituel revient au
+     prochain lancement sans lien. */
+  let visit = false, _startupDone = false;
+  window.spLinkVisit = () => visit;
+  function leaveGate() {
+    visit = true;
+    if (_authForced) closeAuthModal(true);
+    window.closeArtistPicker?.(true);
+  }
+  // Seule la porte du démarrage est sautée : ensuite, tout ce que la personne demande s'ouvre.
+  // Compte déjà connecté à l'arrivée : son choix d'artistes, posé une fois le compte lu, attend aussi.
+  let atStart = null;
+  const { openAuthModal: ownAuth, askArtists: ownAsk, resolveStartupGate: startGate } = window;
+  window.openAuthModal = (...a) => (visit && !_startupDone && a[0] === true ? undefined : ownAuth(...a));
+  window.askArtists = (uid, account) => (visit && (!_startupDone || (uid && uid === atStart)) ? undefined : ownAsk(uid, account));
+  window.resolveStartupGate = user => {
+    if (!_startupDone) atStart = user?.uid || null;
+    startGate(user);
+    if (document.readyState !== 'loading') _startupDone = true;   // sinon la porte se rejoue une fois la page prête
+  };
+
+  /* ── Arrivée ── */
+  // Une connexion Google recharge la page : l'invitation en attente se rouvre.
+  const waiting = () => (pendingInvite() ? { route: 'invitation', k: pendingInvite() } : null);
+  const first = (window.Capacitor?.isNativePlatform?.() ? null : readLink(location.href)) || waiting();
+  if (first) {
+    visit = true;
+    history.replaceState(history.state, '', '/');   // recharger la page ramène à l'accueil
+    const go = () => openLink(first);
+    document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', go) : go();
+  }
+  // Nouveau compte : le choix d'artistes passe d'abord, puis l'invitation revient.
+  const welcome = document.getElementById('artistPicker');
+  let welcoming = false;
+  new MutationObserver(() => {
+    const done = welcoming && welcome.hidden;
+    welcoming = !welcome.hidden;
+    if (done && waiting()) setTimeout(() => openLink(waiting()));
+  }).observe(welcome, { attributes: true, attributeFilter: ['hidden'] });
+
+  /* ── Playlists à plusieurs : départ ── */
+  restore();
+  if (rooms.size) { S.playlists = list; repaint(); }
+  _auth?.onAuthStateChanged(setUser);
+
+  // App Android : le lien arrive par l'App Link, au lancement ou app déjà ouverte.
+  (function listen(tries) {
+    if (!window.Capacitor?.isNativePlatform?.()) return;
+    const App = window.Capacitor.Plugins?.App;
+    if (!App?.addListener) { if (tries < 40) setTimeout(listen, 250, tries + 1); return; }
+    const open = d => { const l = String(d?.url || '').startsWith(ORIGIN + '/') && readLink(d.url); if (l) openLink(l); };
+    App.addListener('appUrlOpen', open);
+    App.getLaunchUrl().then(open).catch(() => {});
+  })(0);
+})();
+</script>
+<!-- fin sp-partage -->
 </body>
 </html>

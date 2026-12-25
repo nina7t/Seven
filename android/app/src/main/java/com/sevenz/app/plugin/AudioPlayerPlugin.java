@@ -351,6 +351,19 @@ public class AudioPlayerPlugin extends Plugin {
         if (instance == this) instance = null;
     }
 
+    /** Menu « Partager » du téléphone (la page web n'y a pas accès sur Android). */
+    @PluginMethod
+    public void shareText(PluginCall call) {
+        String text = call.getString("text", "");
+        if (text == null || text.isEmpty()) { call.reject("Rien à partager"); return; }
+        Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, call.getString("title", ""));
+        try {
+            getActivity().startActivity(Intent.createChooser(send, null));
+            call.resolve();
+        } catch (Exception e) { call.reject("Partage indisponible", e); }
+    }
+
     @PluginMethod
     public void openAudioSettings(PluginCall call) {
         try {

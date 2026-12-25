@@ -17708,7 +17708,13 @@ function _shareLink(title, text, url) {
       .then(() => showToast('Lien copié dans le presse-papier'))
       .catch(() => showToast('Impossible de copier', 'error'));
   };
-  if (!navigator.share) { copy(); return; }
+  if (!navigator.share) {
+    // La page web d'une app Android n'a pas navigator.share : le menu du téléphone est ouvert par le plugin.
+    const native = window.Capacitor?.PluginHeaders?.some(h => h.name === 'AudioPlayerPlugin' && h.methods?.some(m => m.name === 'shareText'));
+    if (native) window.Capacitor.Plugins.AudioPlayerPlugin.shareText({ title, text: url ? `${text}\n${url}` : text }).catch(copy);
+    else copy();
+    return;
+  }
   navigator.share(url ? { title, text, url } : { title, text })
     .catch(err => { if (err?.name !== 'AbortError') copy(); });
 }
@@ -18959,13 +18965,15 @@ function syncToCloud() {
   _syncTimer = setTimeout(() => {
     const playlistsWithoutCovers = S.playlists.filter(p => !p.collab).map(p => { const c={...p}; delete c.coverImage; return c; });
     const albums = _albumsCloudUid === _currentUser.uid ? S.savedAlbums : null;
-    _db.collection('users').doc(_currentUser.uid).set({
+    // JSON : retire les champs `undefined`. Firestore les refuse, et l'erreur bloquait toute la
+    // synchronisation du compte jusqu'au redémarrage de l'app.
+    _db.collection('users').doc(_currentUser.uid).set(JSON.parse(JSON.stringify({
       playlists: playlistsWithoutCovers,
       favorites: S.favorites,
       ...(albums ? { savedAlbums: albums } : {}),
       updatedAt: Date.now()
     // merge : le même document porte le profil (bio, photo) — un set() nu l'effaçait.
-    }, { merge: true })
+    })), { merge: true })
       .then(() => { if (albums && albums === S.savedAlbums) setAlbumsDirty(false); })
       .catch(e => { console.error('syncToCloud:', e); showToast('Synchronisation impossible : ' + (e.code || e.message), 'error'); })
       .finally(() => { _syncPending = false; });

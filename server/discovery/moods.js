@@ -74,6 +74,8 @@ function normalizeMoodTrack(t, source) {
     duration: t.duration || null,
     image: t.album?.cover_big || t.album?.cover_medium || t.album?.cover || null,
     normalizedKey: trackTitleKey(t.title, t.artist.name),
+    deezerId: t.id ? String(t.id) : null,   // retrouve le tempo mesuré (bpm.js)
+    rank: t.rank || null,                   // écoutes sur Deezer, pour « moins connu »
     source
   };
 }

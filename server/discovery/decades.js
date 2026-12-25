@@ -42,6 +42,7 @@ function normalizeTrack(t) {
     bpm: null,
     duration: t.duration || null,
     ids: { deezer: String(t.id) },
+    rank: t.rank || null,
     image: t.album?.cover_xl || t.album?.cover_big || t.album?.cover || null,
     tags: [],
     score: null,

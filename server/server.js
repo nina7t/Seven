@@ -220,6 +220,9 @@ app.use('/api/genres', rateLimit, require('./discovery/routes/genres'));
 // Mix personnels de l'accueil (Mix, Daily Mix, This Is)
 app.use('/api/mixes', rateLimit, require('./discovery/routes/mixes'));
 
+// Demander à l'app : une phrase → des critères → une liste (sans IA, texte non gardé)
+app.use('/api/ask', rateLimit, require('./discovery/routes/ask'));
+
 // Route de santé avec monitoring quota
 app.get('/api/health', (req, res) => {
   // Reset quota si nouveau jour

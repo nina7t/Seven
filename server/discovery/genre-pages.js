@@ -257,4 +257,10 @@ async function getGenrePage(id) {
   return pending.get(genre.id);
 }
 
-module.exports = { PAGES, getGenrePage, topArtists, pickNewAlbums, addPhotos };
+// Sélections qui débordent de leur genre : un titre sur cinq ou plus y est d'un artiste d'un autre genre
+// (relevé du 25/12/2026). Justes sur la page, elles mettraient du R&B dans une demande de rap français.
+const MIXED = new Set([949523665, 3830830902, 13134487943, 12866201461, 759282441, 943229685, 10153594502, 11278829844, 12934487663, 761604441, 1370747195, 12993355223, 7576032782]);
+/** Sélections de la page d'un genre, en plus de celles de sa radio : pour les demandes étroites. */
+const pageSources = id => (id === 'rap' ? ['rap-fr', 'rap-us'] : [id]).flatMap(g => (PAGES[g] ? [...PAGES[g].moments, ...PAGES[g].icons.map(i => i[0])] : [])).filter(p => !MIXED.has(p));
+
+module.exports = { PAGES, pageSources, getGenrePage, topArtists, pickNewAlbums, addPhotos };

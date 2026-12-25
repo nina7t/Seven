@@ -3698,7 +3698,7 @@ const Shelf = (() => {
   const LIB = ['sevenz_playlists', 'sevenz_favs', 'sevenz_saved_albums', 'sevenz_lib_sync'];
   const KEEP = ['sevenz_covers', 'sevenz_history', 'sevenz_stats', 'sevenz_wrap_seeded', 'sevenz_albums_hidden', 'sevenz_library_pinned',
     'sevenz_recent_ctx', 'sevenz_recent_v2', 'sevenz_recent_searches', 'sevenz_player_state', 'sevenz_disliked', 'sevenz_smart_no',
-    'sevenz_profile_excluded', 'sevenz_decades_seen', 'sevenz_dl_auto', 'sevenz_dl_albums_v1'];
+    'sevenz_profile_excluded', 'sevenz_decades_seen', 'sevenz_dl_auto', 'sevenz_dl_albums_v1', 'sevenz_run'];
   // Refaits tout seuls à partir du compte et des goûts, ou propres à la session.
   const DROP = ['sevenz_albums_dirty', 'sevenz_profile_pl', 'sevenz_mixes', 'sevenz_daily', 'sevenz_mix_tastes', 'sevenz_news', 'sevenz_radar',
     'sevenz_moods', 'sevenz_liked_tags', 'sevenz_wrap_pics', 'sevenz_onboarded', 'sevenz_guest', 'sevenz_lib_uid'];
@@ -11055,6 +11055,7 @@ function renderSearchExplore(){
     const tile=(i,open,label,pic)=>`<button class="explore-genre-card" style="--tile:${SEARCH_GENRE_COLORS[i%SEARCH_GENRE_COLORS.length]}" onclick="${open}"><span>${esc(label)}</span><img class="egc-art" src="${esc(dzImg(pic,250))}" alt="" loading="lazy" onerror="this.remove()"></button>`;
     grid.innerHTML=(serverHas('genres/pages')?GENRE_RADIOS.map((g,i)=>tile(i,`openGenre('${g.id}')`,g.label,g.pic)).join('')
       :SEARCH_GENRES.map(([name,query,artist],i)=>`<button class="explore-genre-card" style="--tile:${SEARCH_GENRE_COLORS[i%SEARCH_GENRE_COLORS.length]}" data-artist="${esc(artist)}" onclick="runExploreSearch(decodeURIComponent('${encodeURIComponent(query)}'))"><span>${esc(name)}</span><img class="egc-art" alt="" hidden></button>`).join(''))
+      +(window.runTile?.()||'')
       // Les ambiances suivent les genres, dans la même palette d'aplats.
       +(moodsReady()?MOODS:[]).map((m,i)=>tile(i+3,`openMood('${m.id}')`,m.label,m.pic)).join('');
     hydrateGenrePhotos(grid);
@@ -24891,9 +24892,54 @@ paintShuffle();
 .sd-range input:focus-visible::-moz-range-thumb { outline: 2px solid var(--c-accent); outline-offset: 3px; }
 .sd-go { height: 48px; padding: 0 24px; border: 0; border-radius: var(--r-pill); background: var(--c-accent); color: var(--on-accent); font: 700 16px/1 var(--font); }
 
+/* Courir. Observé chez Spotify (Running Mode, captures de presse de 09/2026) : grand nombre centré
+   sur une règle graduée qui défile sous un repère vert, puces des séances et des genres, blanches une
+   fois choisies, séance dessinée en barres (effort haut et rouge, récupération basse et verte), curseur
+   « ma musique / nouveautés », bouton vert pleine largeur. Choix SEVENZ : tout sur une seule page au
+   lieu d'une feuille par réglage, et les titres rangés par phase dans la liste. */
+.sd-run { padding-bottom: 8px; }
+.sd-run fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.sd-run > :is(fieldset, .sd-dial) { margin-top: 32px; }
+.sd-run :is(legend, .sd-label) { display: block; margin: 0 0 10px; padding: 0; font: 700 18px/1.25 var(--font); text-align: left; }
+.sd-pick { display: flex; gap: 6px; margin: 0 -16px; padding: 4px 16px; overflow-x: auto; scrollbar-width: none; }
+.sd-pick::-webkit-scrollbar { display: none; }
+.sd-pick label { position: relative; flex: none; }
+.sd-pick label::after { content: ''; position: absolute; inset: -6px -4px; }
+.sd-pick input, .sd-dial input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+.sd-pick .pl-chip { padding: 0 12px; }
+.sd-pick input:checked + .pl-chip { background: var(--c-text); color: #000; }
+.sd-pick input:focus-visible + .pl-chip, .sd-dial input:focus-visible ~ .sd-ruler { outline: 2px solid var(--c-text); outline-offset: 2px; }
+/* [observé] barres étroites, centrées, aussi espacées que larges. */
+.sd-bars { display: flex; align-items: flex-end; justify-content: center; gap: min(14px, 50% / var(--n)); height: 72px; margin-top: 20px; }
+.sd-bars i { flex: 0 1 14px; min-width: 0; height: calc(var(--h) * 1%); border-radius: 3px; background: #F0533F; }
+.sd-bars i.easy { background: var(--c-accent); }
+.sd-hint { margin: 12px 0 0; font-size: var(--fs-small); line-height: 1.45; color: var(--c-text-subdued); }
+.sd-dial { position: relative; text-align: center; }
+[data-run-type] .sd-hint { text-align: center; text-wrap: balance; }
+.sd-dial output { display: block; font: 800 40px/1 var(--font); font-variant-numeric: tabular-nums; }
+.sd-dial .sd-unit { display: block; margin-top: 4px; font-size: var(--fs-small); color: var(--c-text-subdued); }
+.sd-ruler { position: relative; display: flex; height: 56px; margin: 10px -16px 0; padding: 0 calc(50% + 8px); overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-mask-image: linear-gradient(90deg, transparent, #000 28%, #000 72%, transparent); mask-image: linear-gradient(90deg, transparent, #000 28%, #000 72%, transparent); }
+.sd-ruler::-webkit-scrollbar { display: none; }
+.sd-ruler b { position: relative; flex: none; width: 16px; height: 44px; scroll-snap-align: center; font: 500 12px/1 var(--font); color: var(--c-text-subdued); }
+.sd-ruler b::before { content: ''; position: absolute; top: 10px; left: 7px; width: 2px; height: 14px; background: rgba(255, 255, 255, .4); }
+.sd-ruler b[data-n]::before { background: var(--c-text); }
+.sd-ruler b[data-n]::after { content: attr(data-n); position: absolute; top: 32px; left: 50%; transform: translateX(-50%); }
+.sd-dial .sd-mark { position: absolute; left: 50%; bottom: 50px; width: 0; height: 0; margin-left: -5px; border: 5px solid transparent; border-bottom: 0; border-top: 7px solid var(--c-accent); }
+.sd-taste { margin-top: 16px; }
+.sd-taste input { display: block; width: 100%; height: 44px; margin: 0; accent-color: var(--c-text); }
+.sd-taste div { display: flex; justify-content: space-between; font-size: var(--fs-small); color: var(--c-text-subdued); }
+.sd-run .sd-go { width: 100%; margin-top: 28px; }
+.sd-run-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.sd-phase { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 24px 12px 4px 0; font: 700 16px/1.25 var(--font); }
+.sd-phase span { flex: none; font: 500 var(--fs-small)/1.25 var(--font); color: var(--c-text-subdued); font-variant-numeric: tabular-nums; }
+.sd-phase:first-child { margin-top: 8px; }
+/* Tuile de l'onglet Recherche : les barres d'une séance à la place d'une photo. */
+#searchExplore .explore-genre-card .egc-run { top: auto; left: auto; right: 12px; bottom: 0; display: flex; align-items: flex-end; gap: 7px; width: 63px; max-width: none; height: 64px; }
+.egc-run i { flex: 1; height: calc(var(--h) * 1%); border-radius: 2px 2px 0 0; background: #fff; }
+
 .main[data-view="ask"] { background: var(--bg-primary); }
 @media (max-width: 768px) { .main[data-view="ask"] .topbar { display: none; } }
-@media (min-width: 769px) { .sd-home { padding: 0 0 24px; } .sd-wrap > :is(.sd-form, .sd-ideas, .sd-tempo), .sd-home .sd-form { max-width: 560px; } }
+@media (min-width: 769px) { .sd-home { padding: 0 0 24px; } .sd-wrap > :is(.sd-form, .sd-ideas, .sd-tempo, .sd-run, .sd-bars), .sd-home .sd-form { max-width: 560px; } }
 </style>
 <script id="sp-demande-js">
 /* DEMANDER À L'APP : une phrase → des critères affichés et retirables → une liste.
@@ -24901,7 +24947,7 @@ paintShuffle();
    que vers /api/ask, qui ne le garde pas : ni mesure anonyme, ni stockage, ni historique
    de navigation (la page est retrouvée par un numéro). Globales : homeAskField, showAskView. */
 (() => {
-  const CONFIG_KEY = 'sevenz_ask';      // { bpm: { min, max } | null, styles } : ce que le serveur sait faire
+  const CONFIG_KEY = 'sevenz_ask';      // { bpm: { min, max } | null, styles, run } : ce que le serveur sait faire
   const MAX_ANSWERS = 8;
   const LAUNCH = Date.now().toString(36);   // la source d'une écoute reprise ne doit pas ouvrir une autre demande
   const DEFAULT_RANGE = [100, 125];
@@ -24927,11 +24973,14 @@ paintShuffle();
       if (!res.ok && res.status !== 404) return;
       const d = res.ok ? await res.json() : null;
       const first = !ready();
-      config = d?.ask ? { bpm: d.bpm || null, styles: d.styles || [] } : null;
+      config = d?.ask ? { bpm: d.bpm || null, styles: d.styles || [], run: d.run || null } : null;
       if (config) localStorage.setItem(CONFIG_KEY, JSON.stringify(config)); else localStorage.removeItem(CONFIG_KEY);
       // Première fois : le champ entre à sa place si l'accueil n'a pas encore été touché.
       if (first && ready() && !touched) document.querySelectorAll('#homeExtras .sd-slot').forEach(el => { el.innerHTML = fieldHtml('home'); });
       if (!ready()) document.querySelectorAll('.sd-slot').forEach(el => { el.innerHTML = ''; });
+      // Grille de Recherche déjà dessinée sans la tuile : elle le sera à la prochaine ouverture.
+      const grid = document.getElementById('searchGenreGrid');
+      if (grid && !!grid.querySelector('.egc-run') !== !!config?.run && _currentView() !== 'search') grid.replaceChildren();
     } catch (e) { console.warn('[demande]', e.message); }
   }
   let touched = false;
@@ -24978,7 +25027,8 @@ paintShuffle();
       <div class="sd-ideas"><h2 class="sd-h2">Des idées</h2>
       ${ideas().map(t => `<button type="button" class="sd-idea" data-ask-idea="${esc(t)}"><span>${esc(t)}</span><i class="ti ti-arrow-right" aria-hidden="true"></i></button>`).join('')}</div>
       ${config.bpm ? `<div class="sd-tempo"><h2 class="sd-h2">Par tempo</h2>
-        <button type="button" class="sd-idea" data-ask-act="tempo"><span>Choisir un genre et une plage de bpm</span><i class="ti ti-chevron-right" aria-hidden="true"></i></button></div>` : ''}
+        <button type="button" class="sd-idea" data-ask-act="tempo"><span>Choisir un genre et une plage de bpm</span><i class="ti ti-chevron-right" aria-hidden="true"></i></button>
+        ${config.run ? '<button type="button" class="sd-idea" data-ask-act="run"><span>Préparer une séance de course</span><i class="ti ti-chevron-right" aria-hidden="true"></i></button>' : ''}</div>` : ''}
     </div>`;
   }
   function renderTempo() {
@@ -24997,6 +25047,92 @@ paintShuffle();
       </form></div>`;
     paintRange();
   }
+  /* ── Courir : réglages ── */
+  const RUN_KEY = 'sevenz_run';         // derniers réglages, repris à la séance suivante
+  const STEP = 5;                       // [observé] règle de Spotify graduée de 5 en 5
+  const RUNS = {
+    steady: { label: 'Régulière', title: 'Course régulière', hint: 'Le même rythme entre l’échauffement et le retour au calme.', bars: [45, 100, 100, 100, 100, 100, 100, 100, 45] },
+    tapered: { label: 'Dégressive', title: 'Course dégressive', hint: 'Un départ soutenu, puis une allure de plus en plus souple.', bars: [45, 100, 100, 100, 85, 85, 70, 70, 45] },
+    pyramid: { label: 'Pyramide', title: 'Course en pyramide', hint: 'Le rythme monte jusqu’au milieu, puis redescend.', bars: [45, 60, 72, 86, 100, 86, 72, 60, 45] },
+    intervals: { label: 'Fractionné', title: 'Course en fractionné', hint: 'Efforts et récupérations en alternance.', bars: [45, 100, 40, 100, 40, 100, 40, 100, 45] }
+  };
+  const barsHtml = bars => `<div class="sd-bars" style="--n:${bars.length}" aria-hidden="true">${bars.map(b => `<i${b.easy ? ' class="easy"' : ''} style="--h:${b.h}"></i>`).join('')}</div>`;
+  const typeBars = type => barsHtml(RUNS[type].bars.map(h => ({ h, easy: h < 50 })));
+  const runTypes = () => Object.keys(RUNS).filter(t => config.run.types[t]);
+  function dialHtml(name, label, unit, { min, max }, value) {
+    const ticks = [];
+    for (let v = min; v <= max; v += STEP) ticks.push(`<b${v % 10 ? '' : ` data-n="${v}"`}></b>`);
+    return `<div class="sd-dial"><span class="sd-label">${label}</span>
+      <output aria-hidden="true">${value}</output><span class="sd-unit" aria-hidden="true">${unit}</span>
+      <input type="range" name="${name}" min="${min}" max="${max}" step="${STEP}" value="${value}" aria-label="${label}" aria-valuetext="${value} ${unit}" data-unit="${unit}">
+      <div class="sd-ruler" aria-hidden="true">${ticks.join('')}</div><i class="sd-mark" aria-hidden="true"></i></div>`;
+  }
+  function renderRun() {
+    view.removeAttribute('aria-busy');
+    const { minutes, bpm, genres } = config.run, last = lsParse(RUN_KEY, {}) || {};
+    const near = (v, r, d) => Math.min(Math.max(Math.round((Number(v) || d) / STEP) * STEP, r.min), r.max);
+    const type = runTypes().includes(last.type) ? last.type : runTypes()[0];
+    const picked = genres.map(g => g.id).filter(id => Array.isArray(last.genres) && last.genres.includes(id));
+    const pick = (name, value, label, on, kind = 'radio') => `<label><input type="${kind}" name="${name}" value="${esc(value)}"${on ? ' checked' : ''}><span class="pl-chip">${esc(label)}</span></label>`;
+    view.innerHTML = `${back('')}<div class="sd-wrap">
+      <h1 class="sd-title">Courir</h1>
+      <p class="sd-lead" style="margin-bottom:0">Une playlist au rythme de ta séance.</p>
+      <form class="sd-run" data-ask-form="run">
+        <fieldset><legend>Séance</legend><div class="sd-pick">${runTypes().map(t => pick('type', t, RUNS[t].label, t === type)).join('')}</div>
+          <div data-run-type></div></fieldset>
+        ${dialHtml('minutes', 'Durée', 'minutes', minutes, near(last.minutes, minutes, 30))}
+        ${dialHtml('bpm', 'Rythme', 'bpm', bpm, near(last.bpm, bpm, 160))}
+        <p class="sd-hint">Le rythme du moment le plus soutenu. L’échauffement et le retour au calme sont plus lents.</p>
+        <fieldset><legend>Musique</legend><div class="sd-pick">${pick('genres', '', 'Tous les genres', !picked.length, 'checkbox')}${genres.map(g => pick('genres', g.id, g.label, picked.includes(g.id), 'checkbox')).join('')}</div>
+          <p class="sd-hint">Tu peux choisir plusieurs genres.</p>
+          <div class="sd-taste"><input type="range" name="discovery" min="0" max="4" step="1" value="${[0, 1, 2, 3, 4].includes(last.discovery) ? last.discovery : 2}" aria-label="De ma musique aux découvertes">
+            <div aria-hidden="true"><span>Surtout mes artistes</span><span>Surtout des découvertes</span></div></div></fieldset>
+        <button type="submit" class="sd-go">Créer la séance</button>
+      </form></div>`;
+    view.querySelectorAll('.sd-dial').forEach(bindDial);
+    paintType();
+    // Une puce choisie la dernière fois peut être hors de l'écran.
+    view.querySelectorAll('.sd-pick input:checked').forEach(i => { const p = i.closest('.sd-pick'), l = i.parentElement; p.scrollLeft = l.offsetLeft - (p.clientWidth - l.offsetWidth) / 2; });
+  }
+  const tickAt = input => (input.value - input.min) / STEP;
+  /** La règle défile sous le repère ; le champ caché sert au clavier et aux lecteurs d'écran. */
+  function bindDial(dial) {
+    const input = dial.querySelector('input'), ruler = dial.querySelector('.sd-ruler');
+    const width = ruler.firstElementChild.offsetWidth;
+    ruler.scrollLeft = tickAt(input) * width;
+    ruler.addEventListener('scroll', () => {
+      const i = Math.min(Math.max(Math.round(ruler.scrollLeft / width), 0), ruler.childElementCount - 1);
+      if (i !== tickAt(input)) { input.value = Number(input.min) + i * STEP; paintDial(input); }
+    }, { passive: true });
+    ruler.addEventListener('scrollend', keepMinimum);
+  }
+  function paintDial(input) {
+    input.parentElement.querySelector('output').textContent = input.value;
+    input.setAttribute('aria-valuetext', `${input.value} ${input.dataset.unit}`);
+  }
+  function moveDial(input) {
+    paintDial(input);
+    const ruler = input.parentElement.querySelector('.sd-ruler');
+    ruler.scrollLeft = tickAt(input) * ruler.firstElementChild.offsetWidth;
+  }
+  /** Une pyramide ne tient pas en dix minutes : la durée remonte au minimum de la séance choisie. */
+  function keepMinimum() {
+    const form = view.querySelector('.sd-run'), least = form && config.run.types[form.elements.type.value];
+    if (form && Number(form.elements.minutes.value) < least) { form.elements.minutes.value = least; moveDial(form.elements.minutes); }
+  }
+  /** « Tous les genres » et les genres précis s'excluent. */
+  function pickGenre(box) {
+    const [all, ...some] = view.querySelectorAll('[name="genres"]');
+    if (box === all) some.forEach(b => { b.checked = false; });
+    all.checked = !some.some(b => b.checked);
+  }
+  function paintType() {
+    const type = view.querySelector('.sd-run').elements.type.value, least = config.run.types[type];
+    view.querySelector('[data-run-type]').innerHTML = `${typeBars(type)}<p class="sd-hint">${RUNS[type].hint}${least > config.run.minutes.min ? ` ${least} minutes au moins.` : ''}</p>`;
+    keepMinimum();
+  }
+  window.runTile = () => (config?.run ? `<button class="explore-genre-card" style="--tile:#E13300" onclick="navigateTo('ask',{mode:'run'})"><span>Courir</span><span class="egc-run" aria-hidden="true">${RUNS.pyramid.bars.filter((_, i) => i % 2 === 0).map(h => `<i style="--h:${h}"></i>`).join('')}</span></button>` : '');
+
   /** Les deux bornes se poussent au lieu de se croiser. */
   function paintRange(moved) {
     const box = view.querySelector('.sd-range');
@@ -25026,7 +25162,39 @@ paintShuffle();
     if (a.same) lines.push('<p>La liste n’a pas changé.</p>');
     return `<div class="sd-notes" role="status">${lines.join('')}</div>`;
   }
+  const bpmText = t => (t.tempo && t.tempo !== t.bpm ? `2 × ${t.bpm} bpm` : `${t.bpm} bpm`);
+  const rowHtml = (t, i) => `
+        <div class="rp-row" data-ask-row="${i}" role="button" tabindex="0">
+          <div class="rp-row-thumb"><img src="${esc(dzImg(t.thumb, 250))}" alt="" loading="lazy" onerror="this.remove()"></div>
+          <div class="rp-row-info"><div class="rp-row-title">${esc(t.title || '')}</div><div class="rp-row-artist">${artistLinkInline(t.channel)}</div>${t.why ? `<div class="sd-why">${esc(t.why)}</div>` : ''}</div>
+          ${t.bpm ? `<span class="sd-bpm">${bpmText(t)}</span>` : ''}
+          ${trackMenuBtn(t, { context: 'mix', index: i })}
+        </div>`;
+  /** Une séance : une barre par titre, puis les titres rangés par phase. */
+  function renderSession(a) {
+    view.removeAttribute('aria-busy');
+    const tracks = a.shown = playable(a), top = a.run.bpm;
+    const long = i => tracks.reduce((n, t) => n + (t.phase === i ? t.duration || 0 : 0), 0);
+    const heading = i => `<h2 class="sd-phase">${esc(a.phases[i].label)}<span>${a.phases[i].bpm} bpm · ${Math.round(long(i) / 60)} min</span></h2>`;
+    view.innerHTML = `
+      <div class="rp-sticky"><button class="rp-back" type="button" onclick="spaBack()" aria-label="Retour">${CHEVRON}</button>
+        <span class="rp-sticky-title">${esc(titleOf(a))}</span>${tracks.length ? '<button class="rp-play rp-play-sm" type="button" data-ask-act="play"></button>' : ''}</div>
+      ${back('')}<div class="sd-wrap">
+      <h1 class="sd-title" tabindex="-1">${esc(titleOf(a))}</h1>
+      ${barsHtml(tracks.map(t => a.phases[t.phase]).map(p => ({ h: 100 - (top - p.bpm) * 2.8, easy: !p.effort })))}
+      ${notesHtml(a)}
+      <div class="sd-run-acts"><button type="button" class="pl-chip" data-ask-act="run">Modifier la séance</button>
+        <button type="button" class="pl-chip" data-ask-act="again">D’autres titres</button></div>
+      </div>
+      ${tracks.length ? `<div class="rp-actions">
+        <div class="rp-actions-left"><button class="rp-icon" type="button" data-ask-act="save"></button><span class="rp-info">${[plural(tracks.length, 'titre'), radioDuration(tracks)].filter(Boolean).join(' · ')}</span></div>
+        <div class="rp-actions-right"><button class="rp-play" type="button" data-ask-act="play"></button></div></div>
+      <section class="rp-tracks">${tracks.map((t, i) => (t.phase !== tracks[i - 1]?.phase ? heading(t.phase) : '') + rowHtml(t, i)).join('')}</section>` : ''}`;
+    syncSave(a);
+    window.syncMixPlaying();
+  }
   function renderAnswer(a) {
+    if (a.phases) { renderSession(a); return; }
     view.removeAttribute('aria-busy');
     const tracks = a.shown = playable(a);
     const nothing = !a.understood.length;
@@ -25045,13 +25213,7 @@ paintShuffle();
         <div class="rp-actions-left"><button class="rp-icon" type="button" data-ask-act="save"></button><span class="rp-info">${[plural(tracks.length, 'titre'), radioDuration(tracks)].filter(Boolean).join(' · ')}</span></div>
         <div class="rp-actions-right"><button class="rp-icon" type="button" data-ask-act="shuffle" aria-label="Lecture aléatoire"><i class="ti ti-arrows-shuffle"></i></button>
           <button class="rp-play" type="button" data-ask-act="play"></button></div></div>
-      <section class="rp-tracks">${tracks.map((t, i) => `
-        <div class="rp-row" data-ask-row="${i}" role="button" tabindex="0">
-          <div class="rp-row-thumb"><img src="${esc(dzImg(t.thumb, 250))}" alt="" loading="lazy" onerror="this.remove()"></div>
-          <div class="rp-row-info"><div class="rp-row-title">${esc(t.title || '')}</div><div class="rp-row-artist">${artistLinkInline(t.channel)}</div>${t.why ? `<div class="sd-why">${esc(t.why)}</div>` : ''}</div>
-          ${t.bpm ? `<span class="sd-bpm">${t.bpm} bpm</span>` : ''}
-          ${trackMenuBtn(t, { context: 'mix', index: i })}
-        </div>`).join('')}</section>` : ''}`;
+      <section class="rp-tracks">${tracks.map(rowHtml).join('')}</section>` : ''}`;
     syncSave(a);
     window.syncMixPlaying();
   }
@@ -25073,16 +25235,17 @@ paintShuffle();
     bindSticky();
     shown = { id, mode };
     if (!ready()) { navigateTo('home'); return; }
-    if (id && answers.get(id)?.criteria) renderAnswer(answers.get(id));
+    if (id && answers.get(id)?.tracks) renderAnswer(answers.get(id));
     else if (id && answers.has(id)) renderWait('Un instant, je rassemble les titres.');
     else if (mode === 'tempo' && config.bpm) renderTempo();
+    else if (mode === 'run' && config.run) renderRun();
     else renderStart();
   };
 
   /* ── Demande ── */
   async function post(body) {
     const blockedList = lsParse('sevenz_blocked_artists', []);
-    const res = await fetchWithRetry(`${PROXY_URL}/ask`, {
+    const res = await fetchWithRetry(`${PROXY_URL}/ask${body.run ? '/run' : ''}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ...body,
@@ -25100,7 +25263,14 @@ paintShuffle();
   function toAnswer(d) {
     // Un titre liké a déjà son identifiant vidéo : il part sans attendre.
     const known = new Map(S.favorites.filter(t => t.id).map(t => [radioTrackKey({ channel: cleanArtistName(t.channel), title: t.title }), t.id]));
-    return { ...d, tracks: d.tracks.map(t => { const m = mapMoodTrack(t); return { ...m, id: known.get(m.normalizedKey) || null, bpm: t.bpm || null, why: t.reason || '' }; }) };
+    const toTrack = t => { const m = mapMoodTrack(t); return { ...m, id: known.get(m.normalizedKey) || null, bpm: t.bpm || null, tempo: t.tempo || null, why: t.reason || '' }; };
+    if (!d.phases) return { ...d, tracks: d.tracks.map(toTrack) };
+    const { type, genres, minutes, bpm } = d.run;
+    return {
+      ...d, missed: [], tracks: d.phases.flatMap((p, phase) => p.tracks.map(t => ({ ...toTrack(t), phase }))),
+      understood: [{ key: 'type', label: RUNS[type].title }, genres.length && { key: 'genres:', label: genres.map(id => config.run?.genres.find(g => g.id === id)?.label || id).join(', ') },
+        { key: 'length', label: `${minutes} min` }, { key: 'bpm', label: `${bpm} bpm` }].filter(Boolean)
+    };
   }
   /** Nouvelle demande : une page de plus, le bouton retour ramène à la précédente. */
   async function start(body) {
@@ -25124,6 +25294,25 @@ paintShuffle();
     } catch (e) {
       console.warn('[demande]', e.message);
       if (here() && mine === job) renderError(() => { renderWait('Un instant, je rassemble les titres.'); run(id, ++job, body); });
+    }
+  }
+  /** Même séance, autres titres : la page reste, la liste est remplacée. */
+  async function again(a) {
+    const id = shown.id, mine = ++job;
+    const here = () => _currentView() === 'ask' && shown.id === id && mine === job;
+    view.setAttribute('aria-busy', 'true');
+    try {
+      const next = toAnswer(await post({ run: a.run, recentKeys: a.tracks.map(t => t.normalizedKey) }));
+      answers.set(id, next);
+      if (!here()) return;
+      renderAnswer(next);
+      prewarmTracks(next.shown);
+      view.querySelector('.sd-title')?.focus({ preventScroll: true });
+    } catch (e) {
+      console.warn('[courir]', e.message);
+      if (!here()) return;
+      view.removeAttribute('aria-busy');
+      showToast('Impossible de changer les titres pour le moment, réessaie', 'error');
     }
   }
   /** Affinage ou puce retirée : même page, la liste est remplacée. */
@@ -25160,6 +25349,13 @@ paintShuffle();
       start({ previous: { genres: f.get('style') ? [f.get('style')] : [], bpm: { min: Number(f.get('min')), max: Number(f.get('max')) } } });
       return;
     }
+    if (kind === 'run') {
+      const f = new FormData(form);
+      const run = { type: f.get('type'), genres: f.getAll('genres').filter(Boolean), minutes: Number(f.get('minutes')), bpm: Number(f.get('bpm')), discovery: Number(f.get('discovery')) };
+      localStorage.setItem(RUN_KEY, JSON.stringify(run));
+      start({ run });
+      return;
+    }
     const input = form.elements.q, text = input.value.trim();
     // Champ vide de l'accueil : la page des idées.
     if (!text) { if (kind === 'home') navigateTo('ask', {}); else input.focus(); return; }
@@ -25168,13 +25364,25 @@ paintShuffle();
     if (kind === 'refine') refine({ text }, text);
     else { input.value = ''; start({ text }); }
   });
-  view.addEventListener('input', ev => { if (ev.target.type === 'range') paintRange(ev.target); });
+  view.addEventListener('input', ev => {
+    if (ev.target.closest('.sd-dial')) moveDial(ev.target);
+    else if (ev.target.closest('.sd-range')) paintRange(ev.target);
+  });
+  view.addEventListener('change', ev => {
+    if (ev.target.name === 'type') paintType();
+    else if (ev.target.name === 'genres') pickGenre(ev.target);
+    else if (ev.target.name === 'minutes') keepMinimum();
+  });
 
   /* ── Lecture et enregistrement ── */
   const current = () => answers.get(shown.id);
   const isQueue = a => !!S._askQueue && S.queue === S._askQueue.queue && S._askQueue.answer === a;
   function play(a, i) {
     if (!a?.shown?.[i]) return;
+    if (a.phases && S.shuffle) {
+      toggleShuffle(false);
+      showToast('Lecture aléatoire coupée, pour garder l’ordre de la séance');
+    }
     S.radioMode = false;
     S.queue = a.shown.slice();
     S._askQueue = { answer: a, queue: S.queue };
@@ -25210,7 +25418,11 @@ paintShuffle();
       if (a.understood.length === 1) { spaBack(); return; }   // plus aucun critère : plus de liste
       refine({ remove: drop });
     }
-    else if (act === 'tempo') navigateTo('ask', { mode: 'tempo' });
+    else if (act === 'tempo' || act === 'run') {
+      if (act === 'run' && a?.phases) localStorage.setItem(RUN_KEY, JSON.stringify(a.run));   // « Modifier » : cette séance-là, pas la dernière créée
+      navigateTo('ask', { mode: act });
+    }
+    else if (act === 'again' && a) again(a);
     else if (act === 'retry') view._retry?.();
     else if (act === 'save' && a) saveAnswer(a);
     else if (act === 'shuffle' && a) playListShuffled(a.shown, i => play(a, i));

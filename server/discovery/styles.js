@@ -93,7 +93,7 @@ const CONTEXTS = [
   { id: 'energie', label: 'Énergique', sources: [7421024704, 2532117644, 1936903262, 1924357302], taste: [], minBpm: 120 },
   { id: 'sport', label: 'Pour le sport', sources: [2153050122, 2532117644, 1936903262, 1924357302], taste: [], minBpm: 120 },
   // Cadence d'un footing : 140 à 185 pas par minute. Choix SEVENZ, le tempo demandé prime.
-  { id: 'courir', label: 'Pour courir', sources: [1358731495, 1459249921, 9160865322], taste: [], minBpm: 140, bpm: { min: 140, max: 185 } }
+  { id: 'courir', label: 'Pour courir', sources: [1358731495, 1459249921, 9160865322], taste: [], minBpm: 140, stride: true, bpm: { min: 140, max: 185 } }
 ];
 
 // Sélections datées d'un genre : sans elles, « rap des années 90 » n'aurait que les rares

@@ -3,7 +3,7 @@
 // et fournit les titres, bpm.js donne le tempo mesuré. Sans état serveur, comme les mix.
 // Chaque titre porte une raison vraie : la sélection ou l'artiste qui l'a fait entrer.
 const deezer = require('./providers/deezer');
-const { PAGES } = require('./genre-pages');
+const { PAGES, pageSources } = require('./genre-pages');
 const { GENRES } = require('./genres');
 const { findDecade, loadDecadePool } = require('./decades');
 const { loadPool, fetchRelated, likedWeights, weighTracks, normalizeMoodTrack, artistKey } = require('./moods');
@@ -87,15 +87,15 @@ function group(kind, id, label, tracks) {
   return { kind, id, label, tracks: tracks.map(toTrack).filter(playable), keys: new Set(tracks.map(t => t.normalizedKey)), artists };
 }
 
-/** `decades` : ajoute les sélections datées du genre, « rap des années 90 » en dépend. */
-async function loadGenre(id, decades = []) {
+/** `decades` : ajoute les sélections datées du genre, « rap des années 90 » en dépend. `wide` : toute la page du genre. */
+async function loadGenre(id, decades = [], wide = false) {
   const g = findStyle(id);
-  return group('genre', id, g.label, await loadPool({ ...g, sources: [...new Set([...g.sources, ...decades.flatMap(d => datedSources(id, d))])] }));
+  return group('genre', id, g.label, await loadPool({ ...g, sources: [...new Set([...g.sources, ...decades.flatMap(d => datedSources(id, d)), ...(wide ? pageSources(id) : [])])] }));
 }
 
 async function loadMood(id, crossed) {
   const c = findContext(id);
-  return { ...group('mood', id, c.label, await loadPool({ sources: [...c.sources, ...(crossed ? c.taste : [])] })), minBpm: c.minBpm || null };
+  return { ...group('mood', id, c.label, await loadPool({ sources: [...c.sources, ...(crossed ? c.taste : [])] })), minBpm: c.minBpm || null, stride: !!c.stride };
 }
 
 async function loadDecade(id, genres) {
@@ -112,11 +112,11 @@ const loadGeneral = moving => inBatches(GENRES.filter(g => (moving ? MOVING.incl
   group('genre', g.id, g.label, await loadPool({ ...g, sources: g.sources.slice(0, 1) })));
 
 /** Titres populaires des artistes les plus écoutés, pour « ce que j'aime ». */
-async function loadOwn(taste) {
+async function loadOwn(taste, each = 15) {
   const lists = await inBatches(taste.slice(0, OWN_ARTISTS), 4, async ({ name }) => {
     try {
       const a = await neighbours(name);
-      return a ? await topOf(a, 15) : [];
+      return a ? await topOf(a, each) : [];
     } catch (_) { return []; }
   });
   return group('own', 'own', '', lists.flat());
@@ -230,7 +230,7 @@ async function buildAsk(criteria, { taste = [], likedTracks = [], blockedArtists
   if (c.bpm && !tempo) notes.push('Je ne connais pas encore le tempo des titres : il n’est pas appliqué');
 
   const fresh = async id => group('genre', id, findStyle(id).label, await loadPool({ sources: dated(id).map(g => PAGES[g].fresh) }));
-  const genres = await list(c.genres, recent ? fresh : id => loadGenre(id, c.decades));
+  const genres = await list(c.genres, recent ? fresh : id => loadGenre(id, c.decades, !!tempo));   // un tempo précis écarte neuf titres sur dix
   const artistOr = mode => n => loadArtist(n, mode, recent, c.popularity).catch(e => { console.warn('[ask] artiste', e.message); notes.push(`Deezer n’a pas répondu pour ${n}`); return null; });
   const like = await list(c.like, artistOr('like'));
   const by = await list(c.by, artistOr('by'));
@@ -274,7 +274,9 @@ async function buildAsk(criteria, { taste = [], likedTracks = [], blockedArtists
   const inGenre = t => genres.find(g => g.keys.has(t.normalizedKey)) || genres.find(g => g.artists.has(artistKey(t.artist)));
   const inLike = t => like.find(g => g.near.has(artistKey(t.artist))) || like.find(g => g.wide.has(artistKey(t.artist)));
   const inBy = t => by.find(g => artistKey(g.name) === artistKey(t.artist));
-  const inMood = t => moods.find(g => g.keys.has(t.normalizedKey)) || moods.find(g => g.minBpm && (t.bpm ? t.bpm >= g.minBpm : !!tempo));   // tempo inconnu : écarté plus bas, et compté
+  const inMood = t => moods.find(g => g.keys.has(t.normalizedKey)) || moods.find(g => g.minBpm && (!t.bpm ? !!tempo : g.stride ? bpm.lively(t.deezerId) && !!bpm.tempoIn(t.deezerId, g.minBpm) : t.bpm >= g.minBpm));   // tempo inconnu : écarté plus bas, et compté
+  // « Pour courir » : même tirés d'une sélection de course, les titres mesurés trop calmes sortent.
+  const tooCalm = t => !!t.bpm && moods.some(m => m.stride) && bpm.energyOf(t.deezerId) !== null && !bpm.lively(t.deezerId);
   const inDecade = t => decades.find(g => g.keys.has(t.normalizedKey));
   const who = both => t => {
     if (by.length && inBy(t)) return true;
@@ -286,7 +288,7 @@ async function buildAsk(criteria, { taste = [], likedTracks = [], blockedArtists
   };
   const universe = uniqueSongs([...all.flatMap(g => g.tracks), ...(c.familiarity === 'known' ? likedPool(all, likedTracks) : [])])
     .map(t => ({ ...t, bpm: bpmFor(t) }))
-    .filter(t => allowed(t) && (!moods.length || inMood(t)) && (!decades.length || inDecade(t)));
+    .filter(t => allowed(t) && !tooCalm(t) && (!moods.length || inMood(t)) && (!decades.length || inDecade(t)));
   let pool = universe.filter(who(true));
   if (like.length && (moods.length || decades.length || genres.length) && pool.length < FEW * 2) {
     await inBatches(like, 1, widen);
@@ -301,8 +303,8 @@ async function buildAsk(criteria, { taste = [], likedTracks = [], blockedArtists
   if (tempo) {
     const timed = pool.filter(t => t.bpm);
     const unknown = pool.length - timed.length;
-    pool = timed.filter(t => bpm.near(t.bpm, tempo.min ?? P.BPM_MIN, tempo.max ?? P.BPM_MAX));
-    if (unknown > timed.length) notes.push(`Tempo connu pour ${timed.length} titres sur ${timed.length + unknown} : les autres sont écartés`);
+    pool = timed.map(t => ({ ...t, tempo: bpm.tempoIn(t.deezerId, tempo.min ?? P.BPM_MIN, tempo.max ?? P.BPM_MAX) })).filter(t => t.tempo);
+    if (unknown > timed.length) notes.push(`Tempo inconnu pour ${unknown} titres : ils sont écartés`);
   }
   if (c.popularity > 0) pool = byPopularity(pool, c.popularity);
   else if (c.popularity) {
@@ -331,6 +333,7 @@ async function buildAsk(criteria, { taste = [], likedTracks = [], blockedArtists
     if (cut.tracks.length === tracks.length && cut.total < c.minutes * 60 * 0.9) notes.push(`La liste s’arrête à ${Math.round(cut.total / 60)} min : ${tracks.length >= LIMIT ? `${LIMIT} titres au plus par demande` : 'pas assez de titres pour la durée demandée'}`);
     tracks = cut.tracks;
   }
+  if (tracks.some(t => t.tempo && t.tempo !== t.bpm)) notes.push('Certains titres battent deux fois moins vite, 80 bpm pour 160 : on y fait deux pas par temps');
   if (tracks.length < Math.min(FEW, limit) && !c.minutes) notes.push(tracks.length ? 'Peu de titres réunissent tous ces critères : retire une puce pour élargir' : 'Aucun titre ne réunit tous ces critères : retire une puce pour élargir');
 
   const reason = t => {
@@ -354,8 +357,8 @@ async function buildAsk(criteria, { taste = [], likedTracks = [], blockedArtists
   };
   return {
     tracks: tracks.map(t => ({ title: t.title, artist: t.artist, album: t.album, duration: t.duration, image: t.image, normalizedKey: t.normalizedKey,
-      familiar: heard.has(artistKey(t.artist)), deezerId: t.deezerId, bpm: t.bpm || null, reason: reason(t) })),
-    notes, total: pool.length, medianBpm: median(tracks.map(t => t.bpm).filter(Boolean))
+      familiar: heard.has(artistKey(t.artist)), deezerId: t.deezerId, bpm: t.bpm || null, tempo: t.tempo || t.bpm || null, reason: reason(t) })),
+    notes, total: pool.length, medianBpm: median(tracks.map(t => t.tempo || t.bpm).filter(Boolean))
   };
 }
 
@@ -381,4 +384,4 @@ async function ask({ text = '', previous = null, remove = null, median: before =
   return { ...answer, ...built, notes: [...answer.notes, ...built.notes] };
 }
 
-module.exports = { ask, readAsk, buildAsk, beyondHits, byPopularity, cutTo, draw, hasBpm, setBpm, LIMIT };
+module.exports = { ask, MOVING, loadOwn, readAsk, buildAsk, beyondHits, byPopularity, cutTo, draw, hasBpm, setBpm, LIMIT };

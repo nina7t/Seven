@@ -5,6 +5,7 @@ const { normalizeMoodTrack } = require('../moods');
 const P = require('../ask-parse');
 const A = require('../ask');
 const { STYLES, CONTEXTS, DATED, findStyle } = require('../styles');
+const { pageSources } = require('../genre-pages');
 
 const ARTISTS = ['Angèle', 'Stromae', 'Drake', 'Daft Punk', 'Zaho de Sagazan', 'Jungle', 'Simon & Garfunkel', 'PNL', '2Pac', 'Tame Impala', 'Les Rita Mitsouko', 'Booba', 'The Weeknd', 'Pop Smoke', 'Miles Davis', 'Christine and the Queens', 'A$AP Rocky'];
 const same = (a, b) => P.keyOf(a).replace(/\band\b|\s/g, '') === P.keyOf(b).replace(/\b(and|et)\b|\s/g, '');
@@ -190,13 +191,15 @@ describe('demander à l’app : données', () => {
 });
 
 describe('demander à l’app : choix des titres', () => {
+  const bpmOf = id => (Number(id) % 3 ? 100 + (Number(id) % 60) : null);
+  const TEMPO = { bpmOf, tempoIn: (id, lo, hi) => (bpmOf(id) >= lo && bpmOf(id) <= hi ? bpmOf(id) : null) };
   // Viviers fabriqués, posés en cache : aucun appel à Deezer.
-  const put = (genre, make) => findStyle(genre).sources.forEach((id, s) =>
+  const put = (genre, make) => [...findStyle(genre).sources, ...pageSources(genre)].forEach((id, s) =>
     cache.set('search', String(id), 'mood-playlist', Array.from({ length: 30 }, (_, i) => normalizeMoodTrack({ id: s * 1000 + i + 1, title: `T${s}-${i}`, rank: 1000 * (i + 1), duration: 200, artist: { name: make(s, i) } }, id))));
   before(() => {
     put('techno', (s, i) => `Techno ${s}-${i >> 1}`);
     put('grunge', (s, i) => (i < 6 ? 'Techno 0-1' : `Grunge ${i}`));
-    A.setBpm({ bpmOf: id => (Number(id) % 3 ? 100 + (Number(id) % 60) : null), near: (b, lo, hi) => b >= lo && b <= hi });
+    A.setBpm(TEMPO);
   });
   after(() => A.setBpm(null));
   const build = (c, o) => A.buildAsk(c, o);
@@ -209,10 +212,9 @@ describe('demander à l’app : choix des titres', () => {
   });
 
   it('sans fichier de tempos : le critère n’est pas appliqué, et c’est dit', async () => {
-    const stub = { bpmOf: id => (Number(id) % 3 ? 100 + (Number(id) % 60) : null), near: (b, lo, hi) => b >= lo && b <= hi };
     A.setBpm(null);
     const r = await build({ genres: ['techno'], bpm: { min: 110, max: 125 } });
-    A.setBpm(stub);
+    A.setBpm(TEMPO);
     assert.ok(r.tracks.length && r.tracks.every(t => t.bpm === null));
     assert.match(r.notes.join(), /tempo/);
   });

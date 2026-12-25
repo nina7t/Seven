@@ -4274,13 +4274,15 @@ body.kb-open .player { display: none !important; }
         <div class="detail-actions">
           <button class="play-big" id="likedPlayBtn" title="Lecture"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" style="display:block;width:1em;height:1em"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86a1 1 0 0 0-1.5.86Z"/></svg></button>
           <button class="ghost-btn" id="likedDownloadBtn" data-pl="liked" onclick="downloadPlaylistOffline('liked')"><i class="ti ti-circle-arrow-down"></i> Télécharger tout</button>
-          <button class="ghost-btn" id="likedShuffleBtn" onclick="toggleShuffle();tapFeedback()" aria-label="Lecture aléatoire" title="Lecture aléatoire"><i class="ti ti-arrows-shuffle"></i></button>
+          <button class="ghost-btn" id="likedShuffleBtn" onclick="toggleShuffle(smartEligible('liked'));tapFeedback()" aria-label="Lecture aléatoire" title="Lecture aléatoire"><i class="ti ti-arrows-shuffle"></i></button>
         </div>
         <div class="pl-chips" id="likedChips">
           <button class="pl-chip" onclick="openAddToPlaylistScreen('liked')"><i class="ti ti-plus"></i>Ajouter</button>
           <button class="pl-chip" onclick="likedSortSheet()"><i class="ti ti-arrows-sort"></i>Trier</button>
+          <button class="pl-chip" id="likedFilterBtn" onclick="likedFilterToggle()" aria-expanded="false" aria-controls="likedFilterBar" hidden><i class="ti ti-adjustments-horizontal"></i>Filtre</button>
         </div>
         <section class="tracklist" id="likedTracklist"></section>
+        <div id="likedFilterBar" role="group" aria-label="Filtrer les titres likés" hidden></div>
       </div>
 
       <!-- Stats d'écoute -->
@@ -4880,14 +4882,11 @@ function _plMetaFallback() {
   if (line && !line.querySelector('.pl-dur')) line.querySelectorAll('.pl-count').forEach(e => e.classList.remove('pl-count'));
 }
 function plShuffleToggle() {
-  toggleShuffle();
-  _plPaintShuffle();
+  toggleShuffle(smartEligible(S.currentPlaylistId));
   tapFeedback();
 }
 function _plPaintShuffle() {
-  const b = document.getElementById('detailShuffle'); if (!b) return;
-  b.classList.toggle('active', !!S.shuffle);
-  b.setAttribute('aria-pressed', S.shuffle ? 'true' : 'false');
+  paintShuffle();
 }
 
 // ── Puces de la page et pochette cliquable ─────────────────────────
@@ -5269,7 +5268,7 @@ async function plaTab(tab) {
   document.querySelectorAll('#cplAdd .pla-tab').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   const body = document.getElementById('cplAddBody'), plId = document.getElementById('cplAdd').dataset.pl;
   body.scrollTop = 0;
-  if (tab === 'liked') return _plaList(likedDisplayList(), 'screen', body, 'Aucun titre liké pour l’instant.');
+  if (tab === 'liked') return _plaList(likedAllList(), 'screen', body, 'Aucun titre liké pour l’instant.');
   if (tab === 'recent') return _plaList(lsParse('sevenz_history', []), 'screen', body, 'Rien écouté récemment.');
   // « Titres » : suggestions tirées de la playlist, sinon de tes écoutes.
   body.innerHTML = '<div class="cpl-msg"><i class="ti ti-loader-2" style="animation:spin 1s linear infinite"></i></div>';
@@ -7127,7 +7126,7 @@ button, input, textarea, select { font: inherit; color: inherit; letter-spacing:
       </div>
       <div class="np-feedback">
         <button class="np-feedback-btn" id="npHideBtn" onclick="hideCurrentTrack()" aria-label="Ne plus recommander ce titre"><i class="ti ti-x"></i></button>
-        <button class="np-feedback-btn add" id="np-like-btn" onclick="toggleLike()" aria-label="Ajouter aux titres likés"><i class="ti ti-circle-plus"></i></button>
+        <button class="np-feedback-btn add" id="np-like-btn" onclick="smartAdd(S.queue[S.currentIndex]) || toggleLike()" aria-label="Ajouter aux titres likés"><i class="ti ti-circle-plus"></i></button>
       </div>
     </div>
 
@@ -7511,6 +7510,8 @@ async function restorePlayerState() {
     const decale = S.queue.length - (st.queue?.length || 0);
     S._userQueued = new WeakSet((st.userQueued || []).map(i => S.queue[i + decale]).filter(Boolean));
     S._queueSource = st.source ? { ...st.source, queue: S.queue } : null;
+    // L'aléatoire repart éteint : les suggestions gardées dans la file n'y ont plus leur place.
+    if (st.suggested?.length) { S._suggested = new WeakSet(st.suggested.map(i => S.queue[i + decale]).filter(Boolean)); smartClear(); }
     syncPlayingMarkers();
     document.getElementById('playerTitle').textContent = decodeEntities(st.track.title);
     setArtistField('playerArtist', st.track.channel, '-', st.track.title);
@@ -9175,7 +9176,7 @@ const _XFADE_DEBUG = false;
 // dessus. Sans ça, une seule piste injouable stoppait toute la session.
 // Titre que la lecture automatique doit sauter : injouable, artiste non diffusé, ou
 // masqué dans la playlist en cours (spTrackOff, bloc sp-menus).
-function trackSkipped(t) { return !t || !!t.dead || (typeof spTrackOff === 'function' && spTrackOff(t)); }
+function trackSkipped(t) { return !t || !!t.dead || !!S._smartOut?.has(t) || (typeof spTrackOff === 'function' && spTrackOff(t)); }
 function markTrackDead(track, reason) {
   if (!track) return;
   track.dead = true;
@@ -9453,7 +9454,7 @@ async function pushUpcomingToNative() {
   const plugin = window.Capacitor?.Plugins?.AudioPlayerPlugin;
   if (!plugin?.setUpcoming) return;   // web, ou APK plus ancien que ce code
   if (isTrackLoading()) return;       // renvoyée par playTrack dès que le son part
-  const reqId = _playRequestId;
+  const reqId = _playRequestId, envoi = S._upcomingSeq = (S._upcomingSeq || 0) + 1;
 
   // La file actuelle part tout de suite ; si la suite arrive, on la renvoie complétée.
   extendQueueAhead().then(ajout => { if (ajout) pushUpcomingToNative(); });
@@ -9500,6 +9501,7 @@ async function pushUpcomingToNative() {
   }
 
   if (reqId !== _playRequestId) return;   // autre titre demandé pendant la recherche
+  if (envoi !== S._upcomingSeq) return;   // file changée depuis (aléatoire, suggestions) : l'envoi suivant fait foi
   sendUpcoming(plugin, tracks);
 }
 
@@ -9542,6 +9544,7 @@ function notePlayed(track) {
   S._played.push(track);
   if (S._played.length > 200) S._played.shift();
   S._shuffleSeen.add(track);
+  if (S.smartShuffle) setTimeout(smartFill);   // bientôt à court de suggestions : on en remet
 }
 function resetShuffleSeen() {
   S._shuffleSeen = new WeakSet();
@@ -9816,12 +9819,23 @@ async function loadRecommendedTracksForCrossfade(videoId) {
   }
 }
 
-function toggleShuffle() {
-  S.shuffle = !S.shuffle;
-  S._shuffleKey = new WeakMap();
-  resetShuffleSeen();
-  ['shufBtn', 'np-shuf-btn', 'detailShuffle', 'likedShuffleBtn'].forEach(id => document.getElementById(id)?.classList.toggle('active', S.shuffle));
-  document.getElementById('likedShuffleBtn')?.setAttribute('aria-pressed', S.shuffle);
+// Éteint → aléatoire → aléatoire intelligent (bloc sp-aleatoire-js) → éteint. Le troisième
+// état n'existe que pour une playlist ou les titres likés assez fournis : `smartOk` le dit
+// pour la liste affichée ; sans lui, c'est la file en cours qui décide.
+function toggleShuffle(smartOk) {
+  if (typeof smartOk !== 'boolean') smartOk = smartEligible();
+  if (S.shuffle && !S.smartShuffle && smartOk) {
+    S.smartShuffle = true;            // l'ordre déjà tiré ne bouge pas, les suggestions s'y glissent
+    showToast('Aléatoire intelligent : des suggestions se mêlent à tes titres');
+    smartFill();
+  } else {
+    S.shuffle = !S.shuffle;
+    if (S.smartShuffle) smartClear();
+    S.smartShuffle = false;
+    S._shuffleKey = new WeakMap();
+    resetShuffleSeen();
+  }
+  paintShuffle();
   nativeQueueChanged();
   if (typeof syncQueueSheet === 'function') syncQueueSheet();
 }
@@ -9904,9 +9918,11 @@ function updateLikeButton() {
   ['np-like-btn', 'npStickLike'].forEach(id => {
     const npBtn = document.getElementById(id);
     if (!npBtn) return;
-    npBtn.innerHTML = likeIconHtml(liked);
-    npBtn.classList.toggle('active', liked);
-    npBtn.setAttribute('aria-pressed', liked); npBtn.setAttribute('aria-label', likeLabel);
+    // Suggestion de l'aléatoire intelligent : ce ⊕ l'ajoute à la playlist écoutée.
+    const add = id === 'np-like-btn' && isSuggested(S.queue[S.currentIndex]), on = liked && !add;
+    npBtn.innerHTML = likeIconHtml(on);
+    npBtn.classList.toggle('active', on);
+    npBtn.setAttribute('aria-pressed', on); npBtn.setAttribute('aria-label', add ? smartAddLabel() : likeLabel);
   });
 }
 
@@ -12931,7 +12947,7 @@ function formatBytes(n) {
 
 // Un album se télécharge comme une playlist, sous l'identifiant « album:… » (bloc « sp-pages-js »).
 // Les titres likés aussi, sous l'identifiant « liked ».
-function dlSource(id) { return id === 'liked' ? { id, name: 'Titres likés', tracks: likedDisplayList() } : String(id).startsWith('album:') ? dlAlbumSource(id) : S.playlists.find(p => p.id === id); }
+function dlSource(id) { return id === 'liked' ? { id, name: 'Titres likés', tracks: likedAllList() } : String(id).startsWith('album:') ? dlAlbumSource(id) : S.playlists.find(p => p.id === id); }
 function dlButton(id) { return document.getElementById(id === 'liked' ? 'likedDownloadBtn' : String(id).startsWith('album:') ? 'albumDownloadBtn' : 'detailDownloadBtn'); }
 
 // Téléchargement d'une playlist : le son de chaque titre est enregistré sur le
@@ -13119,7 +13135,11 @@ function sharePlaylist() {
 // tableau, donc l'ordre choisi suit sur tous les appareils.
 const LIKED_SORTS = { recent: 'Ajoutés récemment', title: 'Titre', artist: 'Artiste', album: 'Album' };
 function likedSort() { const k = localStorage.getItem('sevenz_liked_sort'); return LIKED_SORTS[k] ? k : 'recent'; }
-function likedDisplayList() {
+// Tous les titres likés, dans l'ordre affiché. likedDisplayList() n'en garde que ceux du
+// filtre actif (bloc sp-aleatoire-js) : lecture et index de ligne la suivent ; le
+// téléchargement, l'écran « Ajouter » et les déplacements portent sur la liste entière.
+function likedDisplayList() { return likedFiltered(likedAllList()); }
+function likedAllList() {
   const list = S.favorites.slice().reverse(), s = likedSort();
   if (s === 'recent') return list;
   const of = { title: t => t.title, artist: t => _trackArtist(t), album: t => t.album || t.meta?.album }[s];
@@ -13153,6 +13173,7 @@ function bindLikedBar() {
 }
 
 function renderLikedView() {
+  likedFilterSync();
   const favs = likedDisplayList();
   prewarmTracks(favs);
   bindLikedBar();
@@ -13167,8 +13188,7 @@ function renderLikedView() {
   ['likedPlayBtn', 'likedBarPlay'].forEach(id => { const b = document.getElementById(id); b.disabled = !favs.length; b.onclick = playLiked; });
   const shuffleBtn = document.getElementById('likedShuffleBtn'), dlBtn = document.getElementById('likedDownloadBtn');
   shuffleBtn.disabled = !favs.length;
-  shuffleBtn.classList.toggle('active', !!S.shuffle);
-  shuffleBtn.setAttribute('aria-pressed', !!S.shuffle);
+  paintShuffle();
   document.getElementById('likedChips').querySelectorAll('.pl-chip')[1].hidden = favs.length < 2;
   const paintDl = () => { paintDownloadBtn(dlBtn, dlSource('liked')); dlBtn.disabled = !favs.length; paintDownloadedRows({ id: 'liked' }); };
 
@@ -13179,7 +13199,7 @@ function renderLikedView() {
   }
 
   // Glisser pour réordonner n'a de sens que dans l'ordre d'ajout, pas dans un tri.
-  const movable = likedSort() === 'recent';
+  const movable = likedSort() === 'recent' && !likedFilterOn();
   tl.innerHTML = `<div class="list-head liked-head"><span>#</span><span>Titre</span><span class="r">Durée</span><span></span><span></span></div>`
     + favs.map((t,i) => `
       <div class="track liked-track" onclick="if(this.classList.contains('swiped')){event.stopPropagation();this.classList.remove('swiped');return;}playLibraryFavorite(${i})">
@@ -13206,8 +13226,8 @@ function renderLikedView() {
 // l'appui long ouvre déjà le menu du titre et les balayages servent à supprimer
 // et à ajouter à la file, on ne pouvait pas leur prendre ces gestes.
 function likedMoveTrack(from, to) {
-  if (likedSort() !== 'recent') return;
-  const list = likedDisplayList();
+  if (likedSort() !== 'recent' || likedFilterOn()) return;
+  const list = likedAllList();
   if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) { renderLikedView(); return; }
   const [moved] = list.splice(from, 1);
   list.splice(to, 0, moved);
@@ -22912,7 +22932,7 @@ spPaintOff();   // lignes déjà affichées avant ce script
     const same = l => l.length === q.length && l.every((x, i) => (x.id && q[i].id ? x.id === q[i].id : radioTrackKey(x) === radioTrackKey(q[i])));
     const from = typeof currentQueuePlaylistId === 'function' && currentQueuePlaylistId();
     if (e.t === 'playlist') return from ? from === e.pl.id : same(e.pl.tracks || []);
-    if (e.t === 'liked') return S.favorites.length > 0 && same(likedDisplayList());
+    if (e.t === 'liked') return S.favorites.length > 0 && ((S._queueSource?.queue === q && S._queueSource.kind === 'liked') || same(likedAllList()));
     if (e.t === 'album') return q.every(x => String(x.albumId || x.meta?.albumId || '') === e.k);
     return false;
   }
@@ -23211,7 +23231,7 @@ function pgSyncControls() {
 {
   const radio = window.syncRadioPlayButtons, shuffle = window.toggleShuffle;
   window.syncRadioPlayButtons = function () { radio(); pgSyncControls(); };
-  window.toggleShuffle = function () { shuffle(); pgSyncControls(); };
+  window.toggleShuffle = function (...a) { shuffle(...a); pgSyncControls(); };
   document.getElementById('shufBtn')?.addEventListener('click', pgSyncControls);
 }
 const pgPlayBtn = kind => `<button type="button" class="play-big sp-play" data-pg-play="${kind}" onclick="pgTogglePlay('${kind}')"></button>`;
@@ -23907,6 +23927,7 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
   // jamais une source périmée.
   function setQueueSource(kind, name, ref) {
     S._queueSource = { queue: S.queue, kind, name: String(name || ''), ref: ref || '' };
+    if (S.smartShuffle) smartFill();
   }
   // File rallongée automatiquement (radio de l'artiste en fin de playlist) : les titres
   // d'origine gardent leur source, les nouveaux ont la leur.
@@ -23936,14 +23957,15 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
     if (S._userQueued?.has(inQueue)) return { kind: 'queue', name: 'File d’attente' };
     const added = S._queueSource?.queue === S.queue && S._queueSource.adds?.find(a => a.set.has(inQueue));
     if (added) return added.name ? { kind: 'radio', name: added.name } : null;
-    return baseSource();
+    return isSuggested(inQueue) && baseSource() ? { ...baseSource(), from: 'Suggestion pour' } : baseSource();
   }
   // Ce que savePlayerState() garde pour la reprise de la dernière écoute.
   function queueMemo() {
     const s = baseSource();
     return {
       source: s && !s.adds ? { kind: s.kind, name: s.name, ref: s.kind === 'radio' ? '' : s.ref } : null,
-      userQueued: S.queue.map((t, i) => (t && S._userQueued?.has(t) ? i : -1)).filter(i => i >= 0)
+      userQueued: S.queue.map((t, i) => (t && S._userQueued?.has(t) ? i : -1)).filter(i => i >= 0),
+      suggested: S.queue.map((t, i) => (isSuggested(t) ? i : -1)).filter(i => i >= 0)
     };
   }
   // Toucher le nom de la source ouvre sa page, quand elle en a une.
@@ -23981,19 +24003,24 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
     if (!track) return;
     const src = queueSource(), album = track.album || track.meta?.album;
     // Source inconnue : on le dit simplement, avec l'album du titre s'il est connu.
-    setText($('np-context-from'), src ? FROM[src.kind] : 'Lecture en cours');
+    setText($('np-context-from'), src ? src.from || FROM[src.kind] : 'Lecture en cours');
     setText($('np-context-name'), src ? src.name : decodeEntities(album || ''));
     const linked = !!openerOf(src), ctx = $('np-context');
     ctx.classList.toggle('is-link', linked);
     ctx.disabled = !linked;
     const pl = queuePlaylist();
-    overlay.classList.toggle('np-can-hide', !!pl || inRadio());
-    $('npHideBtn').setAttribute('aria-label', pl ? 'Masquer dans cette playlist' : 'Ne plus recommander ce titre');
+    const sug = isSuggested(S.queue[S.currentIndex]);
+    document.body.classList.toggle('np-suggested', sug);
+    paintShuffle();
+    overlay.classList.toggle('np-can-hide', !!pl || inRadio() || sug);
+    $('npHideBtn').firstElementChild.className = `ti ti-${sug ? 'circle-minus' : 'x'}`;
+    $('npHideBtn').setAttribute('aria-label', sug ? 'Retirer cette suggestion' : pl ? 'Masquer dans cette playlist' : 'Ne plus recommander ce titre');
     setText($('npStickTitle'), decodeEntities(track.title) || '—');
     setText($('npStickArtist'), '• ' + _trackArtist(track));
     if (overlay.classList.contains('open')) loadCards();
   }
   function hideCurrentTrack() {
+    if (isSuggested(S.queue[S.currentIndex])) { smartRefuse(S.queue[S.currentIndex]); return; }
     if (queuePlaylist() && typeof toggleHideTrack === 'function') toggleHideTrack(S.currentTrack);
     else dislikeCurrentTrack();
   }
@@ -24323,8 +24350,8 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
     return S.shuffle ? out.sort((a, b) => shuffleKeyOf(q[a]) - shuffleKeyOf(q[b])) : out;
   }
   const isManual = t => !!S._userQueued?.has(t) && (!S.shuffle || shuffleKeyOf(t) < 0);
-  const textHtml = t => `<span class="q-cover">${img(thumbOf(t), 250) || '<i class="ti ti-music"></i>'}</span><span class="q-text"><b>${esc(t.title || t.meta?.title || '')}</b><span>${esc(_trackArtist(t))}</span></span>`;
-  const rowHtml = (t, n) => `<div class="q-row" data-n="${n}"><button type="button" class="q-main">${textHtml(t)}</button><button type="button" class="q-more" aria-label="Plus d’options pour ${esc(t.title || '')}"><i class="ti ti-dots-vertical"></i></button><button type="button" class="q-grip" aria-label="Déplacer ${esc(t.title || '')}, flèches haut et bas"><svg viewBox="0 0 16 10" aria-hidden="true"><path d="M0 1h16M0 5h16M0 9h16"/></svg></button></div>`;
+  const textHtml = t => `<span class="q-cover">${img(thumbOf(t), 250) || '<i class="ti ti-music"></i>'}</span><span class="q-text"><b>${esc(t.title || t.meta?.title || '')}</b><span>${isSuggested(t) ? '<i class="ti ti-sparkles sug-mark" role="img" aria-label="Suggestion"></i>' : ''}${esc(_trackArtist(t))}</span></span>`;
+  const rowHtml = (t, n) => isSuggested(t) ? `<div class="q-row" data-n="${n}"><button type="button" class="q-main">${textHtml(t)}</button><button type="button" class="q-sug" data-sug="no" aria-label="Retirer la suggestion ${esc(t.title || '')}"><i class="ti ti-circle-minus"></i></button><button type="button" class="q-sug" data-sug="add" aria-label="${esc(smartAddLabel())} : ${esc(t.title || '')}"><i class="ti ti-circle-plus"></i></button></div>` : `<div class="q-row" data-n="${n}"><button type="button" class="q-main">${textHtml(t)}</button><button type="button" class="q-more" aria-label="Plus d’options pour ${esc(t.title || '')}"><i class="ti ti-dots-vertical"></i></button><button type="button" class="q-grip" aria-label="Déplacer ${esc(t.title || '')}, flèches haut et bas"><svg viewBox="0 0 16 10" aria-hidden="true"><path d="M0 1h16M0 5h16M0 9h16"/></svg></button></div>`;
 
   function rowsHtml(from, to) {
     const src = baseSource();
@@ -24333,7 +24360,7 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
       if (n === 0 && Q.manual) html += '<div class="q-label"><span>Suivant dans la file d’attente</span></div>';
       if (n === Q.manual) {
         html += S.shuffle
-          ? `<div class="q-label"><i class="ti ti-arrows-shuffle"></i><span>${src ? `Lecture aléatoire à partir de : ${esc(src.name)}` : 'Lecture aléatoire'}</span></div>`
+          ? `<div class="q-label"><i class="ti ti-arrows-shuffle"></i><span>${src ? `Lecture aléatoire${smartOn() ? ' intelligente' : ''} à partir de : ${esc(src.name)}` : 'Lecture aléatoire'}</span></div>`
           : `<div class="q-label"><span>${src ? `Suivant : ${esc(src.name)}` : 'Suivant'}</span></div>`;
       }
       html += rowHtml(S.queue[Q.up[n]], n);
@@ -24362,7 +24389,7 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
       play.innerHTML = `<i class="ti ti-player-${S.isPlaying ? 'pause' : 'play'}-filled"></i>`;
       play.setAttribute('aria-label', S.isPlaying ? 'Pause' : 'Lecture');
     }
-    shuf.classList.toggle('active', S.shuffle); shuf.setAttribute('aria-pressed', S.shuffle);
+    paintShuffleBtn(shuf, smartOn(), smartOn() ? 'Aléatoire intelligent' : 'Lecture aléatoire');
     timer.classList.toggle('active', timerOn());
   }
   // Titre changé, file éditée ou rallongée : la feuille ouverte suit.
@@ -24419,7 +24446,9 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
       if (act) return;
       const n = nOf(e.target);
       if (n < 0 || e.target.closest('.q-grip')) return;
-      if (e.target.closest('.q-more')) menu(n);
+      const sug = e.target.closest('.q-sug')?.dataset.sug;
+      if (sug) { const t = S.queue[Q?.up[n]]; if (sug === 'add') smartAdd(t); else smartRefuse(t); }
+      else if (e.target.closest('.q-more')) menu(n);
       else if (Q?.up[n] != null) { playFromQueue(Q.up[n]); sheet.scrollTop = 0; }
     });
     // Appui long : menu du titre (retirer de la file, etc.). Le menu s'ouvre sous le doigt :
@@ -24430,7 +24459,7 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
     sheet.addEventListener('touchstart', e => {
       cancel();
       const n = nOf(e.target);
-      if (n < 0 || e.touches.length !== 1 || e.target.closest('.q-grip, .q-more')) return;
+      if (n < 0 || e.touches.length !== 1 || e.target.closest('.q-grip, .q-more, .q-sug')) return;
       // Sur la cible même : la liste peut être redessinée sous le doigt (titre suivant).
       for (const t of ['touchend', 'touchcancel']) e.target.addEventListener(t, lift, { once: true });
       x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
@@ -24542,5 +24571,300 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
 })();
 </script>
 <!-- fin sp-lecteur -->
+
+<style id="sp-aleatoire">
+/* ── Aléatoire intelligent et filtre des titres likés ── */
+.shuf-i { display: inline-block; font-style: normal; line-height: 1; }
+.shuf-smart { width: 1em; height: 1em; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.shuf-smart .star { fill: currentColor; stroke: none; }
+.sug-mark { margin-right: 4px; color: var(--accent-primary); font-size: 1.05em; vertical-align: -1px; }
+/* Titre suggéré en cours : étincelle devant l'artiste, lecteur et mini-lecteur. */
+.np-suggested :is(#np-artist, #playerArtist)::before { content: "\f6d7"; font-family: "tabler-icons"; font-weight: 400; margin-right: 4px; color: var(--accent-primary); }
+.q-sug { flex: 0 0 44px; height: 64px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--c-text-subdued); font-size: 24px; cursor: pointer; }
+.q-sug:last-child { margin-right: 8px; }
+@media (hover: hover) { .q-sug:hover { color: #fff; } }
+
+#likedFilterBtn.on { background: #2f49ba; color: #fff; }
+#likedFilterBar { position: fixed; z-index: 40; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 8px 16px; overflow-x: auto; scrollbar-width: none; }
+#likedFilterBar::-webkit-scrollbar { display: none; }
+:is(#likedFilterBar, #likedFilterBtn)[hidden] { display: none; }
+#likedFilterBar button { flex: 0 0 auto; height: 36px; padding: 0 16px; border: 0; border-radius: var(--r-pill, 999px); background: #2f49ba; color: #fff; font: 600 13px/1 var(--font); cursor: pointer; }
+#likedFilterBar button[aria-pressed="true"] { background: #fff; color: #121212; }
+#likedFilterBar .lf-close { width: 36px; padding: 0; display: grid; place-items: center; font-size: 18px; }
+#likedFilterBar button:active { filter: var(--press-dim, brightness(.7)); }
+#likedFilterBar button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.liked-filtering #likedTracklist { padding-bottom: 60px; }
+@media (min-width: 769px) { #likedFilterBar { display: none; } }   /* comme les autres puces de la page */
+</style>
+<script id="sp-aleatoire-js">
+/* ==========================================================================
+   ALÉATOIRE INTELLIGENT
+   Observé (Spotify, newsroom du 08/03/2023 et communauté) : troisième état du bouton
+   aléatoire ; plus de 15 titres → une suggestion pour trois titres, étincelle près du nom de
+   l'artiste, playlist jamais modifiée sans accord.
+   Hypothèse : même chose pour les titres likés ; ⊖ et ⊕ sur la ligne de la file.
+   Choix SEVENZ : suggestions du moteur des mix (POST /mixes/build), résolues à la lecture ;
+   elles sont AJOUTÉES À LA FIN de S.queue, et leur clé d'aléatoire les place entre les titres.
+   Le tableau reste donc le même (source, playlist en cours), comme la file du téléphone.
+   ========================================================================== */
+const SMART_MIN = 15, SMART_EVERY = 3, SMART_NO_KEY = 'sevenz_smart_no';
+S.smartShuffle = false;
+S._suggested = new WeakSet();   // suggestions présentes dans la file
+S._smartOut = new WeakSet();    // retirées pendant leur lecture : plus jamais rejouées (trackSkipped)
+const isSuggested = t => !!t && S._suggested.has(t);
+
+const _smartSource = () => {
+  const s = S._queueSource;
+  return s?.queue === S.queue && !s.adds && (s.kind === 'liked' || (s.kind === 'playlist' && _plGet(s.ref))) ? s : null;
+};
+/** `id` : playlist affichée ou « liked » ; sans lui, la file en cours. */
+function smartEligible(id) {
+  if (id) return (id === 'liked' ? likedDisplayList() : _plGet(id)?.tracks || []).length >= SMART_MIN;
+  return !!_smartSource() && S.queue.filter(t => !isSuggested(t)).length >= SMART_MIN;
+}
+const smartOn = () => !!(S.shuffle && S.smartShuffle && smartEligible());
+
+const SHUF_SMART_SVG = '<i class="shuf-i"><svg class="shuf-smart" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 4l3 3l-3 3M18 20l3-3l-3-3M21 7h-4a5 5 0 0 0-5 5a5 5 0 0 1-5 5H3M13.5 16a5 5 0 0 0 3.5 1h4"/><path class="star" d="M6 1.5c.45 3.1 1.4 4.05 4.5 4.5c-3.1.45-4.05 1.4-4.5 4.5c-.45-3.1-1.4-4.05-4.5-4.5c3.1-.45 4.05-1.4 4.5-4.5z"/></svg></i>';
+function paintShuffleBtn(b, smart, text = '') {
+  if (!b) return;
+  const face = `${smart}|${text}`;
+  if (b.dataset.face !== face) {
+    b.dataset.face = face;
+    b.innerHTML = (smart ? SHUF_SMART_SVG : '<i class="ti ti-arrows-shuffle"></i>') + text;
+    if (!text) b.title = smart ? 'Aléatoire intelligent' : 'Lecture aléatoire';
+    if (!text) b.setAttribute('aria-label', b.title);
+  }
+  b.classList.toggle('active', !!S.shuffle);
+  b.setAttribute('aria-pressed', String(!!S.shuffle));
+}
+function paintShuffle() {
+  const smart = !!(S.shuffle && S.smartShuffle);
+  const paint = (id, ok) => paintShuffleBtn(document.getElementById(id), smart && ok);
+  paint('shufBtn', smartOn()); paint('np-shuf-btn', smartOn());
+  paint('detailShuffle', smart && !!S.currentPlaylistId && smartEligible(S.currentPlaylistId));
+  paint('likedShuffleBtn', smart && smartEligible('liked'));
+}
+
+// Places libres : après chaque groupe de trois titres à venir sans suggestion.
+function smartSlots() {
+  const up = shuffleCandidates().map(i => S.queue[i]).filter(t => shuffleKeyOf(t) >= 0);   // négatif : ajouté à la main
+  const slots = [];
+  let own = 0;
+  up.forEach((t, i) => {
+    if (isSuggested(t)) { own = 0; return; }
+    if (++own < SMART_EVERY) return;
+    own = 0;
+    const k = shuffleKeyOf(t), next = up[i + 1];
+    if (!next || !isSuggested(next)) slots.push({ key: next ? (k + shuffleKeyOf(next)) / 2 : k + .001, near: [t, next].map(_trackArtist) });
+  });
+  return slots;
+}
+const smartNo = ref => lsParse(SMART_NO_KEY, {})[ref] || [];
+const smartRef = s => (s.kind === 'liked' ? 'liked' : s.ref);
+let _smartPool = { ref: '', tracks: [] }, _smartBusy = null, _smartFailed = null;
+
+async function smartFetch(src) {
+  const own = S.queue.filter(t => t && !isSuggested(t));
+  // Cinq artistes tirés au sort parmi les titres : les plus présents ont plus de chances.
+  const artists = [...new Set(own.map(t => [Math.random(), _trackArtist(t)]).sort((a, b) => a[0] - b[0]).map(x => x[1]).filter(a => a && !isArtistBlocked(a)))].slice(0, 5);
+  if (!artists.length) return [];
+  const near = t => (artists.includes(_trackArtist(t)) ? 0 : 1);   // 500 clés au plus : d'abord celles qui risquent de revenir
+  const hidden = lsParse('sevenz_blocked_artists', []);
+  const res = await fetchWithRetry(`${PROXY_URL}/mixes/build`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      kind: 'daily', artists, likedTracks: [],
+      blockedArtists: Array.isArray(hidden) ? hidden.map(a => a?.name || a).filter(a => typeof a === 'string') : [],
+      dislikedKeys: [...new Set([...getRadioPersonalization().dislikedKeys, ...smartNo(smartRef(src)), ...own.slice().sort((a, b) => near(a) - near(b)).map(radioTrackKey)])].slice(0, 500),
+      recentKeys: []
+    })
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return ((await res.json()).tracks || []).map(mapMoodTrack);
+}
+
+/** Complète les suggestions de la file en cours. Jamais bloquant : la lecture est déjà partie. */
+async function smartFill() {
+  if (!smartOn() || _smartBusy === S.queue) return;
+  const queue = S.queue, src = _smartSource(), ref = smartRef(src);
+  if (S.repeat === 2) return;
+  if (!smartSlots().length) return;
+  // Titre déjà là, retiré, refusé, masqué ou d'un artiste non diffusé : jamais proposé.
+  const usable = list => {
+    const seen = new Set([...queue, ...(src.kind === 'liked' ? S.favorites : _plGet(src.ref)?.tracks || [])].filter(Boolean).map(radioTrackKey));
+    [...smartNo(ref), ...getRadioPersonalization().dislikedKeys].forEach(k => seen.add(k));
+    return list.filter(t => { const k = radioTrackKey(t); return !seen.has(k) && seen.add(k) && !isArtistBlocked(t.channel) && !isTrackHidden(t); });
+  };
+  if (_smartPool.ref !== ref) _smartPool = { ref, tracks: [] };
+  _smartPool.tracks = usable(_smartPool.tracks);
+  if (!_smartPool.tracks.length) {
+    _smartBusy = queue;
+    try {
+      const tracks = await smartFetch(src);
+      if (S.queue !== queue || !smartOn()) return;     // autre lecture, ou aléatoire éteint entre-temps
+      _smartPool = { ref, tracks: usable(tracks) };
+      if (!_smartPool.tracks.length) throw new Error('aucune suggestion nouvelle');
+    } catch (e) {
+      console.warn('[aléatoire intelligent]', e?.message || e);
+      if (_smartFailed !== queue && S.queue === queue) { _smartFailed = queue; showToast('Pas de suggestions pour le moment, tes titres continuent', 'info'); }
+      return;
+    } finally { if (_smartBusy === queue) _smartBusy = null; }
+  }
+  for (const { key, near } of smartSlots()) {
+    const pool = _smartPool.tracks;
+    if (!pool.length) break;
+    const t = pool.splice(Math.max(0, pool.findIndex(x => !near.includes(_trackArtist(x)))), 1)[0];
+    S._suggested.add(t);
+    S._shuffleKey.set(t, key);
+    queue.push(t);
+  }
+  nativeQueueChanged();
+}
+
+/** Aléatoire éteint : les suggestions quittent la file, sauf celle qui joue. */
+function smartClear() {
+  const cur = S.queue[S.currentIndex], keep = S.queue.filter(t => !isSuggested(t));
+  if (keep.length === S.queue.length) return;
+  // Une suggestion en cours reprend place après le dernier titre à elle : la suite est celle de la liste.
+  if (isSuggested(cur)) keep.splice(keep.indexOf(S._played.findLast(t => keep.includes(t))) + 1, 0, cur);
+  S.queue.splice(0, S.queue.length, ...keep);          // même tableau : source et playlist restent valables
+  S.currentIndex = Math.max(0, S.queue.indexOf(cur));
+}
+
+const _smartPlaylist = () => { const s = _smartSource(), pl = s?.kind === 'playlist' && _plGet(s.ref); return pl && _plMine(pl) ? pl : null; };
+const smartAddLabel = () => (_smartPlaylist() ? `Ajouter à « ${_smartPlaylist().name} »` : 'Ajouter aux titres likés');
+/** ⊕ : ajoute la suggestion à la playlist écoutée (aux likés sinon). Faux si ce n'en est pas une. */
+function smartAdd(track) {
+  if (!isSuggested(track)) return false;
+  const pl = _smartPlaylist(), label = pl ? `« ${pl.name} »` : 'aux titres likés';
+  if (pl) {
+    if (!pl.tracks.some(t => _sameTrack(t, track))) {
+      pl.tracks.push({ ...track, addedBy: _currentUser ? { uid: _currentUser.uid, name: profileDisplayName() } : null, addedAt: Date.now() });
+      pl.updatedAt = Date.now();
+      _plRefresh(pl.id);
+    }
+  } else if (!isTrackLiked(track)) {
+    S.favorites.push({ ...track, likedAt: Date.now() });
+    sendRadioSignal(track, 'like');
+    saveFavorites(); syncToCloud(); updateLikedCount();
+    if (_currentView() === 'liked') renderLikedView();
+  }
+  S._suggested.delete(track);                          // un titre comme les autres, désormais
+  updateLikeButton(); syncPlayerExtras(); syncQueueSheet();
+  haptic('light');
+  showToast(pl ? `Ajouté à ${label}` : `Ajouté ${label}`);
+  return true;
+}
+/** ⊖ : retire la suggestion et ne la repropose plus pour cette liste. */
+function smartRefuse(track) {
+  if (!isSuggested(track)) return;
+  const src = _smartSource();
+  if (src) {
+    const all = lsParse(SMART_NO_KEY, {}), ref = smartRef(src);
+    all[ref] = [...(all[ref] || []), radioTrackKey(track)].slice(-100);
+    try { localStorage.setItem(SMART_NO_KEY, JSON.stringify(all)); } catch (e) { console.warn('[aléatoire intelligent] refus non enregistré'); }
+  }
+  haptic('light');
+  S._smartOut.add(track);
+  const at = S.queue.indexOf(track);
+  if (at === S.currentIndex) { showToast('Suggestion retirée'); playNext(true); return; }
+  S.queue.splice(at, 1);
+  if (at < S.currentIndex) S.currentIndex--;
+  nativeQueueChanged();
+  smartFill();                                         // une autre prend sa place
+  showToast('Suggestion retirée');
+}
+
+/* ==========================================================================
+   FILTRE DES TITRES LIKÉS
+   Observé (app Spotify) : puce « Filtre », bleue #2f49ba une fois active, et rangée de puces
+   bleues au-dessus du mini-lecteur avec une ✕ (Chill, Relaxation, Jazz).
+   Hypothèse : un seul filtre à la fois ; la puce choisie est blanche.
+   Choix SEVENZ : genres et ambiances de l'artiste, donnés par POST /genres/of et gardés une
+   semaine. Serveur sans cette route, ou aucun filtre utile : la puce n'apparaît pas.
+   ========================================================================== */
+const LIKED_TAGS_KEY = 'sevenz_liked_tags', LIKED_TAGS_TTL = 7 * 86400000, LIKED_FILTER_MIN = 4, LIKED_FILTER_MAX = 10;
+let _likedTags = null, _likedTagsBusy = false, _likedFilter = '', _likedFilterOpen = false;
+const likedTags = () => (_likedTags ||= (t => (Date.now() - (t.at || 0) < LIKED_TAGS_TTL && t.artists ? t : { at: 0, labels: {}, artists: {} }))(lsParse(LIKED_TAGS_KEY, {})));
+const _tagKey = t => _trackArtist(t).toLowerCase();
+const likedHas = (t, id) => !!likedTags().artists[_tagKey(t)]?.includes(id);
+const likedFilterOn = () => !!_likedFilter;
+// Hors de la page (lancer « Titres likés » depuis l'accueil) : la liste entière.
+const likedFiltered = list => (_likedFilter && _currentView() === 'liked' ? list.filter(t => likedHas(t, _likedFilter)) : list);
+
+/** Filtres qui gardent au moins quatre titres, sans être toute la liste ; les plus fournis d'abord. */
+function likedFilters() {
+  const count = {};
+  S.favorites.forEach(t => (likedTags().artists[_tagKey(t)] || []).forEach(id => { count[id] = (count[id] || 0) + 1; }));
+  return Object.entries(count).filter(([id, n]) => n >= LIKED_FILTER_MIN && n < S.favorites.length && likedTags().labels[id])
+    .sort((a, b) => b[1] - a[1]).slice(0, LIKED_FILTER_MAX).map(([id]) => ({ id, label: likedTags().labels[id] }));
+}
+async function loadLikedTags() {
+  const tags = likedTags(), missing = [...new Map(S.favorites.map(t => [_tagKey(t), _trackArtist(t)])).entries()].filter(([k]) => k && !tags.artists[k]);
+  if (_likedTagsBusy || !missing.length || S.favorites.length < LIKED_FILTER_MIN) return;
+  _likedTagsBusy = true;
+  try {
+    let whole = true;
+    for (let i = 0; i < missing.length; i += 300) {
+      const part = missing.slice(i, i + 300);
+      const res = await fetchWithRetry(`${PROXY_URL}/genres/of`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artists: part.map(x => x[1]) }) });
+      if (!res.ok) return;                             // serveur sans cette route : pas de filtre
+      const d = await res.json();
+      Object.assign(tags.labels, d.labels);
+      part.forEach(([k], n) => { tags.artists[k] = d.artists[n] || []; });
+      whole = whole && !d.partial;
+    }
+    // Réponse incomplète (Deezer saturé) : elle sert maintenant, on redemandera au prochain démarrage.
+    if (whole) { tags.at ||= Date.now(); try { localStorage.setItem(LIKED_TAGS_KEY, JSON.stringify(tags)); } catch (e) {} }
+    if (_currentView() === 'liked') likedFilterSync();
+  } catch (e) { console.warn('[filtre likés]', e?.message || e); } finally { _likedTagsBusy = false; }
+}
+
+/** Puce et rangée à jour. Appelée à chaque affichage de la page. */
+function likedFilterSync() {
+  loadLikedTags();
+  const list = likedFilters(), btn = document.getElementById('likedFilterBtn'), bar = document.getElementById('likedFilterBar');
+  if (_likedFilter && !list.some(f => f.id === _likedFilter)) _likedFilter = '';   // plus assez de titres
+  if (!list.length) _likedFilterOpen = false;
+  btn.hidden = !list.length;
+  btn.classList.toggle('on', _likedFilterOpen);
+  btn.setAttribute('aria-expanded', String(_likedFilterOpen));
+  bar.hidden = !_likedFilterOpen;
+  document.getElementById('likedView').classList.toggle('liked-filtering', _likedFilterOpen);
+  if (!_likedFilterOpen) return;
+  const at = bar.scrollLeft, had = document.activeElement?.dataset?.filter;
+  bar.innerHTML = '<button type="button" class="lf-close" aria-label="Fermer et enlever le filtre" onclick="likedFilterToggle()"><i class="ti ti-x"></i></button>'
+    + list.map(f => `<button type="button" data-filter="${esc(f.id)}" aria-pressed="${f.id === _likedFilter}" onclick="likedFilterPick(this.dataset.filter)">${esc(f.label)}</button>`).join('');
+  bar.scrollLeft = at;
+  if (had) bar.querySelector(`[data-filter="${CSS.escape(had)}"]`)?.focus({ preventScroll: true });
+  likedFilterPlace();
+}
+// Juste au-dessus du mini-lecteur, ou de la barre d'onglets tant que rien ne joue.
+function likedFilterPlace() {
+  const bar = document.getElementById('likedFilterBar');
+  if (bar.hidden) return;
+  const tops = ['#mobileBottomNav', '.player'].map(s => document.querySelector(s)).filter(el => el && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden')
+    .map(el => el.getBoundingClientRect().top).filter(y => y > innerHeight / 2 && y < innerHeight);
+  bar.style.bottom = `${innerHeight - Math.min(innerHeight, ...tops)}px`;
+}
+addEventListener('resize', likedFilterPlace);
+new MutationObserver(likedFilterPlace).observe(document.body, { attributes: true, attributeFilter: ['class'] });   // le mini-lecteur apparaît
+function likedFilterToggle() {
+  _likedFilterOpen = !_likedFilterOpen;
+  const was = _likedFilter;
+  if (!_likedFilterOpen) _likedFilter = '';
+  tapFeedback();
+  if (was) renderLikedView(); else likedFilterSync();
+  if (_likedFilterOpen) document.querySelector('#likedFilterBar [data-filter]')?.focus({ preventScroll: true });
+  else document.getElementById('likedFilterBtn').focus({ preventScroll: true });
+}
+function likedFilterPick(id) {
+  _likedFilter = _likedFilter === id ? '' : id;
+  tapFeedback();
+  renderLikedView();
+}
+paintShuffle();
+</script>
+<!-- fin sp-aleatoire -->
 </body>
 </html>

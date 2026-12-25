@@ -1,6 +1,7 @@
 const express = require('express');
 const { listGenres, nextGenreBatch } = require('../genres');
 const { getGenrePage } = require('../genre-pages');
+const { tagArtists } = require('../artist-tags');
 const { strings, parseArtists } = require('./params');
 
 const router = express.Router();
@@ -26,6 +27,20 @@ router.post('/next', async (req, res) => {
   } catch (e) {
     console.error('[genres/next]', e);
     res.status(500).json({ error: 'Erreur lors du chargement de la radio' });
+  }
+});
+
+// POST /api/genres/of  { artists: ["…"] }  (300 au plus)
+//   → { labels: { jazz: "Jazz", … }, artists: [["jazz", "studieux"], …], partial }
+//   Une liste par nom, dans l'ordre reçu ; vide pour un artiste inconnu des sélections.
+router.post('/of', async (req, res) => {
+  const artists = (Array.isArray(req.body?.artists) ? req.body.artists : []).slice(0, 300).map(n => (typeof n === 'string' && n.length < 200 ? n : ''));
+  if (!artists.some(Boolean)) return res.status(400).json({ error: 'Paramètre artists requis' });
+  try {
+    res.json(await tagArtists(artists));
+  } catch (e) {
+    console.error('[genres/of]', e);
+    res.status(502).json({ error: 'Genres indisponibles pour le moment' });
   }
 });
 

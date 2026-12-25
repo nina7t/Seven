@@ -43,6 +43,8 @@ function setup(tracks = [track(0)]) {
     nativeQueueChanged: () => calls.push({ url: 'native' }),
     syncPlayingMarkers() {},
     getPlayerDuration: () => 200, getPlayerTime: () => 0,
+    navigator: { onLine: true }, _dl: { ids: new Set(), native: true }, _resolveCache: {},
+    isDownloaded: () => false,
   });
   vm.runInContext([
     section('function radioPreparing(', 'function radioDuration('),
@@ -53,6 +55,7 @@ function setup(tracks = [track(0)]) {
     section('let _radioFetching = null;', '// ── Rendu des sections home'),
     section('async function loadRecommendedTracks(videoId)', '// Preload the next track'),
     section('function trackSkipped(', 'function markTrackDead('),
+    section('function dlOffline(', 'let _dlWasOffline'),
     section('async function loadRecommendedTracksForCrossfade(videoId)', 'function toggleShuffle(')
   ].join('\n'), context);
   return { context, S, calls, toasts, played, halted, fallbacks };

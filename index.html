@@ -9021,6 +9021,7 @@ async function fetchDeezerRadio(artist, excludeTitle) {
 }
 
 async function loadRecommendedTracks(videoId) {
+  if (dlOffline()) { haltPlayback('Pas de connexion : plus aucun titre téléchargé dans la file'); return; }
   if (S.radioMode && S.queue === S._radioQueueRef) {
     const queue = S.queue;
     const current = S.currentTrack;
@@ -9175,7 +9176,8 @@ const _XFADE_DEBUG = false;
 // dessus. Sans ça, une seule piste injouable stoppait toute la session.
 // Titre que la lecture automatique doit sauter : injouable, artiste non diffusé, ou
 // masqué dans la playlist en cours (spTrackOff, bloc sp-menus).
-function trackSkipped(t) { return !t || !!t.dead || (typeof spTrackOff === 'function' && spTrackOff(t)); }
+// Sans réseau, un titre qui n'est pas téléchargé est sauté aussi (dlUnavailable).
+function trackSkipped(t) { return !t || !!t.dead || dlUnavailable(t) || (typeof spTrackOff === 'function' && spTrackOff(t)); }
 function markTrackDead(track, reason) {
   if (!track) return;
   track.dead = true;
@@ -9246,6 +9248,8 @@ function handlePlaybackFailure(index, reason) {
 
     // Sans réseau, le titre n'est pas mort : ne pas le marquer, il se lira plus tard.
     if (!navigator.onLine) {
+      const n = dlOffline() ? computeAutoNextIndex(true) : null;
+      if (n != null && n >= 0 && n !== index) { playTrack(n); return; }   // un titre téléchargé plus loin
       showToast('Pas de connexion — lecture interrompue', 'error');
       S.isPlaying = false; updatePlayButton();
       return;
@@ -9861,6 +9865,7 @@ const DISPOSABLE_STORES = ['sevenz_yt_cache_v1', 'sevenz_artist_cache_v1', 'seve
 let _favsFullWarned = false;
 function saveFavorites() {
   const json = JSON.stringify(S.favorites);
+  dlAutoSchedule();
   try { localStorage.setItem('sevenz_favs', json); return true; } catch (e) {}
   for (const k of DISPOSABLE_STORES) {
     try { localStorage.removeItem(k); localStorage.setItem('sevenz_favs', json); console.warn('[Likes] stockage plein, cache vidé :', k); return true; } catch (e) {}
@@ -10347,7 +10352,7 @@ function trackMenuBtn(track, opts = {}) {
   const n = _menuRegister({ track, opts });
   const title = esc(track?.title || track?.meta?.title || '');
   const off = typeof spOffState === 'function' ? spOffState(track, opts) : '';
-  return `<button class="track-more${off ? ' is-off is-' + off : ''}" type="button" aria-label="Plus d’options pour ${title}${off ? (off === 'hidden' ? ' (masqué dans cette playlist)' : ' (artiste non diffusé)') : ''}" onclick="event.stopPropagation();openTrackMenuById(${n})"><i class="ti ti-dots"></i></button>`;
+  return `<button class="track-more${off ? ' is-off is-' + off : ''}" type="button" aria-label="Plus d’options pour ${title}${off ? SP_OFF_LABEL[off] : ''}" onclick="event.stopPropagation();openTrackMenuById(${n})"><i class="ti ti-dots"></i></button>`;
 }
 function openTrackMenuById(n) {
   const e = _menuRegistry?.get(n);
@@ -11491,6 +11496,7 @@ function savePlaylists() {
   try {
     localStorage.setItem('sevenz_playlists', JSON.stringify(slim));
     localStorage.setItem('sevenz_covers', JSON.stringify(covers));
+    dlAutoSchedule();
   } catch(e) {
     if (e.name === 'QuotaExceededError' || e.code === 22) {
       localStorage.removeItem('sevenz_covers');
@@ -12761,7 +12767,105 @@ function refreshDownloads() {
   }).catch(() => { _dl.native = false; }));
 }
 function isDownloaded(t) { return !!(t?.id && _dl.ids.has(t.id)); }
-document.addEventListener('DOMContentLoaded', () => refreshDownloads());
+document.addEventListener('DOMContentLoaded', () => refreshDownloads().then(dlStart));
+
+// ── SANS RÉSEAU : seuls les titres téléchargés se lisent ────────────
+// Tant que la liste des fichiers n'est pas connue (`_dl.native`), rien n'est grisé : on ne sait pas.
+// navigator.onLine dit « connecté » dès qu'un réseau existe, même sans Internet derrière : un titre
+// n'est donc jamais grisé à tort, mais un Wi-Fi sans Internet garde l'ancien comportement.
+function dlOffline() { return navigator.onLine === false && _dl.native; }
+function dlUnavailable(t) {
+  if (!t || !dlOffline() || isDownloaded(t)) return false;
+  // Titre Deezer sans identifiant, mais déjà résolu et téléchargé : il se lit.
+  const vid = !t.id && t.meta && _resolveCache[t.meta.sourceId || `${t.meta.artist}|${t.meta.title}`];
+  if (vid && _dl.ids.has(vid)) return false;
+  // Celui qui joue, et le suivant déjà chargé par le téléphone, vont au bout (tunnel, ascenseur).
+  return t !== S._crossfadePendingTrack && !(t === S.currentTrack && S.isPlaying);
+}
+let _dlWasOffline = false, _dlNetTimer = 0;
+function dlNetChanged() {
+  const off = dlOffline();
+  if (off === _dlWasOffline) return;
+  _dlWasOffline = off;
+  window.spPaintOff?.();
+  if (typeof syncQueueSheet === 'function') syncQueueSheet();   // la file affichée ne montre que ce qui se lira
+  clearTimeout(_dlNetTimer);
+  // Coupure brève : on ne touche pas à la file du téléphone. Elle suit si la coupure dure, et au retour.
+  _dlNetTimer = setTimeout(() => {
+    if (!S.currentTrack || !S.queue.length) return;
+    S._autoNextIndex = null;
+    pushUpcomingToNative();
+  }, off ? 15000 : 0);
+  if (!off) { _dlAutoFailed.clear(); dlAutoSchedule(); }
+}
+window.addEventListener('online', dlNetChanged);
+window.addEventListener('offline', dlNetChanged);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) dlNetChanged(); });
+
+// ── TÉLÉCHARGEMENT AUTOMATIQUE ──────────────────────────────────────
+// Une playlist téléchargée le reste : les titres ajoutés ensuite se téléchargent seuls.
+// { « id de playlist » ou « liked » : [identifiants téléchargés pour elle] }, propre à ce téléphone.
+const DL_AUTO_KEY = 'sevenz_dl_auto';
+const _dlAutoFailed = new Set();   // échecs de la session : retentés au prochain lancement ou au retour du réseau
+let _dlAutoTimer = 0, _dlAutoRunning = false;
+const dlAutoStore = () => lsParse(DL_AUTO_KEY, {});
+const dlAutoOn = id => Object.hasOwn(dlAutoStore(), id);
+function dlAutoSave(store) { try { localStorage.setItem(DL_AUTO_KEY, JSON.stringify(store)); } catch (e) { console.warn('[Téléchargement] suivi non gardé', e); } }
+function dlAutoSet(id, on) {
+  if (String(id).startsWith('album:')) return;   // un album ne reçoit pas de nouveaux titres
+  const store = dlAutoStore();
+  if (on) store[id] = [...new Set([...(store[id] || []), ...(dlSource(id)?.tracks || []).filter(isDownloaded).map(t => t.id)])];
+  else delete store[id];
+  dlAutoSave(store);
+}
+const dlAutoWants = t => !isDownloaded(t) && !t.dead && !!(t.id || t.meta) && !_dlAutoFailed.has(_plTrackKey(t));
+// Sur données mobiles, l'ajout attend le Wi-Fi. Android seulement : l'iPhone ne dit pas quel réseau il utilise.
+const dlOnMobileData = () => navigator.connection?.type === 'cellular';
+function dlAutoSchedule(ms = 3000) {
+  if (!dlPlugin()) return;
+  clearTimeout(_dlAutoTimer);
+  _dlAutoTimer = setTimeout(dlAutoRun, ms);
+}
+async function dlAutoRun() {
+  if (_dlAutoRunning || _playlistDownloadInProgress || !_dl.native || !navigator.onLine || dlOnMobileData()) return;
+  _dlAutoRunning = true;
+  try {
+    for (const id of Object.keys(dlAutoStore())) {
+      if (_playlistDownloadInProgress || !navigator.onLine || dlOnMobileData()) break;
+      if (dlAutoOn(id) && dlSource(id)?.tracks.some(dlAutoWants)) await downloadPlaylistOffline(id, { auto: true });
+    }
+  } finally { _dlAutoRunning = false; }
+}
+navigator.connection?.addEventListener?.('change', () => dlAutoSchedule());
+
+// Au lancement, une fois la liste des fichiers connue.
+async function dlStart() {
+  dlNetChanged();
+  if (!_dl.native) return;
+  if (localStorage.getItem(DL_AUTO_KEY) === null) {
+    // Playlists téléchargées avant que ce suivi existe.
+    dlAutoSave({});
+    [...S.playlists, dlSource('liked')].forEach(p => { if (p.tracks.length && p.tracks.every(isDownloaded)) dlAutoSet(p.id, true); });
+  }
+  await dlAutoClean();
+  dlAutoSchedule(8000);
+}
+// Titres retirés d'une playlist téléchargée : leur fichier part au lancement suivant (le temps
+// d'annuler), et seulement s'il ne sert à aucune autre playlist, aux titres likés ou à un album.
+async function dlAutoClean() {
+  const store = dlAutoStore(), used = new Set();
+  [...S.playlists, dlSource('liked'), ...dlAlbumSources()].forEach(o => o.tracks.forEach(t => t.id && used.add(t.id)));
+  for (const [id, ids] of Object.entries(store)) {
+    const src = dlSource(id);
+    if (!src?.tracks.length) continue;   // playlist absente ou vide : compte pas encore chargé, on ne supprime rien
+    for (const vid of ids) {
+      if (used.has(vid) || !_dl.ids.has(vid)) continue;
+      await dlPlugin().deleteDownload({ videoId: vid }).then(() => _dl.ids.delete(vid), () => {});
+    }
+    store[id] = src.tracks.filter(isDownloaded).map(t => t.id);
+  }
+  dlAutoSave(store);
+}
 
 function _openPlaylistDirect(id) {
   const pl = S.playlists.find(p => p.id === id);
@@ -12901,7 +13005,7 @@ function paintDownloadBtn(btn, pl) {
   btn.innerHTML = all
     ? '<i class="ti ti-circle-arrow-down-filled"></i> Téléchargée'
     : '<i class="ti ti-circle-arrow-down"></i> Télécharger tout';
-  btn.title = all ? 'Disponible hors connexion' : 'Télécharger pour écouter hors connexion';
+  btn.title = all ? 'Disponible hors connexion' : dlAutoOn(pl.id) ? 'Les nouveaux titres se téléchargent tout seuls' : 'Télécharger pour écouter hors connexion';
 }
 
 // Petite flèche verte devant l'artiste d'un titre téléchargé.
@@ -12938,7 +13042,8 @@ function dlButton(id) { return document.getElementById(id === 'liked' ? 'likedDo
 // téléphone (natif, OfflineStore). Le lecteur natif lit ensuite ces fichiers en
 // priorité, sans extraction ni réseau. Avant, ce bouton n'enregistrait que le
 // nom des titres : rien ne s'écoutait hors connexion.
-async function downloadPlaylistOffline(playlistId) {
+// `auto` : titres ajoutés après coup à une playlist téléchargée. Aucun message, aucun retrait.
+async function downloadPlaylistOffline(playlistId, { auto = false } = {}) {
   const pl = dlSource(playlistId);
   if (!pl || !pl.tracks.length) {
     showToast('Aucun titre à télécharger', 'info');
@@ -12953,19 +13058,25 @@ async function downloadPlaylistOffline(playlistId) {
     if (_dlProgress?.id === playlistId) {
       if (await askConfirm({ title: 'Arrêter le téléchargement ?', message: 'Les titres déjà téléchargés restent disponibles.', okLabel: 'Arrêter' })) {
         _dlCancelled = true;
+        dlAutoSet(playlistId, false);
         plugin.cancelDownloads().catch(() => {});
       }
+    } else if (_dlProgress?.auto && !String(playlistId).startsWith('album:')) {
+      // Le téléphone complète une autre playlist : celle-ci passe juste après.
+      dlAutoSet(playlistId, true);
+      showToast('Téléchargement ajouté à la suite', 'info');
     } else showToast('Un téléchargement est déjà en cours', 'info');
     return;
   }
-  if (pl.tracks.every(isDownloaded)) { await removePlaylistDownload(playlistId); return; }
-  if (!navigator.onLine) { showToast('Pas de connexion', 'error'); return; }
+  if (!auto && pl.tracks.every(isDownloaded)) { await removePlaylistDownload(playlistId); return; }
+  if (!navigator.onLine) { if (!auto) showToast('Pas de connexion', 'error'); return; }
+  if (!auto) { dlAutoSet(playlistId, true); pl.tracks.forEach(t => _dlAutoFailed.delete(_plTrackKey(t))); }
 
   _playlistDownloadInProgress = true;
   _dlCancelled = false;
   const tracks = pl.tracks.slice();
   const total = tracks.length;
-  _dlProgress = { id: playlistId, done: 0, total };
+  _dlProgress = { id: playlistId, done: 0, total, auto };
   const repaint = () => {
     _dlProgress.done = done;
     setDownloadProgress(dlButton(playlistId), done, total);
@@ -12975,7 +13086,7 @@ async function downloadPlaylistOffline(playlistId) {
   const dlBtn = dlButton(playlistId);
   // Lancé depuis un autre écran que la page de la playlist : l'anneau n'est pas
   // visible, un seul message au départ (le bilan arrive à la fin).
-  if (!dlBtn || !dlBtn.offsetParent || dlBtn.dataset.pl !== playlistId) {
+  if (!auto && (!dlBtn || !dlBtn.offsetParent || dlBtn.dataset.pl !== playlistId)) {
     showToast(`Téléchargement de ${total} titre${total > 1 ? 's' : ''}…`, 'info');
   }
 
@@ -12985,18 +13096,20 @@ async function downloadPlaylistOffline(playlistId) {
   const jobs = [];
   for (const track of tracks) {
     if (_dlCancelled) break;
-    if (isDownloaded(track)) { done++; repaint(); continue; }
+    if (isDownloaded(track) || (auto && !dlAutoWants(track))) { done++; repaint(); continue; }
+    const fail = () => { failed++; _dlAutoFailed.add(key).add(_plTrackKey(track)); }, key = _plTrackKey(track);
     let vid = track.id;
     if (!vid && track.meta) {
       vid = await resolveVideoId(track.meta).catch(() => null);
       if (vid) { track.id = vid; idsChanged = true; }
     }
-    if (!vid) { failed++; done++; repaint(); continue; }
+    if (!vid) { fail(); done++; repaint(); continue; }
+    if (_dl.ids.has(vid)) { done++; repaint(); continue; }   // déjà là, sous l'identifiant qu'on vient de retrouver
     jobs.push(plugin.download({ videoId: vid }).then(r => {
       _dl.ids.add(vid); saved++; bytes += r?.bytes || 0;
       paintDownloadedRows(pl);
     }, e => {
-      if (e?.message !== 'Cancelled') { failed++; console.warn('[Téléchargement] échec :', track.title, e?.message || e); }
+      if (e?.message !== 'Cancelled') { fail(); console.warn('[Téléchargement] échec :', track.title, e?.message || e); }
     }).finally(() => { done++; repaint(); }));
   }
   await Promise.all(jobs);
@@ -13006,14 +13119,19 @@ async function downloadPlaylistOffline(playlistId) {
   _dlProgress = null;
   const b = dlButton(playlistId);
   if (b && b.dataset.pl === playlistId) paintDownloadBtn(b, dlSource(playlistId) || pl);
-  refreshDownloads();
+  await refreshDownloads();
+  if (dlAutoOn(playlistId)) dlAutoSet(playlistId, true);   // note les fichiers qui viennent d'arriver
+  dlAutoSchedule();                                        // titres ajoutés entre-temps, ou autre playlist en attente
+  if (auto) return;
 
   const parts = [];
   if (_dlCancelled) parts.push('Téléchargement arrêté');
   if (saved) parts.push(`${saved} titre${saved > 1 ? 's' : ''} téléchargé${saved > 1 ? 's' : ''} (${formatBytes(bytes)})`);
   if (failed) parts.push(`${failed} impossible${failed > 1 ? 's' : ''} à télécharger`);
   if (!parts.length) parts.push('Tout était déjà téléchargé');
-  showToast(parts.join(' · '), failed && !saved ? 'error' : saved ? 'success' : 'info');
+  showToast(parts.join(' · '), failed && !saved ? 'error' : saved ? 'success' : 'info',
+    // Un titre introuvable empêche l'état « tout est là » : sans ce bouton, plus moyen de supprimer le reste.
+    failed && !saved && pl.tracks.some(isDownloaded) ? { action: { label: 'Supprimer', run: () => removePlaylistDownload(playlistId) } } : undefined);
 }
 
 async function removePlaylistDownload(playlistId) {
@@ -13023,10 +13141,11 @@ async function removePlaylistDownload(playlistId) {
   // Un titre présent dans une autre playlist téléchargée reste sur le téléphone.
   const keep = new Set();
   [...S.playlists, ...dlAlbumSources(), dlSource('liked')].forEach(o => {
-    if (o.id !== playlistId && o.tracks.length && o.tracks.every(isDownloaded)) o.tracks.forEach(t => t.id && keep.add(t.id));
+    if (o.id !== playlistId && o.tracks.length && (dlAutoOn(o.id) || o.tracks.every(isDownloaded))) o.tracks.forEach(t => t.id && keep.add(t.id));
   });
   const ids = [...new Set(pl.tracks.map(t => t.id).filter(id => id && _dl.ids.has(id) && !keep.has(id)))];
   if (!await askConfirm({ title: 'Supprimer le téléchargement ?', message: 'Les titres ne seront plus disponibles hors connexion.', okLabel: 'Supprimer', danger: true })) return;
+  dlAutoSet(playlistId, false);
   for (const id of ids) {
     await plugin.deleteDownload({ videoId: id }).catch(() => {});
     _dl.ids.delete(id);
@@ -21467,7 +21586,7 @@ body.sz-edge-page .edge-back-ind { display: none; }
 /* ⋮ vertical partout, en un seul endroit (Spotify Android). */
 .ti-dots::before { content: "\ea94"; }
 
-/* Titre masqué ou artiste non diffusé : ligne grisée, le bouton ⋮ reste net. */
+/* Titre masqué, artiste non diffusé, ou titre non téléchargé sans réseau : ligne grisée, le bouton ⋮ reste net. */
 :is(.track, .album-track, .pl-track-row, .rp-row, .queue-row, .np-q-item, .artist-track, .home-track-card):has(> .track-more.is-off) > :not(.track-more),
 .result-item:has(.track-more.is-off) > :not(.result-actions) { opacity: .45; }
 :is(.track, .pl-track-row):has(> .track-more.is-hidden) :is(.t-artist, .pl-track-artist)::before { content: "\ecf0"; font: 400 15px/1 "tabler-icons"; margin-right: 5px; vertical-align: -2px; }
@@ -21639,7 +21758,8 @@ function _spTappedTrack(track) {
   const title = flat(track.title || track.meta?.title);
   return !!row && !!title && flat(row.textContent).includes(title);
 }
-function _spRefuse(name) {
+// Refus d'un titre touché : la file d'avant l'appui revient.
+function _spUndoTap() {
   const tap = _spTap;
   if (tap && Date.now() - tap.at < 1500) {
     S.queue = tap.queue; S._queuePl = tap.pl; S._moodQueue = tap.mood; S._mixQueue = tap.mix; S._queueSource = tap.source; _plNoProfileQueue = tap.noProfile;
@@ -21647,6 +21767,9 @@ function _spRefuse(name) {
     S.currentIndex = i >= 0 ? i : tap.index;
   }
   haptic('warning');
+}
+function _spRefuse(name) {
+  _spUndoTap();
   showToast(`${name} n’est pas diffusé`, 'info', { action: { label: 'Autoriser', run: () => { if (isArtistBlocked(name)) toggleBlockArtist(name); } } });
 }
 function spRefuseBlocked(track) {
@@ -21660,6 +21783,15 @@ function spRefuseBlocked(track) {
 // Titre touché : refus avec message, comme Spotify. Sinon : premier titre diffusable.
 const _spPurged = new WeakSet();
 function spPlayGate(index) {
+  if (dlUnavailable(S.queue[index])) {   // sans réseau, titre non téléchargé : message tout de suite
+    const next = _spTappedTrack(S.queue[index]) ? -1 : nextLiveIndex(index) ?? S.queue.findIndex(t => !trackSkipped(t));
+    if (next < 0) {
+      _spUndoTap();
+      showToast('Pas de connexion : ce titre n’est pas téléchargé', 'info');
+      return -1;
+    }
+    index = next;
+  }
   if (!_spBlockedMap().size) return index;
   const track = S.queue[index], name = _spTrackBlocker(track);
   if (name) {
@@ -21695,9 +21827,10 @@ function _spQueueChanged() {
 }
 
 // État d'une ligne, porté par son bouton ⋮ (trackMenuBtn) : 'hidden', 'blocked' ou ''.
+const SP_OFF_LABEL = { hidden: ' (masqué dans cette playlist)', blocked: ' (artiste non diffusé)', offline: ' (non téléchargé, indisponible hors connexion)' };
 function spOffState(track, opts = {}) {
   const pl = opts.playlistId || (opts.context === 'queue' ? currentQueuePlaylistId() : '');
-  return isTrackHidden(track, pl) ? 'hidden' : _spTrackBlocker(track) ? 'blocked' : '';
+  return isTrackHidden(track, pl) ? 'hidden' : _spTrackBlocker(track) ? 'blocked' : dlUnavailable(track) ? 'offline' : '';
 }
 function spPaintOff() {
   document.querySelectorAll('.track-more').forEach(b => {
@@ -21707,7 +21840,8 @@ function spPaintOff() {
     b.classList.toggle('is-off', !!off);
     b.classList.toggle('is-hidden', off === 'hidden');
     b.classList.toggle('is-blocked', off === 'blocked');
-    b.setAttribute('aria-label', `Plus d’options pour ${decodeEntities(e.track?.title || e.track?.meta?.title || '')}` + (off === 'hidden' ? ' (masqué dans cette playlist)' : off ? ' (artiste non diffusé)' : ''));
+    b.classList.toggle('is-offline', off === 'offline');
+    b.setAttribute('aria-label', `Plus d’options pour ${decodeEntities(e.track?.title || e.track?.meta?.title || '')}` + (SP_OFF_LABEL[off] || ''));
   });
 }
 

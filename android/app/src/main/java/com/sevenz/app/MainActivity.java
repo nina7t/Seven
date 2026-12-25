@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.BridgeActivity;
 import com.sevenz.app.plugin.AudioPlayerPlugin;
+import com.sevenz.app.plugin.LiveUpdatePlugin;
 
 public class MainActivity extends BridgeActivity {
     private static final String CHANNEL_ID = "SevenzAudioChannel";
@@ -22,6 +23,8 @@ public class MainActivity extends BridgeActivity {
         // Register plugins BEFORE super.onCreate so the bridge picks them up
         // when the WebView initializes.
         registerPlugin(AudioPlayerPlugin.class);
+        registerPlugin(LiveUpdatePlugin.class);
+        LiveUpdatePlugin.resetAfterInstall(this);
         super.onCreate(savedInstanceState);
         // Navigation à 3 boutons : Android pose un voile clair sous les boutons
         // pour garantir le contraste. L'app dessine déjà son fond nuit jusqu'en

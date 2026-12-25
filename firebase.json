@@ -1,6 +1,7 @@
 {
   "hosting": {
     "public": ".",
+    "appAssociation": "NONE",
     "ignore": [
       "firebase.json",
       ".firebaserc",

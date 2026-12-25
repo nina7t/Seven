@@ -656,7 +656,8 @@ app.get('/api/album/:id', rateLimit, async (req, res) => {
     res.json(payload);
   } catch (error) {
     console.error('[DEEZER ALBUM ERROR]', error.message);
-    res.status(502).json({ error: "Erreur lors du chargement de l'album", details: error.message });
+    // « no data » : l'album n'existe pas ou plus. L'app dit « introuvable » au lieu de proposer de réessayer.
+    res.status(/no data/i.test(error.message) ? 404 : 502).json({ error: "Erreur lors du chargement de l'album", details: error.message });
   }
 });
 

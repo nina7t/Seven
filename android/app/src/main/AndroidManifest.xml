@@ -23,6 +23,21 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Liens de partage (App Links). Seulement ces adresses : le reste du site s'ouvre dans le navigateur.
+                 Vérifiés par Android grâce à assetlinks.json, servi sous /.well-known/ (firebase.json). -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="sevenz-7beb7.web.app" />
+                <data android:path="/titre" />
+                <data android:path="/album" />
+                <data android:path="/artiste" />
+                <data android:path="/playlist" />
+                <data android:path="/invitation" />
+            </intent-filter>
+
         </activity>
 
         <service

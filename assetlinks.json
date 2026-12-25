@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.sevenz.app",
+      "sha256_cert_fingerprints": ["50:0A:27:06:4C:90:85:B2:18:01:E6:81:BD:7C:B9:43:02:BD:E5:ED:0C:8D:7C:40:23:6D:1D:C3:D1:7A:19:66"]
+    }
+  }
+]

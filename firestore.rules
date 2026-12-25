@@ -15,5 +15,127 @@ service cloud.firestore {
         && request.resource.data.events is list && request.resource.data.events.size() <= 50;
       allow read, update, delete: if false;
     }
+
+    // ── PARTAGE (bloc sp-partage d'index.html) ───────────────────────────
+    // Tests, refus compris : scripts/test-regles.js.
+    // Un inconnu ne peut rien lister. Les identifiants font au moins 22 caractères tirés au hasard :
+    // on ne lit une invitation ou une copie partagée qu'en ayant reçu son lien.
+    function text(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+    function secret(id) { return id.matches('[A-Za-z0-9]{22,40}'); }
+    // Une personne = un nom et une photo Google. Jamais d'adresse e-mail : pas de « @ » dans un nom.
+    function person(m) {
+      return m is map && m.keys().hasAll(['n', 'p']) && m.keys().hasOnly(['n', 'p'])
+        && text(m.n, 1, 60) && !m.n.matches('(?s).*@.*')
+        && text(m.p, 0, 500) && (m.p == '' || m.p.matches('https://[a-z0-9-]+[.]googleusercontent[.]com/[A-Za-z0-9._~/=-]+'));
+    }
+    function image(v) { return text(v, 0, 500) && (v == '' || v.matches('https://[^\\s"\'<>()\\\\]+')); }
+
+    // Playlist à plusieurs. Les titres sont dans une sous-collection, un document chacun :
+    // deux personnes ajoutent en même temps sans s'écraser, et la taille n'est pas limitée à 1 Mo.
+    match /collabs/{id} {
+      function me() { return request.auth.uid; }
+      function was() { return resource.data; }
+      function will() { return request.resource.data; }
+      function changed() { return will().diff(was()).affectedKeys(); }
+      function info() { return text(will().name, 1, 100) && text(will().desc, 0, 300) && image(will().cover); }
+
+      // Un titre a changé : seule la date bouge.
+      function touches() { return me() in was().memberIds && changed().hasOnly(['rev']) && will().rev == request.time; }
+      function edits() { return me() == was().owner && changed().hasOnly(['name', 'desc', 'cover']) && info(); }
+      // Le créateur retire des membres : il n'en ajoute pas, ne les renomme pas, et reste.
+      function removes() {
+        return me() == was().owner && changed().hasOnly(['memberIds', 'members'])
+          && was().owner in will().memberIds && sameMembers()
+          && will().members.diff(was().members).affectedKeys() == will().members.diff(was().members).removedKeys();
+      }
+      function sameMembers() {
+        return will().memberIds.size() == will().members.size() && will().members.keys().hasAll(will().memberIds);
+      }
+      // On n'entre que soi-même, avec un lien d'invitation encore valable. Le lien est écrit dans
+      // joins/ (illisible), pas dans la playlist : les membres ne se le transmettent pas par ce biais.
+      function joins() {
+        return !(me() in was().memberIds) && changed().hasOnly(['memberIds', 'members'])
+          && will().memberIds == was().memberIds.concat([me()]) && will().memberIds.size() <= 30
+          && will().members.diff(was().members).affectedKeys().hasOnly([me()]) && person(will().members[me()])
+          && invited(get(/databases/$(database)/documents/invites/$(getAfter(/databases/$(database)/documents/collabs/$(id)/joins/$(me())).data.token)).data);
+      }
+      function invited(i) { return i.pl == id && i.exp > request.time; }
+      // On ne sort que soi-même. Le créateur ne part pas : il arrête la collaboration ou supprime.
+      function leaves() {
+        return me() != was().owner && me() in was().memberIds && changed().hasOnly(['memberIds', 'members'])
+          && will().memberIds == was().memberIds.removeAll([me()]) && sameMembers()
+          && will().members.diff(was().members).affectedKeys().hasOnly([me()]);
+      }
+
+      allow read: if request.auth != null && me() in resource.data.memberIds;
+      allow create: if request.auth != null && secret(id)
+        && will().keys().hasOnly(['v', 'owner', 'name', 'desc', 'cover', 'memberIds', 'members', 'at', 'rev'])
+        && will().v == 1 && will().owner == me() && info()
+        && will().memberIds == [me()] && will().members.keys().hasOnly([me()]) && person(will().members[me()])
+        && will().at == request.time && will().rev == request.time;
+      allow update: if request.auth != null && (touches() || edits() || removes() || joins() || leaves());
+      allow delete: if request.auth != null && me() == resource.data.owner;
+
+      match /tracks/{key} {
+        // État de la playlist une fois l'envoi fait : l'auteur en est membre, et la date a bougé
+        // (c'est elle qui prévient les autres appareils).
+        function after() { return getAfter(/databases/$(database)/documents/collabs/$(id)).data; }
+        function byMember() { return request.auth != null && me() in after().memberIds && after().rev == request.time; }
+        function place(p) { return p is number && p > -1000000000 && p < 1000000000; }
+        function track(t) {
+          return t.keys().hasOnly(['t', 'a', 'al', 'ai', 'v', 'd', 's', 'i', 'c', 'pos', 'by', 'at'])
+            && text(t.t, 1, 300) && text(t.a, 0, 200) && text(t.al, 0, 300)
+            && text(t.ai, 0, 20) && text(t.s, 0, 20) && text(t.i, 0, 20)
+            && (t.v == '' || (t.v is string && t.v.matches('[A-Za-z0-9_-]{11}')))
+            && t.d is int && t.d >= 0 && t.d <= 86400 && image(t.c)
+            && place(t.pos) && t.by == me() && t.at == request.time;
+        }
+        allow read: if request.auth != null
+          && me() in get(/databases/$(database)/documents/collabs/$(id)).data.memberIds;
+        allow create: if byMember() && key.matches('[a-z0-9_]{1,40}') && track(request.resource.data);
+        // Déplacer ne change que la place : ni le titre, ni qui l'a ajouté.
+        allow update: if byMember() && place(request.resource.data.pos)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pos']);
+        allow delete: if byMember();
+      }
+      // Le lien par lequel chacun est entré. Personne ne le relit.
+      match /joins/{who} {
+        allow create, update: if request.auth != null && me() == who
+          && request.resource.data.keys().hasOnly(['token']) && secret(request.resource.data.token)
+          && who in getAfter(/databases/$(database)/documents/collabs/$(id)).data.memberIds;
+        allow delete: if request.auth != null
+          && (me() == who || me() == get(/databases/$(database)/documents/collabs/$(id)).data.owner);
+      }
+    }
+
+    // Lien d'invitation : 8 jours au plus. Le supprimer l'annule.
+    match /invites/{token} {
+      allow get: if resource.data.exp > request.time;
+      allow list: if request.auth != null && resource.data.owner == request.auth.uid;
+      allow create: if request.auth != null && secret(token)
+        && request.resource.data.keys().hasOnly(['pl', 'owner', 'name', 'by', 'exp'])
+        && request.resource.data.owner == request.auth.uid && secret(request.resource.data.pl)
+        && getAfter(/databases/$(database)/documents/collabs/$(request.resource.data.pl)).data.owner == request.auth.uid
+        && text(request.resource.data.name, 1, 100) && person(request.resource.data.by)
+        && request.resource.data.exp is timestamp && request.resource.data.exp > request.time
+        && request.resource.data.exp < request.time + duration.value(8, 'd');
+      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
+    }
+
+    // Copie d'une playlist, en lecture seule, pour qui a le lien (même sans compte).
+    match /shares/{token} {
+      allow get: if true;
+      allow list: if request.auth != null && resource.data.owner == request.auth.uid;
+      allow create, update: if request.auth != null && secret(token)
+        && (resource == null || resource.data.owner == request.auth.uid)
+        && request.resource.data.keys().hasOnly(['v', 'owner', 'src', 'name', 'by', 'tracks', 'at'])
+        && request.resource.data.v == 1 && request.resource.data.owner == request.auth.uid
+        && text(request.resource.data.src, 1, 64) && text(request.resource.data.name, 1, 100)
+        && person(request.resource.data.by)
+        && request.resource.data.tracks is list && request.resource.data.tracks.size() > 0
+        && request.resource.data.tracks.size() <= 1000
+        && request.resource.data.at == request.time;
+      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
+    }
   }
 }

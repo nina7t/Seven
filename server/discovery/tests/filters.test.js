@@ -1,6 +1,6 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
-const { isBadVariant, filterCandidates } = require('../filters');
+const { isBadVariant, isChristmas, filterCandidates } = require('../filters');
 
 describe('isBadVariant', () => {
   test('détecte live et remaster', () => {
@@ -12,6 +12,26 @@ describe('isBadVariant', () => {
   test('accepte les titres standards', () => {
     assert.equal(isBadVariant('Billie Jean'), false);
     assert.equal(isBadVariant('Smells Like Teen Spirit'), false);
+  });
+});
+
+describe('chansons de Noël', () => {
+  const yes = ['Silent Night (Christmas Is Coming)', 'Santa Claus Is Coming To Town', 'What Christmas Means To Me', 'Christmas Song (Chestnuts Roasting)',
+    'Santa Tell Me', 'Dear Santa', 'Petit Papa Noël', 'Vive le vent', 'Let It Snow! Let It Snow! Let It Snow!', 'O Holy Night', 'Feliz Navidad', 'Last Xmas'];
+  const no = ['Santa Monica', 'Santa Fe', 'Maria Maria (feat. Santana)', 'Sometimes It Snows in April', 'Noëlle', 'Smooth Operator', 'Silent Lucidity',
+    'Merry Christmas Mr. Lawrence', 'Ballad (feat. Noel Gallagher)', 'Winter', 'Holy Diver', 'Bells of War', 'Night Fever'];
+  test('reconnaît les titres de Noël, pas leurs voisins', () => {
+    for (const title of yes) assert.equal(isChristmas({ title }), true, title);
+    for (const title of no) assert.equal(isChristmas({ title }), false, title);
+  });
+  test('reconnaît un album de Noël', () => {
+    assert.equal(isChristmas({ title: 'Someday at the Table', album: 'A Motown Christmas' }), true);
+  });
+  test('écartées d’une radio, gardées si elle part d’une chanson de Noël', () => {
+    const list = [{ title: 'Silent Night', artist: 'Sting', normalizedKey: 'sting|silentnight' }, { title: 'Roxanne', artist: 'The Police', normalizedKey: 'police|roxanne' }];
+    const titles = seed => filterCandidates(list, { seed }).map(t => t.title);
+    assert.deepEqual(titles({ title: 'Smooth Operator', album: 'Diamond Life' }), ['Roxanne']);
+    assert.deepEqual(titles({ title: 'Last Christmas' }), ['Silent Night', 'Roxanne']);
   });
 });
 

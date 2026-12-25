@@ -1,7 +1,7 @@
 const axios = require('axios');
 const CONFIG = require('../config');
 const cache = require('../cache');
-const { withRetry } = require('../retry');
+const { withRetry, withQuotaRetry } = require('../retry');
 const { createNormalizedArtist } = require('../normalize');
 
 const { DEEZER } = CONFIG.sources;
@@ -10,25 +10,10 @@ function apiUrl(path) {
   return `${CONFIG.endpoints.deezer.apiBase}${path}`;
 }
 
-// Deezer répond « quota dépassé » (code 4, 50 appels par 5 s) en HTTP 200 :
-// withRetry ne le voit pas, il ne gère que 429. Une radio fait une cinquantaine
-// d'appels : sans nouvel essai, deux radios lancées ensemble suffisaient à perdre
-// les artistes proches, et la radio revenait vide (Sade, 22/12/2026). Les deux
-// attentes tiennent dans les 4 s accordées à chaque source ; le hasard évite que
-// tous les appels refusés repartent au même instant.
-const QUOTA_CODE = 4;
-const QUOTA_WAITS_MS = [900, 1800];
-
 async function deezerGet(path) {
-  for (let attempt = 0; ; attempt++) {
-    const res = await withRetry(() => axios.get(apiUrl(path), { timeout: CONFIG.sourceTimeoutMs }));
-    const error = res.data?.error;
-    if (!error) return res.data;
-    if (error.code !== QUOTA_CODE || attempt >= QUOTA_WAITS_MS.length) {
-      throw new Error(error.message || 'Deezer API error');
-    }
-    await new Promise(r => setTimeout(r, QUOTA_WAITS_MS[attempt] + Math.random() * 400));
-  }
+  const data = await withQuotaRetry(() => withRetry(() => axios.get(apiUrl(path), { timeout: CONFIG.sourceTimeoutMs })));
+  if (data?.error) throw new Error(data.error.message || 'Deezer API error');
+  return data;
 }
 
 function rankArtistMatches(list, query) {

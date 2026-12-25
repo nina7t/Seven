@@ -4,7 +4,7 @@
 const axios = require('axios');
 const CONFIG = require('./config');
 const cache = require('./cache');
-const { isBadVariant } = require('./filters');
+const { isBadVariant, isChristmas } = require('./filters');
 const { trackTitleKey } = require('./seed');
 
 const API = CONFIG.endpoints.deezer.apiBase;
@@ -33,7 +33,8 @@ function findDecade(id) {
 }
 
 function normalizeTrack(t) {
-  if (!t?.title || !t.artist?.name || isBadVariant(t.title)) return null;
+  if (!t?.title || !t.artist?.name || isBadVariant(t.title)
+    || isChristmas({ title: t.title, album: t.album?.title })) return null;
   return {
     title: t.title,
     artist: t.artist.name,

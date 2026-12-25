@@ -3793,7 +3793,7 @@ body.kb-open .player { display: none !important; }
 .lib-sort-sheet .tsheet-item i{flex:0 0 28px;font-size:var(--fs-display)}
 </style>
 <script>
-// Mise à jour auto du code web (iOS) : si une version tout juste activée ne démarre pas,
+// Mise à jour auto du code web (iOS et Android) : si une version tout juste activée ne démarre pas,
 // on revient au code embarqué dans l'app et on la marque comme mauvaise.
 (function () {
   try {
@@ -13831,7 +13831,8 @@ let pendingTrack = null;
 function showAddToPlaylist(trackId, title, channel, thumb, duration, evt) {
   if (evt && evt.stopPropagation) evt.stopPropagation();
   pendingTrack = { id: trackId, title, channel, thumb, duration: duration || null };
-  const playlists = S.playlists;
+  // Sans les playlists automatiques : leur contenu est régénéré, l'ajout y disparaîtrait.
+  const playlists = S.playlists.filter(p => !p.smart);
   const addPlList = document.getElementById('addPlList');
   addPlList.innerHTML = playlists.length === 0
     ? '<div style="padding:12px;color:var(--gray)">Aucune playlist. <a href="#" onclick="showPlaylistsView();return false" style="color:var(--accent)">Créer une playlist</a></div>'
@@ -13848,13 +13849,12 @@ function doAddToPlaylist(plId) {
     } else {
       pl.tracks.push({...pendingTrack,addedBy:_currentUser?{uid:_currentUser.uid,name:profileDisplayName()}:null,addedAt:Date.now()});
       pl.updatedAt=Date.now();
-      savePlaylists();
+      _plRefresh(pl.id);   // enregistre ET redessine : la page de la playlist peut être ouverte derrière
       showToast(`Ajouté à « ${pl.name} »`);
     }
   }
   pendingTrack = null;
   document.getElementById('addToPlaylist').classList.remove('active');
-  renderSidebarPlaylists();
 }
 
 document.addEventListener('click', e => {
@@ -20189,10 +20189,11 @@ setInterval(async () => {
 })();
 </script>
 <script>
-// Mise à jour automatique du code web (iOS) — voir LiveUpdatePlugin.swift et `npm run publier`.
+// Mise à jour automatique du code web (iOS et Android) — voir LiveUpdatePlugin.swift,
+// LiveUpdatePlugin.java et `npm run publier`.
 (function () {
   var C = window.Capacitor;
-  if (!C || !C.isNativePlatform || !C.isNativePlatform() || C.getPlatform() !== 'ios') return;
+  if (!C || !C.isNativePlatform || !C.isNativePlatform()) return;
   var BASE = 'https://sevenz-7beb7.web.app';
   var last = 0;
 
@@ -20216,6 +20217,17 @@ setInterval(async () => {
       }
     } catch (e) {}
   }, 4000);
+
+  // Activer une version recharge la page : jamais pendant la musique, le chargement d'un titre,
+  // un import ou une saisie. La connexion (authModal) n'en fait pas partie : si cet écran est
+  // cassé, seule une mise à jour peut le réparer.
+  function busy() {
+    if (typeof S === 'object' && (S.isPlaying || S.audioLoading)) return true;
+    if (document.querySelector('.modal-overlay.active:not(#authModal), #plEdit.open, #plInfo.open, #plCover.open, #plCoverCreate.open, #cplName.open, #cplAdd.open')) return true;
+    var sp = document.getElementById('spImportModal'), el = document.activeElement;
+    if (sp && sp.style.display && sp.style.display !== 'none') return true;
+    return !!(el && el.matches('textarea, input:not([type=range]):not([type=checkbox]):not([type=file])'));
+  }
 
   async function check() {
     var LU = C.Plugins && C.Plugins.LiveUpdate;
@@ -20243,7 +20255,7 @@ setInterval(async () => {
       if (r.status !== 'staged') return;
       if (r.version === localStorage.getItem('sevenz_live_version')) return; // déjà en cours d'exécution
       if (localStorage.getItem('sevenz_bad_update') === r.version) return;
-      if (typeof S === 'object' && S.isPlaying) { last = 0; return; } // on ne coupe pas la musique
+      if (busy()) { last = 0; return; } // déjà téléchargée : activée au prochain retour dans l'app
       localStorage.setItem('sevenz_pending_update', r.version);
       localStorage.setItem('sevenz_pending_built', String(remoteBuilt));
       localStorage.setItem('sevenz_pending_tries', '0');
@@ -20255,10 +20267,54 @@ setInterval(async () => {
     }
   }
 
-  setTimeout(check, 6000);
-  document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) check();
-  });
+  // ── Nouvelle version de l'APPLICATION (Android) ──
+  // Le code web se met à jour seul ; le lecteur natif, lui, demande un nouvel APK. Android
+  // exige l'accord de la personne : on propose, une fois par jour au plus, jamais en musique.
+  // android.json est écrit par `npm run publier-android`.
+  var lastApk = 0, WAIT = 'sevenz_apk_waiting';
+  async function installApk(apk, resume) {
+    if (!resume) showToast('Téléchargement de la mise à jour…', 'info');
+    try {
+      var r = await C.Plugins.LiveUpdate.installApk({ url: apk.url, sha256: apk.sha256, resume: !!resume });
+      // 'permission' : réglages Android ouverts. 'ready' : app quittée pendant le téléchargement.
+      // Repris au retour, même si Android a fermé l'app entre-temps (Android 11 le fait).
+      if (r.status === 'ready' || (r.status === 'permission' && !resume)) localStorage.setItem(WAIT, JSON.stringify(apk));
+      if (r.status === 'permission' && !resume) showToast('Autorise SEVENZ à installer des applications, puis reviens ici', 'info');
+      // Autorisation refusée : on n'insiste pas, sinon chaque retour dans l'app rouvrait les réglages.
+      else if (r.status === 'permission' || r.status === 'denied') showToast('Mise à jour non installée : autorisation manquante', 'info', { action: { label: 'Réessayer', run: function () { installApk(apk); } } });
+    } catch (e) {
+      mTrack('update_fail', { reason: 'apk ' + String(e && e.message).slice(0, 70) });
+      showToast('La mise à jour n’a pas pu être téléchargée', 'error', { action: { label: 'Réessayer', run: function () { installApk(apk); } } });
+    }
+  }
+  async function checkApk() {
+    if (C.getPlatform() !== 'android' || !C.isPluginAvailable('LiveUpdate')) return;
+    if (localStorage.getItem('sevenz_pending_update')) return; // le code web vient de changer, la page se recharge
+    try {
+      var build = Number((await C.Plugins.App.getInfo()).build) || 0;
+      var waiting = localStorage.getItem(WAIT);
+      if (waiting) {
+        localStorage.removeItem(WAIT);
+        waiting = JSON.parse(waiting);
+        if (waiting.versionCode > build) { installApk(waiting, true); return; }
+      }
+      if (busy() || Date.now() - lastApk < 10 * 60 * 1000) return;
+      lastApk = Date.now();
+      var m = await (await fetch(BASE + '/android.json', { cache: 'no-store' })).json();
+      if (!(m.versionCode > build) || !m.url || !m.sha256) return;
+      var asked = m.versionCode + ' ' + new Date().toDateString();
+      if (localStorage.getItem('sevenz_apk_asked') === asked) return;
+      if (busy() || document.hidden) { lastApk = 0; return; }
+      var yes = await askConfirm({ title: 'Nouvelle version disponible', message: (m.notes ? m.notes + ' ' : '') + 'Tes playlists et ton compte sont conservés.', okLabel: 'Mettre à jour', cancelLabel: 'Plus tard' });
+      localStorage.setItem('sevenz_apk_asked', asked);
+      if (yes) installApk(m);
+    } catch (e) { /* hors ligne, ou aucune version Android publiée */ }
+  }
+
+  // L'un après l'autre : la mise à jour du code web recharge la page et effacerait la question.
+  function run() { check().then(checkApk); }
+  setTimeout(run, 6000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) run(); });
 })();
 </script>
 <style id="sevenz-secondary">

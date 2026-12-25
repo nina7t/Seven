@@ -25501,7 +25501,7 @@ paintShuffle();
    Composants des pages de radio et de mix ; pochette carrée, personne ronde. */
 #linkView { background: linear-gradient(180deg, color-mix(in srgb, var(--rp-color) 62%, var(--bg-primary)) 0, var(--bg-primary) calc(420px + var(--safe-top))); min-height: 100%; padding-bottom: 24px; }
 #linkView .rp-hero { padding: calc(56px + var(--safe-top)) 16px 20px; display: grid; justify-items: center; }
-.sl-cover { display: grid; place-items: center; width: min(248px, 64vw); aspect-ratio: 1; overflow: hidden; border-radius: var(--r-object); background: var(--c-surface-2) center / cover no-repeat; color: var(--c-text-subdued); font-size: 56px; box-shadow: 0 8px 32px rgba(0, 0, 0, .35); }
+.sl-cover { position: relative; display: grid; place-items: center; width: min(248px, 64vw); aspect-ratio: 1; overflow: hidden; border-radius: var(--r-object); background: var(--c-surface-2) center / cover no-repeat; color: var(--c-text-subdued); font-size: 56px; box-shadow: 0 8px 32px rgba(0, 0, 0, .35); }
 .sl-cover > * { width: 100%; height: 100%; }
 .sl-cover > i { display: grid; place-items: center; }
 #linkView .rp-meta { margin-top: 0; }
@@ -25657,7 +25657,7 @@ paintShuffle();
       renderMessage('Titre indisponible pour l’instant', loadErrorText(failed), [['retry', 'Réessayer', true], ['home', 'Aller à l’accueil']]);
       return;
     }
-    renderMessage('Titre introuvable', `« ${own.title} » n’est pas dans le catalogue.`, [['search', 'Chercher ce titre', true], ['home', 'Aller à l’accueil']]);
+    renderMessage('Titre introuvable', `« ${own.title} » n’est pas dans le catalogue.`, [['search', 'Chercher ce titre', true], ['home', 'Aller à l’accueil']]);
   }
   function renderTrack(track, loading) {
     shown.track = track;
@@ -25801,10 +25801,11 @@ paintShuffle();
   }
 
   /* ── Moi : un nom choisi et, si le compte Google en a une, sa photo. Jamais l'e-mail. ── */
-  const nameError = n => (!n ? 'Écris le nom que les autres verront.' : n.includes('@') ? 'Choisis un nom, pas une adresse e-mail.' : '');
+  const nameError = n => (!n ? 'Écris le nom que les autres verront.' : n.includes('@') ? 'Choisis un nom, pas une adresse email.' : '');
   function suggestedName() { const n = myName || linkText(_currentUser?.displayName, 60); return nameError(n) ? '' : n; }
   const myPhoto = () => (_profilePhotoBase64 ? '' : safePhoto(_currentUser?.photoURL));   // photo changée dans SEVENZ : l'ancienne ne ressort pas
   const isOwner = room => room.pl.ownerId === me;
+  const rankOf = (pl, uid) => Object.keys(pl.collab.people).sort().indexOf(uid);
   const peopleOf = pl => Object.entries(pl.collab.people).sort(([a], [b]) => (b === pl.ownerId) - (a === pl.ownerId));
   window.spCollabNames = pl => {
     const names = peopleOf(pl).map(([, p]) => p.n);
@@ -26005,7 +26006,7 @@ paintShuffle();
         console.warn('[À plusieurs] envoi refusé', e.code);
         batchSize = 15;
         await pull(room, ++refused > 3);
-        if (refused > 3) { showToast(`« ${room.pl.name} » : ton dernier changement a été refusé`, 'error'); return; }
+        if (refused > 3) { showToast(`« ${room.pl.name} » : ton dernier changement a été refusé`, 'error'); return; }
       }
       persist();
     }
@@ -26106,14 +26107,14 @@ paintShuffle();
     rooms.delete(room.id);
     list = list.filter(p => p !== room.pl);
   }
-  /** Retiré par le créateur, ou playlist arrêtée : proposer de garder les titres. */
+  /** Retiré, parti ou playlist arrêtée : proposer de garder les titres. Le créateur, lui, l'a décidé (peut-être sur un autre appareil). */
   function lose(room) {
     const here = showing(room), { pl } = room;
     forget(room);
     if (here) navigateTo(CPL_MOBILE.matches ? 'library' : 'playlists');
-    if (room.leaving || !pl.tracks.length) return;
+    if (room.leaving || pl.ownerId === me || !pl.tracks.length) return;
     if (document.getElementById('spDialog')?.classList.contains('open')) spDialogClose();
-    askConfirm({ title: `Tu n’as plus accès à « ${pl.name} »`, message: 'Le créateur t’a retiré ou a arrêté la playlist. Tu peux garder une copie des titres, rien qu’à toi.', okLabel: 'Garder une copie', cancelLabel: 'Non merci' })
+    askConfirm({ title: `Tu ne fais plus partie de « ${pl.name} »`, message: 'La playlist n’est plus partagée avec toi. Tu peux garder une copie de ses titres, rien qu’à toi.', okLabel: 'Garder une copie', cancelLabel: 'Non merci' })
       .then(ok => { if (!ok) return; list.unshift(personal(pl)); savePlaylists(); repaint(); showToast('Copie ajoutée à ta bibliothèque'); });
   }
   /** La même playlist, personnelle : sans les noms des autres. */
@@ -26250,7 +26251,7 @@ paintShuffle();
     });
   }
   async function leaveRoom(room) {
-    if (!await askConfirm({ title: `Quitter « ${room.pl.name} » ?`, message: 'Les titres que tu as ajoutés y restent. Pour revenir, il faudra une nouvelle invitation.', okLabel: 'Quitter', danger: true })) return;
+    if (!await askConfirm({ title: `Quitter « ${room.pl.name} » ?`, message: 'Les titres que tu as ajoutés y restent. Pour revenir, il faudra une nouvelle invitation.', okLabel: 'Quitter', danger: true })) return;
     room.leaving = true;
     const F = firebase.firestore.FieldValue, ref = docOf(room.id);
     if (await act('Un instant…', () => send(tx => {
@@ -26265,7 +26266,7 @@ paintShuffle();
     if (!room) return;
     if (!isOwner(room)) return leaveRoom(room);
     const n = others(room).length;
-    if (!await askConfirm({ title: 'Supprimer cette playlist ?', message: `« ${pl.name} » disparaît${n ? ` aussi pour ${n > 1 ? `les ${n} autres membres` : 'l’autre membre'}` : ''}. Cette action est définitive.`, okLabel: 'Supprimer', danger: true })) return;
+    if (!await askConfirm({ title: 'Supprimer cette playlist ?', message: `« ${pl.name} » disparaît${n ? ` aussi pour ${n > 1 ? `les ${n} autres membres` : 'l’autre membre'}` : ''}. Cette action est définitive.`, okLabel: 'Supprimer', danger: true })) return;
     await act('Un instant…', async () => {
       await removePeople(room, others(room));
       room.leaving = true;
@@ -26297,7 +26298,8 @@ paintShuffle();
 
   /* ── Page de la playlist ── */
   const TINTS = ['#c87d55', '#9bb8d3', '#b9a6d9', '#8fc29a', '#d9b45c', '#d98fa8'];   // initiale noire dessus : contraste AA
-  const face = (uid, p, extra = '') => `<span class="sl-face" style="background:${TINTS[parseInt(digest(uid).slice(0, 6), 36) % TINTS.length]}"${extra}>${p.p ? `<img src="${esc(p.p)}" alt="" referrerpolicy="no-referrer">` : esc([...p.n][0].toUpperCase())}</span>`;
+  /** Rond d'une personne : sa photo, sinon son initiale. `n` : son rang, pour que deux membres n'aient pas la même couleur. */
+  const face = (n, p, extra = '') => `<span class="sl-face" style="background:${TINTS[n % TINTS.length]}"${extra}>${p.p ? `<img src="${esc(p.p)}" alt="" referrerpolicy="no-referrer">` : esc([...p.n][0].toUpperCase())}</span>`;
   window.spCollabDecorate = pl => {
     const detail = document.getElementById('playlistDetail'), info = document.getElementById('detailInfo'), own = _plOwner(pl);
     desktopButtons(detail, pl, own);
@@ -26305,13 +26307,13 @@ paintShuffle();
     const people = peopleOf(pl);
     info.querySelector('.pl-owner')?.remove();
     info.insertAdjacentHTML('afterbegin', `<div class="sl-people">${own ? '<button type="button" class="pl-owner-add" data-sl="invite" aria-label="Inviter des collaborateurs"><i class="ti ti-plus" aria-hidden="true"></i></button>' : ''}
-      <button type="button" class="sl-faces" data-sl="people" aria-label="${plural(people.length, 'membre')} : ${esc(people.map(([, p]) => p.n).join(', '))}">${people.slice(0, 3).map(([u, p]) => face(u, p)).join('')}<span>${esc(window.spCollabNames(pl))}</span></button></div>
-      <div class="sl-wait" role="status"></div>`);
+      <button type="button" class="sl-faces" data-sl="people" aria-label="${plural(people.length, 'membre')} : ${esc(people.map(([, p]) => p.n).join(', '))}">${people.slice(0, 3).map(([u, p]) => face(rankOf(pl, u), p)).join('')}<span>${esc(window.spCollabNames(pl))}</span></button></div>`);
+    info.insertAdjacentHTML('beforeend', '<div class="sl-wait" role="status"></div>');
     if (people.length > 1) {
       const tracks = plOrder(pl).map(i => pl.tracks[i]);
       document.querySelectorAll('#detailTracklist .track').forEach((row, i) => {
         const uid = tracks[i]?.addedBy?.uid, p = pl.collab.people[uid];
-        if (p) row.querySelector('.t-main')?.insertAdjacentHTML('beforeend', face(uid, p, ` role="img" aria-label="Ajouté par ${esc(p.n)}" title="Ajouté par ${esc(p.n)}"`));
+        if (p) row.querySelector('.t-main')?.insertAdjacentHTML('beforeend', face(rankOf(pl, uid), p, ` role="img" aria-label="Ajouté par ${esc(p.n)}" title="Ajouté par ${esc(p.n)}"`));
       });
     }
     paintWaiting();
@@ -26398,7 +26400,7 @@ paintShuffle();
     share: () => _shareLink(title, message, url),
     copy: () => (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => showToast('Lien copié'), () => { content.querySelector('input[readonly]')?.select(); showToast('Copie le lien sélectionné', 'info'); })
   });
-  const dateText = ms => new Date(ms).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+  const dateText = ms => new Date(ms).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }).replace(/^1 /, '1er ');
 
   /* ── Inviter ── */
   window.spInvite = async id => {
@@ -26408,8 +26410,8 @@ paintShuffle();
     let room = rooms.get(pl.id);
     if (!room) {
       if (pl.tracks.length > MAX_TRACKS) { showToast('1 000 titres au plus dans une playlist à plusieurs', 'info'); return; }
-      showDialog('Inviter des collaborateurs', `<p>Avec ton lien, on peut ajouter, retirer et déplacer des titres dans « ${esc(pl.name)} ».</p>
-        <p>Les membres voient ton nom${myPhoto() ? ' et ta photo' : ''}. Jamais ton e-mail.</p>
+      showDialog('Inviter des collaborateurs', `<p>Avec ton lien, on peut ajouter, retirer et déplacer des titres dans « ${esc(pl.name)} ».</p>
+        <p>Les membres voient ton nom${myPhoto() ? ' et ta photo' : ''}. Jamais ton email.</p>
         <form novalidate>${nameField('slNameErr')}<div class="sl-btns"><button type="submit" class="sl-btn cta">Créer le lien</button><button type="button" class="sl-btn" data-do="close">Annuler</button></div></form>`,
         { submit: form => { const who = readName(form); if (who) working(form, async () => { const mine = turn; room = await openRoom(pl, who); const token = await newInvite(room); if (mine === turn) inviteLink(room, token, Date.now() + 7 * DAY); }); } });
       return;
@@ -26423,15 +26425,15 @@ paintShuffle();
   };
   function inviteLink(room, token, exp) {
     const url = `${ORIGIN}/invitation#${token}`, name = room.pl.name;
-    showDialog('Lien d’invitation', `<p>Toute personne qui a ce lien peut rejoindre « ${esc(name)} », jusqu’au ${esc(dateText(exp))}. Il faut un compte SEVENZ.</p>${linkBox(url)}
+    showDialog('Lien d’invitation', `<p>Toute personne qui a ce lien peut rejoindre « ${esc(name)} », jusqu’au ${esc(dateText(exp))}. Il faut un compte SEVENZ.</p>${linkBox(url)}
       <button type="button" class="sl-text" data-do="revoke">Annuler ce lien</button>`,
-      { ...linkActions(name, `Ajoute tes titres à « ${name} » sur SEVENZ`, url),
+      { ...linkActions(name, `Ajoute tes titres à « ${name} » sur SEVENZ`, url),
         revoke: async () => { window.spDialogClose(); if (await act('Un instant…', () => removePeople(room, []))) showToast('Le lien ne marche plus'); } });
   }
   function peopleDialog(room) {
     if (!room) return;
     const own = isOwner(room), people = peopleOf(room.pl);
-    showDialog(`${plural(people.length, 'membre')}`, `<ul class="sl-list">${people.map(([u, p]) => `<li>${face(u, p)}<span class="sl-who"><b>${esc(p.n)}</b><em>${[u === room.pl.ownerId && 'Créateur', u === me && 'Toi'].filter(Boolean).join(' • ')}</em></span>
+    showDialog(`${plural(people.length, 'membre')}`, `<ul class="sl-list">${people.map(([u, p]) => `<li>${face(rankOf(room.pl, u), p)}<span class="sl-who"><b>${esc(p.n)}</b><em>${[u === room.pl.ownerId && 'Créateur', u === me && 'Toi'].filter(Boolean).join(' • ')}</em></span>
         ${own && u !== me ? `<button type="button" class="sl-btn small" data-do="kick" data-uid="${esc(u)}" aria-label="Retirer ${esc(p.n)}">Retirer</button>` : ''}</li>`).join('')}</ul>
       <div class="sl-btns">${own ? '<button type="button" class="sl-btn cta" data-do="invite">Inviter</button><button type="button" class="sl-btn" data-do="stop">Arrêter la collaboration</button>' : '<button type="button" class="sl-btn" data-do="leave">Quitter la playlist</button>'}</div>`,
       { invite: () => window.spInvite(room.id), stop: () => { window.spDialogClose(); stopRoom(room); }, leave: () => { window.spDialogClose(); leaveRoom(room); },
@@ -26467,7 +26469,7 @@ paintShuffle();
     }
     if (mine !== turn) return;
     if (doc) { copyLink(pl, doc.id, person(doc.data().by), millis(doc.data().at)); return; }
-    showDialog('Partager la playlist', `<p>Toute personne qui a le lien pourra écouter « ${esc(pl.name)} », même sans compte. Elle verra le nom, les titres et ton nom${myPhoto() ? ' avec ta photo' : ''}.</p>
+    showDialog('Partager la playlist', `<p>Toute personne qui a le lien pourra écouter « ${esc(pl.name)} », même sans compte. Elle verra le nom, les titres et ton nom${myPhoto() ? ' avec ta photo' : ''}.</p>
       <p>C’est une copie : tes prochains changements n’y seront pas.</p>
       <form novalidate>${nameField('slNameErr')}<div class="sl-btns"><button type="submit" class="sl-btn cta">Créer le lien</button><button type="button" class="sl-btn" data-do="close">Annuler</button></div></form>`,
       { submit: form => { const who = readName(form); if (who) working(form, async () => { const token = secret(), on = turn; await writeCopy(pl, token, who); if (on === turn) copyLink(pl, token, who, Date.now()); }); } });
@@ -26477,7 +26479,7 @@ paintShuffle();
     const url = `${ORIGIN}/playlist#${token}`;
     showDialog('Partager la playlist', `<p>Copie du ${esc(dateText(at))}, partagée au nom de ${esc(who.n)}.</p>${linkBox(url)}
       <div class="sl-texts"><button type="button" class="sl-text" data-do="update">Mettre la copie à jour</button><button type="button" class="sl-text" data-do="revoke">Arrêter le partage</button></div>`,
-      { ...linkActions(pl.name, `Écoute « ${pl.name} » sur SEVENZ`, url),
+      { ...linkActions(pl.name, `Écoute « ${pl.name} » sur SEVENZ`, url),
         update: async () => { window.spDialogClose(); if (await act('Un instant…', () => writeCopy(pl, token, { n: who.n, p: myPhoto() }))) showToast('Copie mise à jour'); },
         revoke: async () => { window.spDialogClose(); if (await act('Un instant…', () => send(tx => tx.delete(_db.collection('shares').doc(token))))) showToast('Le lien ne marche plus'); } });
   }
@@ -26507,7 +26509,7 @@ paintShuffle();
     view.innerHTML = `
       <div class="rp-hero">${backBtn('rp-back-top')}<div class="sl-cover">${playlistCoverInner({ tracks }, '<i class="ti ti-music" aria-hidden="true"></i>')}</div></div>
       <div class="rp-meta"><h1 class="rp-title" tabindex="-1">${esc(name)}</h1>
-        <div class="sl-by sl-shared">${face(by.n, by)}<span>Partagée par ${esc(by.n)}</span></div>
+        <div class="sl-by sl-shared">${face(1, by)}<span>Partagée par ${esc(by.n)}</span></div>
         <div class="rp-info">${plural(tracks.length, 'titre')}${sec ? ` • ${plDurationText(sec)}` : ''} • copie du ${esc(dateText(at))}</div></div>
       <div class="rp-actions"><div class="rp-actions-left"><button class="rp-icon" type="button" data-link-act="save"></button></div>
         <div class="rp-actions-right"><button class="rp-icon" type="button" data-link-act="shuffle" aria-label="Lire en aléatoire"><i class="ti ti-arrows-shuffle"></i></button>
@@ -26536,7 +26538,7 @@ paintShuffle();
     const pl = createPlaylistFromTracks(shown.copy.tracks, { name: shown.copy.name, extra: { copyOf: shown.k } });
     if (!pl) return;
     paintSaved(); haptic('success');
-    showToast(`« ${pl.name} » ajoutée à ta bibliothèque`);
+    showToast(`« ${pl.name} » ajoutée à ta bibliothèque`);
   }
 
   /* ── Recevoir une invitation ── */
@@ -26554,12 +26556,12 @@ paintShuffle();
       shown.invite = d;
       if (!known) return;   // refreshLink() reprend dès que le compte est connu
       const name = linkText(d.name, 100) || 'Playlist', by = person(d.by);
-      if (rooms.has(d.pl)) { keepInvite(''); renderMessage(`« ${name} » est dans ta bibliothèque`, 'Tu fais déjà partie de cette playlist.', [['openroom', 'Ouvrir la playlist', true]]); return; }
-      renderMessage(`${by.n} t’invite dans « ${name} »`, 'À plusieurs, chacun ajoute, retire et déplace des titres.', []);
+      if (rooms.has(d.pl)) { keepInvite(''); renderMessage(`« ${name} » est dans ta bibliothèque`, 'Tu fais déjà partie de cette playlist.', [['openroom', 'Ouvrir la playlist', true]]); return; }
+      renderMessage(`${by.n} t’invite dans « ${name} »`, 'À plusieurs, chacun ajoute, retire et déplace des titres.', []);
       const box = view.querySelector('.sl-msg');
-      box.insertAdjacentHTML('afterbegin', face(by.n, by));
+      box.insertAdjacentHTML('afterbegin', face(0, by));
       box.querySelector('.sl-btns').outerHTML = me
-        ? `<form novalidate><p>Les membres verront ton nom${myPhoto() ? ' et ta photo' : ''}. Jamais ton e-mail.</p>${nameField('slJoinErr')}<div class="sl-btns"><button type="submit" class="sl-btn cta">Rejoindre la playlist</button><button type="button" class="sl-btn" data-link-act="decline">Non merci</button></div></form>`
+        ? `<form novalidate><p>Les membres verront ton nom${myPhoto() ? ' et ta photo' : ''}. Jamais ton email.</p>${nameField('slJoinErr')}<div class="sl-btns"><button type="submit" class="sl-btn cta">Rejoindre la playlist</button><button type="button" class="sl-btn" data-link-act="decline">Non merci</button></div></form>`
         : '<p>Il te faut un compte SEVENZ pour participer.</p><div class="sl-btns"><button type="button" class="sl-btn cta" data-link-act="login">Se connecter ou créer un compte</button><button type="button" class="sl-btn" data-link-act="decline">Non merci</button></div>';
       focusTitle();
     } catch (e) {

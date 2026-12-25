@@ -85,6 +85,12 @@ public class AudioPlayerPlugin extends Plugin {
     /** Remplace la file native. Appelé par le JS tant qu'il est vivant. */
     @PluginMethod
     public void setUpcoming(PluginCall call) {
+        // Le téléphone mène la lecture (widget, voiture) : la page ne reprend la main que
+        // si quelqu'un la regarde, pas depuis l'arrière-plan où elle peut s'endormir.
+        if (NativeQueue.isActive()) {
+            if (!pageVisible || NativeQueue.isLoading()) { call.resolve(); return; }
+            NativeQueue.release();
+        }
         com.getcapacitor.JSArray arr = call.getArray("tracks");
         synchronized (upcoming) {
             upcoming.clear();
@@ -128,7 +134,7 @@ public class AudioPlayerPlugin extends Plugin {
     private static final RetryPolicy retryPolicy = new RetryPolicy();
 
     /** Appelé par le service dès que le son sort. */
-    public static void notifyPlaybackStarted(String videoId) { retryPolicy.onStarted(videoId); }
+    public static void notifyPlaybackStarted(String videoId) { retryPolicy.onStarted(videoId); NativeQueue.onSound(); }
 
     /** Le titre touché n'a pas pu être ré-extrait : rester dessus et prévenir l'app. */
     private static boolean giveUpIfPicked(String videoId) {
@@ -148,6 +154,10 @@ public class AudioPlayerPlugin extends Plugin {
                                       String title, String artist, String thumb) {
         if (context == null || videoId == null || videoId.isEmpty()) return 0;
         RetryPolicy.Action action = retryPolicy.onError(videoId);
+        if (NativeQueue.isActive()) {
+            boolean again = action == RetryPolicy.Action.RETRY;
+            if (again ? NativeQueue.retryCurrent(context) : NativeQueue.onUnplayable(context)) return again ? 1 : 2;
+        }
         if (action == RetryPolicy.Action.GIVE_UP) return 0;
         boolean firstFailure = action == RetryPolicy.Action.RETRY;
         if (firstFailure) {
@@ -166,6 +176,92 @@ public class AudioPlayerPlugin extends Plugin {
     public void load() {
         instance = this;
         com.sevenz.app.OfflineStore.init(getContext());
+    }
+
+    // ── Lecture sans la page web (widget, voiture) : outils de NativeQueue ──
+
+    private static volatile boolean pageVisible = false;
+    @Override protected void handleOnResume() { super.handleOnResume(); pageVisible = true; }
+    @Override protected void handleOnPause() { super.handleOnPause(); pageVisible = false; }
+
+    static boolean hasPage() { return instance != null; }
+    static void clearUpcoming() { synchronized (upcoming) { upcoming.clear(); } }
+    /** Nouvelle demande pour ce titre : ses erreurs passées ne comptent plus. */
+    static void retryAllowed(String videoId) { if (videoId != null) retryPolicy.onPlayRequested(videoId, false); }
+
+    /**
+     * La page web peut-elle répondre tout de suite ? Faux si elle est absente (app fermée),
+     * endormie par Android, ou sans file de lecture. Réponse sur le fil principal.
+     */
+    static void askPage(java.util.function.Consumer<Boolean> answer) {
+        final AudioPlayerPlugin page = instance;
+        final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        final java.util.concurrent.atomic.AtomicBoolean done = new java.util.concurrent.atomic.AtomicBoolean();
+        final java.util.function.Consumer<Boolean> once = v -> { if (done.compareAndSet(false, true)) answer.accept(v); };
+        main.post(() -> {
+            try {
+                page.getBridge().getWebView().evaluateJavascript(
+                    "typeof skipNext==='function'&&typeof S!=='undefined'&&!!S.currentTrack&&S.queue.length>0",
+                    v -> once.accept("true".equals(v)));
+            } catch (Exception e) { once.accept(false); }   // page nulle comprise
+        });
+        main.postDelayed(() -> once.accept(false), 700);
+    }
+
+    static void notifyPageTrackEnded() {
+        if (instance != null) instance.notifyListeners("trackEnded", new JSObject());
+    }
+
+    /** La page suit ce que joue le téléphone, sans rien relancer (bloc sp-android). */
+    static void publishNativeQueue(boolean playing) {
+        AudioPlayerPlugin page = instance;
+        JSObject o = page == null ? null : NativeQueue.toJson();
+        if (o == null) return;
+        o.put("isPlaying", playing);
+        page.notifyListeners("nativeQueue", o);
+    }
+
+    static Intent songIntent(android.content.Context app, String action, SongQueue.Song s) {
+        return new Intent(app, AudioService.class).putExtra("action", action)
+            .putExtra("videoId", s.id == null ? "" : s.id)
+            .putExtra("title", s.title).putExtra("artist", s.artist).putExtra("thumb", s.thumb);
+    }
+
+    static boolean sendSong(android.content.Context app, String action, SongQueue.Song s, String url, long startAtMs, long requestedAt) {
+        return start(app, songIntent(app, action, s).putExtra("url", url)
+            .putExtra("loudnessDb", loudnessOf(s.id)).putExtra("startAtMs", startAtMs).putExtra("requestedAt", requestedAt));
+    }
+
+    static void sendAction(android.content.Context app, String action) {
+        start(app, new Intent(app, AudioService.class).putExtra("action", action));
+    }
+
+    private static boolean start(android.content.Context app, Intent intent) {
+        try { return app.startService(intent) != null; }
+        catch (Exception e) { Log.e(TAG, "Service injoignable", e); return false; }
+    }
+
+    /** File à venir, telle que la page la jouerait. Gardée pour quand elle ne sera plus là. */
+    @PluginMethod
+    public void saveQueue(PluginCall call) {
+        NativeQueue.saveFromPage(getContext(), call.getData());
+        call.resolve();
+    }
+
+    /** Résumé de la bibliothèque (texte JSON) pour l'écran de la voiture : voir CarService. */
+    @PluginMethod
+    public void saveLibrary(PluginCall call) {
+        com.sevenz.app.CarService.saveLibrary(getContext(), call.getString("json", "{}"));
+        call.resolve();
+    }
+
+    /** { active, tracks, index, repeat, source, isPlaying } si le téléphone mène la lecture. */
+    @PluginMethod
+    public void getNativeQueue(PluginCall call) {
+        JSObject o = NativeQueue.toJson();
+        if (o == null) { o = new JSObject(); o.put("active", false); }
+        o.put("isPlaying", AudioService.isLastPlaying());
+        call.resolve(o);
     }
 
     // ── Téléchargements hors ligne ──
@@ -268,6 +364,7 @@ public class AudioPlayerPlugin extends Plugin {
     }
     
     public static void notifyNextTrack(android.content.Context context) {
+        if (NativeQueue.onSkip(context, 1)) return;
         if (instance != null) {
             // Le JS écoute "skipNext" (et non "next") -> sinon le bouton suivant
             // de la notification/MediaSession ne déclenchait rien hors de l'app.
@@ -276,6 +373,7 @@ public class AudioPlayerPlugin extends Plugin {
     }
 
     public static void notifyPreviousTrack(android.content.Context context) {
+        if (NativeQueue.onSkip(context, -1)) return;
         if (instance != null) {
             instance.notifyListeners("skipPrevious", new JSObject());
         }
@@ -290,6 +388,7 @@ public class AudioPlayerPlugin extends Plugin {
     }
     
     public static void notifyTrackEnded(android.content.Context context) {
+        if (NativeQueue.onTrackEnded(context)) return;
         // D'abord tenter l'avance SANS le JS : c'est tout l'intérêt: écran
         // verrouillé, personne ne répondrait à l'événement ci-dessous.
         if (advanceNatively(context)) return;
@@ -305,7 +404,7 @@ public class AudioPlayerPlugin extends Plugin {
      * Joue la piste suivante de la file native. Renvoie false si la file est
      * vide — l'appelant retombe alors sur l'ancien chemin via le JS.
      */
-    private static boolean advanceNatively(android.content.Context context) {
+    static boolean advanceNatively(android.content.Context context) {
         if (context == null) return false;
         final Upcoming next;
         synchronized (upcoming) {
@@ -383,6 +482,7 @@ public class AudioPlayerPlugin extends Plugin {
     }
     
     public static void notifyRequestNextTrack(android.content.Context context) {
+        if (NativeQueue.onRequestNext(context)) return;
         if (instance != null) {
             instance.notifyListeners("requestNextTrack", new JSObject());
         }
@@ -392,6 +492,7 @@ public class AudioPlayerPlugin extends Plugin {
     // deviner laquelle en se fiant à un index posé ~20s plus tôt, et se trompait
     // dès que la file avait bougé entre-temps.
     public static void notifyTrackChanged(android.content.Context context, String videoId) {
+        if (NativeQueue.onPromoted(context, videoId)) return;
         if (instance != null) {
             JSObject data = new JSObject();
             data.put("videoId", videoId != null ? videoId : "");
@@ -425,6 +526,7 @@ public class AudioPlayerPlugin extends Plugin {
         }
 
         Log.d(TAG, "playVideo called for: " + videoId);
+        NativeQueue.release();
         // `picked` : titre touché à l'écran, à ne jamais remplacer par le suivant.
         retryPolicy.onPlayRequested(videoId, Boolean.TRUE.equals(call.getBoolean("picked", false)));
         final long gen = playGen.incrementAndGet();
@@ -543,6 +645,7 @@ public class AudioPlayerPlugin extends Plugin {
             return;
         }
         
+        NativeQueue.release();
         // videoId facultatif (repli serveur) : sert à purger le bon cache en cas d'erreur.
         startAudioService(url, title, artist, thumb, call.getString("videoId", null), android.os.SystemClock.elapsedRealtime());
 
@@ -592,6 +695,7 @@ public class AudioPlayerPlugin extends Plugin {
     @PluginMethod
     public void stop(PluginCall call) {
         playGen.incrementAndGet();   // périme toute extraction en vol
+        NativeQueue.release();
         Intent intent = new Intent(getContext(), AudioService.class);
         intent.putExtra("action", ACTION_STOP);
         getContext().startService(intent);
@@ -810,7 +914,7 @@ public class AudioPlayerPlugin extends Plugin {
     }
 
     /** null si absente OU périmée (l'entrée périmée est purgée au passage). */
-    private static String getFreshUrl(String videoId) {
+    static String getFreshUrl(String videoId) {
         if (videoId == null) return null;
         // Titre téléchargé : lu depuis le téléphone, sans extraction ni réseau.
         String local = com.sevenz.app.OfflineStore.localUri(videoId);
@@ -951,6 +1055,7 @@ public class AudioPlayerPlugin extends Plugin {
     public void setCrossfade(PluginCall call) {
         int durationMs = call.getInt("durationMs", 0);
         if (durationMs < 0) durationMs = 0;
+        NativeQueue.rememberCrossfade(getContext(), durationMs);
 
         // Mémoriser la valeur pour le prochain démarrage du service ; on ne
         // démarre pas le service juste pour ça, sinon Android 12+ tue le

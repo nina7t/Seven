@@ -35,6 +35,7 @@ import com.bumptech.glide.Glide;
 import com.bumptech.glide.request.target.CustomTarget;
 import com.bumptech.glide.request.transition.Transition;
 import com.sevenz.app.plugin.AudioPlayerPlugin;
+import com.sevenz.app.plugin.NativeQueue;
 
 public class AudioService extends Service {
     
@@ -52,6 +53,10 @@ public class AudioService extends Service {
     private static final String ACTION_LOAD_NEXT = "com.sevenz.app.LOAD_NEXT";
     private static final String ACTION_ABORT_CROSSFADE = "com.sevenz.app.ABORT_CROSSFADE";
     private static final String ACTION_SEEK = "com.sevenz.app.SEEK";
+    // Lecture lancée sans la page web (voir NativeQueue)
+    public static final String ACTION_LOADING = "com.sevenz.app.LOADING";
+    public static final String ACTION_LOAD_FAILED = "com.sevenz.app.LOAD_FAILED";
+    public static final String ACTION_WIDGET = "com.sevenz.app.WIDGET";
     
     // ── Architecture DOUBLE LECTEUR (vrai crossfade avec chevauchement) ──
     // Deux ExoPlayer : `player` (ce qu'on entend, pilote notif/MediaSession/position)
@@ -112,6 +117,13 @@ public class AudioService extends Service {
     // (Android 12+ tue un foreground service lancé sans startForeground).
     private static volatile boolean serviceRunning = false;
     public static boolean isRunning() { return serviceRunning; }
+    private static volatile AudioService live;
+    /** Un titre est chargé (en lecture, en pause ou terminé). */
+    public static boolean hasPlayer() { AudioService s = live; return s != null && s.player != null; }
+    // Pour la voiture (CarSession), sur le fil principal.
+    static MediaSessionCompat liveSession() { return live == null ? null : live.mediaSession; }
+    static void refreshSession() { if (live != null) live.updatePlaybackState(); }
+    static void resumeNow() { if (live != null) live.playOrSkip(0); }
     private static volatile int pendingCrossfadeMs = -1;
     public static void setPendingCrossfade(int ms) { pendingCrossfadeMs = ms; }
 
@@ -179,6 +191,7 @@ public class AudioService extends Service {
     public void onCreate() {
         super.onCreate();
         serviceRunning = true;
+        live = this;
         OfflineStore.init(this);
         createNotificationChannel();
         // Pas de WakeLock ici : un service créé pour rien (bouton média, reprise
@@ -188,17 +201,27 @@ public class AudioService extends Service {
     }
     
     private void initMediaSession() {
-        mediaSession = new MediaSessionCompat(this, "SevenzMedia");
+        // La voiture en tient déjà une : la même, jamais une seconde (voir CarSession).
+        mediaSession = CarSession.held() != null ? CarSession.held() : new MediaSessionCompat(this, "SevenzMedia");
         // SANS ce callback, les contrôles de la notification système MediaSession
         // (lecture/pause, suivant/précédent, barre de progression sur l'écran verrouillé
         // et le volet "Contenu dynamique") n'avaient aucun effet hors de l'app.
         mediaSession.setFlags(MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS | MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS);
         mediaSession.setCallback(new MediaSessionCompat.Callback() {
-            @Override public void onPlay() { resumeAudio(); }
-            @Override public void onPause() { pauseAudio(); }
-            @Override public void onStop() { stopAudio(); }
-            @Override public void onSkipToNext() { nextTrack(); }
-            @Override public void onSkipToPrevious() { previousTrack(); }
+            private boolean car() { return CarSession.calling(AudioService.this, mediaSession); }
+            @Override public void onPlay() { if (car()) playOrSkip(0); else resumeAudio(); }
+            @Override public void onPause() {
+                if (car()) {   // titre encore en recherche : il se chargera sans partir (voir ACTION_PLAY)
+                    lastPauseAt = android.os.SystemClock.elapsedRealtime();
+                    CarSession.pausedWhileLoading();
+                }
+                pauseAudio();
+            }
+            @Override public void onStop() { if (car()) NativeQueue.cancel(); stopAudio(); }
+            @Override public void onSkipToNext() { if (car()) playOrSkip(1); else nextTrack(); }
+            @Override public void onSkipToPrevious() { if (car()) playOrSkip(-1); else previousTrack(); }
+            @Override public void onPlayFromMediaId(String id, android.os.Bundle extras) { CarSession.playItem(AudioService.this, mediaSession, id); }
+            @Override public void onPlayFromSearch(String query, android.os.Bundle extras) { CarSession.playSearch(AudioService.this, mediaSession, query, extras); }
             @Override public void onFastForward() { forward(10000); }
             @Override public void onRewind() { rewind(10000); }
             @Override public void onSeekTo(long pos) { seekTo(pos); }
@@ -269,6 +292,8 @@ public class AudioService extends Service {
                 playAudio(url, playVideoId, intent.getFloatExtra("loudnessDb", Float.NaN));
                 // Après playAudio(), qui remet currentVideoId à vide.
                 currentVideoId = playVideoId != null ? playVideoId : "";
+                long startAt = intent.getLongExtra("startAtMs", 0L);   // reprise depuis le widget
+                if (startAt > 3000 && player != null) player.seekTo(startAt);
                 break;
             case ACTION_PAUSE:
                 android.util.Log.d("AudioService", "PAUSE action");
@@ -331,11 +356,77 @@ public class AudioService extends Service {
                 android.util.Log.d("AudioService", "ABORT_CROSSFADE action");
                 abortCrossfade();
                 break;
+            case ACTION_LOADING:
+                onLoading(intent);
+                break;
+            case ACTION_LOAD_FAILED:
+                if (player != null && player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED) {
+                    updateNotification();   // le titre d'avant joue encore
+                    updatePlaybackState();
+                } else {
+                    if (player == null) stopAudio();
+                    PlayerWidget.failed(this);
+                    CarSession.failed(this);
+                }
+                break;
+            case ACTION_WIDGET:
+                onWidgetCommand(intent.getStringExtra("cmd"));
+                break;
         }
         
         return START_STICKY;
     }
     
+    // Titre demandé sans la page web, son pas encore trouvé : le service passe au premier
+    // plan tout de suite, sinon Android le tue avant la fin de la recherche.
+    private void onLoading(Intent intent) {
+        if (mediaSession == null) initMediaSession();
+        if (player == null) {
+            currentVideoId = intent.getStringExtra("videoId");
+            currentTitle = intent.getStringExtra("title");
+            currentArtist = intent.getStringExtra("artist");
+            currentThumb = intent.getStringExtra("thumb");
+        }
+        startForeground(NOTIFICATION_ID, buildNotification());
+        acquireWakeLock();
+        if (player == null) PlayerWidget.loading(this, currentTitle, currentArtist);
+    }
+
+    // Bouton du widget. Le service vient peut-être de naître (app fermée) : passer au
+    // premier plan est obligatoire, qu'il y ait ou non quelque chose à jouer.
+    private void onWidgetCommand(String cmd) {
+        if (mediaSession == null) initMediaSession();
+        try {
+            startForeground(NOTIFICATION_ID, buildNotification());
+        } catch (Exception e) {
+            android.util.Log.w("AudioService", "startForeground refusé (widget)", e);
+        }
+        if ("toggle".equals(cmd) && player != null && player.getPlayWhenReady()
+                && player.getPlaybackState() != Player.STATE_IDLE && player.getPlaybackState() != Player.STATE_ENDED) {
+            lastPauseAt = android.os.SystemClock.elapsedRealtime();
+            pauseAudio();
+        } else {
+            playOrSkip("next".equals(cmd) ? 1 : "prev".equals(cmd) ? -1 : 0);
+        }
+    }
+
+    // Widget ou voiture : 0 = lecture, 1 = suivant, -1 = précédent, même si plus rien n'est chargé.
+    private void playOrSkip(int step) {
+        lastPauseAt = 0L;
+        int state = player == null ? Player.STATE_IDLE : player.getPlaybackState();
+        if (state == Player.STATE_IDLE || state == Player.STATE_ENDED) {
+            if (NativeQueue.isLoading()) {
+                if (step != 0) NativeQueue.skip(this, step);
+            } else if (!NativeQueue.resumeLast(this, step)) {
+                stopAudio();
+            }
+        } else if (step != 0) {
+            NativeQueue.skip(this, step);
+        } else {
+            resumeAudio();
+        }
+    }
+
     // Single player for stable playback (crossfade disabled)
     private ExoPlayer player;
     // Set false by a PAUSE that arrives while still extracting/loading,
@@ -1152,21 +1243,24 @@ public class AudioService extends Service {
                 PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS |
                 PlaybackStateCompat.ACTION_SEEK_TO |
                 PlaybackStateCompat.ACTION_FAST_FORWARD |
-                PlaybackStateCompat.ACTION_REWIND
+                PlaybackStateCompat.ACTION_REWIND |
+                CarSession.actions()
             )
             .setState(
-                isPlaying ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED,
+                isPlaying ? PlaybackStateCompat.STATE_PLAYING : CarSession.held() != null && player.getPlayWhenReady()
+                    && player.getPlaybackState() == Player.STATE_BUFFERING ? PlaybackStateCompat.STATE_BUFFERING : PlaybackStateCompat.STATE_PAUSED,
                 position,
                 1.0f
             )
             .build();
         
+        if (CarSession.announcing()) return;
         mediaSession.setPlaybackState(playbackState);
         updateMediaMetadata();
     }
     
     private void updateMediaMetadata() {
-        if (mediaSession == null) return;
+        if (mediaSession == null || CarSession.announcing()) return;
         
         long duration = player != null ? player.getDuration() : 0;
         if (duration < 0) duration = 0;
@@ -1252,6 +1346,7 @@ public class AudioService extends Service {
         if (crossfadeRunning) abortCrossfade();
         if (player != null) {
             player.pause();
+            PlayerWidget.savePosition(this, currentVideoId, player.getCurrentPosition());
             stopProgressUpdates();
             updatePlaybackState();
             updateNotification();
@@ -1280,17 +1375,21 @@ public class AudioService extends Service {
         lastPositionMs = 0;
 
         if (player != null) {
+            PlayerWidget.savePosition(this, currentVideoId, player.getCurrentPosition());
             player.stop();
             player.release();
             player = null;
         }
+        PlayerWidget.stopped(this);
         // Plus aucun lecteur sur la session : les effets sont libérés, le réglage
         // reste mémorisé pour la prochaine lecture.
         AudioFx.release();
 
         if (mediaSession != null) {
-            mediaSession.setActive(false);
-            mediaSession.release();
+            if (!CarSession.keep(this, mediaSession)) {
+                mediaSession.setActive(false);
+                mediaSession.release();
+            }
             mediaSession = null;
         }
         currentArtwork = null;
@@ -1397,6 +1496,10 @@ public class AudioService extends Service {
         if (manager != null) {
             manager.notify(NOTIFICATION_ID, buildNotification());
         }
+        if (player != null) {
+            PlayerWidget.show(this, currentVideoId, currentTitle, currentArtist, currentThumb,
+                currentArtwork, player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED);
+        }
     }
     
     // Idempotent : un seul WakeLock, réutilisé, jamais empilé (non compté).
@@ -1430,18 +1533,23 @@ public class AudioService extends Service {
         releaseNextPlayer();
 
         if (player != null) {
+            PlayerWidget.savePosition(this, currentVideoId, player.getCurrentPosition());
             player.release();
             player = null;
         }
+        PlayerWidget.stopped(this);
         AudioFx.release();
 
         if (mediaSession != null) {
-            mediaSession.setActive(false);
-            mediaSession.release();
+            if (!CarSession.keep(this, mediaSession)) {
+                mediaSession.setActive(false);
+                mediaSession.release();
+            }
             mediaSession = null;
         }
         releaseWakeLock();
         serviceRunning = false;
+        live = null;
         super.onDestroy();
     }
     

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="car_recent">Récents</string>
+    <string name="car_liked">Titres likés</string>
+    <string name="car_playlists">Playlists</string>
+    <string name="car_offline_tab">Téléchargements</string>
+    <string name="car_unavailable">Ce titre ne peut pas être lu pour le moment</string>
+    <string name="car_offline">Pas de connexion : choisis un titre téléchargé</string>
+    <string name="car_not_found">Aucun titre trouvé dans ta bibliothèque</string>
+    <string name="car_nothing">Choisis un titre pour commencer</string>
+    <plurals name="car_songs">
+        <item quantity="one">%d titre</item>
+        <item quantity="many">%d titres</item>
+        <item quantity="other">%d titres</item>
+    </plurals>
+</resources>

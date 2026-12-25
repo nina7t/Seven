@@ -32,7 +32,7 @@ const lastfmProvider = require('./discovery/providers/lastfm');
 const { withQuotaRetry } = require('./discovery/retry');
 const { isChristmas } = require('./discovery/filters');
 const { songKey, uniqueSongs } = require('./discovery/normalize');
-const { summarizeYtdlError } = require('./ytdl-error');
+const { summarizeYtdlError, createRefusalMemory } = require('./ytdl-error');
 
 const app = express();
 // Faire confiance au premier proxy (Render, Netlify, Nginx) pour que req.ip
@@ -1545,11 +1545,14 @@ function classifyStreamError(message) {
 // Une extraction saine prend 3 à 10 s. Au-delà, c'est YouTube qui refuse ou ne répond
 // pas : 40 s d'attente constatées le 25/12/2026, avant un échec quand même.
 const YTDL_TIMEOUT_MS = 20000;
+const youtubeRefusal = createRefusalMemory(15 * 60 * 1000);
 
 // Fallback yt-dlp quand Invidious est bloqué
 async function getAudioStreamWithYtdl(videoId, preferM4a = false) {
   const ytdl = getYtdl();
   if (!ytdl) throw new Error('Fallback yt-dlp indisponible sur ce serveur');
+  const refused = youtubeRefusal.current();
+  if (refused) throw Object.assign(new Error('YouTube refuse ce serveur pour le moment'), { cause: refused });
 
   try {
     console.log(`[YTDL] Extraction stream pour ${videoId}`);
@@ -1616,6 +1619,7 @@ async function getAudioStreamWithYtdl(videoId, preferM4a = false) {
     console.error(`[YTDL] échec ${message}`);
     console.error(`[YTDL] raison : ${cause || 'inconnue'}`);
     warnings.slice(0, 8).forEach(w => console.error(`[YTDL]   ${w.slice(0, 300)}`));
+    youtubeRefusal.note(cause);
     throw Object.assign(new Error(message), { cause });
   }
 }

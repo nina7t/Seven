@@ -21,4 +21,27 @@ function summarizeYtdlError(error, timeoutMs) {
   return { message, cause: cause ? cause[0].trim() : (warnings[0]?.slice(0, 160) || null), warnings };
 }
 
-module.exports = { summarizeYtdlError };
+// Refus visant le serveur, donc toutes les vidéos. « Sign in to confirm your age » ne
+// vise que la vidéo demandée.
+const SERVER_REFUSED = /HTTP Error 429|not a bot|IP is likely being blocked/i;
+
+/**
+ * Se souvient que YouTube refuse le serveur : sans cela, chaque titre en échec sur le
+ * téléphone attendait 20 s une réponse déjà connue (25/12/2026). Passé le délai, la
+ * demande suivante réessaie pour de vrai.
+ */
+function createRefusalMemory(durationMs, now = Date.now) {
+  let until = 0;
+  let cause = null;
+  return {
+    /** Raison du refus en cours, ou null. */
+    current: () => (now() < until ? cause : null),
+    note(failureCause) {
+      if (!SERVER_REFUSED.test(failureCause || '')) return;
+      cause = failureCause;
+      until = now() + durationMs;
+    }
+  };
+}
+
+module.exports = { summarizeYtdlError, createRefusalMemory };

@@ -1,6 +1,6 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
-const { summarizeYtdlError } = require('../../ytdl-error');
+const { summarizeYtdlError, createRefusalMemory } = require('../../ytdl-error');
 
 const fail = (stderr, extra = {}) => Object.assign(new Error(stderr), { stderr, exitCode: 1, signalCode: null, ...extra });
 const FINAL = 'ERROR: [youtube] abc: Failed to extract any player response; please report this issue';
@@ -29,5 +29,26 @@ describe('échec de yt-dlp', () => {
 
   test('sans sortie de yt-dlp, garde le message d’origine', () => {
     assert.deepEqual(summarizeYtdlError(new Error('spawn ENOENT'), 20000), { message: 'spawn ENOENT', cause: null, warnings: [] });
+  });
+});
+
+describe('mémoire d’un refus de YouTube', () => {
+  test('répond tout de suite pendant le délai, puis laisse réessayer', () => {
+    let time = 0;
+    const memory = createRefusalMemory(1000, () => time);
+    assert.equal(memory.current(), null);
+    memory.note('HTTP Error 429: Too Many Requests');
+    time = 999;
+    assert.equal(memory.current(), 'HTTP Error 429: Too Many Requests');
+    time = 1000;
+    assert.equal(memory.current(), null);
+  });
+
+  test('un échec propre à une vidéo ou au réseau ne bloque pas les autres', () => {
+    const memory = createRefusalMemory(1000, () => 0);
+    ['timed out', 'Sign in to confirm your age', 'HTTP Error 404: Not Found', null].forEach(c => memory.note(c));
+    assert.equal(memory.current(), null);
+    memory.note("Sign in to confirm you're not a bot");
+    assert.notEqual(memory.current(), null);
   });
 });

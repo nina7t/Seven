@@ -38,6 +38,8 @@ public final class SongQueue {
     public final List<Song> songs;
     public final int repeat;
     private int index;
+    /** Minuterie « à la fin de ce titre » : on s'arrête quand un titre se termine. */
+    public volatile boolean stopAtEnd;
     /** D'où vient la file, pour l'affichage de la page (vide : la file de la page elle-même). */
     public String sourceKind = "", sourceName = "", sourceRef = "";
 
@@ -57,6 +59,7 @@ public final class SongQueue {
      */
     public synchronized int neighbour(int from, int step, boolean natural) {
         if (songs.isEmpty()) return -1;
+        if (natural && stopAtEnd) return -1;
         if (natural && repeat == REPEAT_ONE) return from;
         int i = from + step;
         if (i >= 0 && i < songs.size()) return i;

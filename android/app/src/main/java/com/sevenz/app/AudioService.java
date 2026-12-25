@@ -209,12 +209,11 @@ public class AudioService extends Service {
         mediaSession.setFlags(MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS | MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS);
         mediaSession.setCallback(new MediaSessionCompat.Callback() {
             private boolean car() { return CarSession.calling(AudioService.this, mediaSession); }
-            @Override public void onPlay() { if (car()) playOrSkip(0); else resumeAudio(); }
+            @Override public void onPlay() { lastPauseAt = 0L; if (car()) playOrSkip(0); else resumeAudio(); }
             @Override public void onPause() {
-                if (car()) {   // titre encore en recherche : il se chargera sans partir (voir ACTION_PLAY)
-                    lastPauseAt = android.os.SystemClock.elapsedRealtime();
-                    CarSession.pausedWhileLoading();
-                }
+                // Titre encore en recherche : il se chargera sans partir (voir ACTION_PLAY).
+                lastPauseAt = android.os.SystemClock.elapsedRealtime();
+                if (car()) CarSession.pausedWhileLoading();
                 pauseAudio();
             }
             @Override public void onStop() { if (car()) NativeQueue.cancel(); stopAudio(); }
@@ -288,12 +287,15 @@ public class AudioService extends Service {
                 // pause, puis toucher un autre titre -> titre chargé mais muet, alors que
                 // l'app affichait la lecture. requestedAt absent (avance native) : on joue.
                 long requestedAt = intent.getLongExtra("requestedAt", 0L);
-                shouldAutoPlay = !(requestedAt > 0 && lastPauseAt > requestedAt);
+                boolean autoPlay = !(requestedAt > 0 && lastPauseAt > requestedAt);
+                shouldAutoPlay = autoPlay;
                 playAudio(url, playVideoId, intent.getFloatExtra("loudnessDb", Float.NaN));
                 // Après playAudio(), qui remet currentVideoId à vide.
                 currentVideoId = playVideoId != null ? playVideoId : "";
                 long startAt = intent.getLongExtra("startAtMs", 0L);   // reprise depuis le widget
                 if (startAt > 3000 && player != null) player.seekTo(startAt);
+                // La page croit la lecture lancée dès que le titre est trouvé : la détromper.
+                if (!autoPlay) AudioPlayerPlugin.notifyPlaybackStateChanged(false);
                 break;
             case ACTION_PAUSE:
                 android.util.Log.d("AudioService", "PAUSE action");
@@ -1278,14 +1280,12 @@ public class AudioService extends Service {
         mediaSession.setMetadata(metadataBuilder.build());
     }
     
-    private void nextTrack() {
-        // Emit event to JS via AudioPlayerPlugin
-        AudioPlayerPlugin.notifyNextTrack(getApplicationContext());
-    }
-    
-    private void previousTrack() {
-        AudioPlayerPlugin.notifyPreviousTrack(getApplicationContext());
-    }
+    // Écouteurs, montre, notification, écran verrouillé. Téléphone en poche, la page web dort
+    // ou a été fermée : l'ordre lui était envoyé à elle seule et se perdait. skip() ne le lui
+    // confie que si elle répond, sinon le téléphone change de titre lui-même.
+    private void nextTrack() { NativeQueue.skip(this, 1); }
+
+    private void previousTrack() { NativeQueue.skip(this, -1); }
     
     // Un seek manuel pendant un fade-out doit annuler la rampe et restaurer le volume,
     // sinon l'utilisateur reviendrait en arrière sur un son baissé/muet.

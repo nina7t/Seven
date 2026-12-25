@@ -5860,9 +5860,11 @@ body:not(.audio-playing) .track.playing .t-name::before,
 body:not(.audio-playing) .album-track.playing .album-track-title::before,
 body:not(.audio-playing) .result-item.playing .result-title::before,
 body:not(.audio-playing) .artist-track.playing .artist-track-title::before,
+body:not(.audio-playing) .rp-eq i { animation-play-state: paused; }
 /* [observé Spotify iOS, vidéo 17/12] vert + égaliseur EN MOUVEMENT dès le relâchement,
    avant même que le son parte : pendant le chargement les barres bougent déjà. */
-:root body.audio-loading .playing :is(.pl-track-name, .t-name, .album-track-title, .result-title, .artist-track-title)::before { animation-play-state: running; }
+:root body.audio-loading .playing :is(.pl-track-name, .t-name, .album-track-title, .result-title, .artist-track-title)::before,
+:root body.audio-loading .rp-eq i { animation-play-state: running; }
 /* [observé] géométrie : 3 barres de ~2 px, pas de 4 px (≈10 px de large), hauteur max =
    hauteur des capitales (~11 px), pied posé sur la ligne de base, ~7 px avant le titre. */
 :root :is(.pl-track-row, .track, .album-track, .result-item, .artist-track).playing :is(.pl-track-name, .t-name, .album-track-title, .result-title, .artist-track-title)::before {
@@ -25622,7 +25624,7 @@ paintShuffle();
       before = S.queue.slice(0, S.currentIndex).filter(ok).slice(-BEFORE);
       after = S.queue.slice(S.currentIndex + 1).filter(ok).slice(0, AFTER);
     }
-    return { tracks: [...before, cur, ...after].map(song), index: before.length, repeat: S.repeat || 0 };
+    return { tracks: [...before, cur, ...after].map(song), index: before.length, repeat: S.repeat || 0, stopAtEnd: !!S._sleepAfterTrack };
   }
   let sent = '';
   function saveQueue() {
@@ -25722,6 +25724,9 @@ paintShuffle();
       notePlayed(t);
       showLoadingState(false);
       refreshNowPlayingUI();
+      // Des messages en attente au réveil ont pu envoyer la suite d'un titre plus ancien :
+      // sans ce renvoi, le téléphone rejouait le titre en cours.
+      pushUpcomingToNative();
     }
     S.isPlaying = !!q.isPlaying;
     updatePlayButton();

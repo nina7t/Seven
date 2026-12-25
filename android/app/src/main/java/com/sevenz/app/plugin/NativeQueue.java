@@ -84,6 +84,7 @@ public final class NativeQueue {
             q = new SongQueue(one, 0, 0);
         }
         if (q == null || q.current() == null) return false;
+        q.stopAtEnd = false;   // minuterie d'une écoute déjà finie
         int i = step == 0 ? -1 : q.neighbour(q.index(), step, false);
         if (i >= 0) q.moveTo(i);
         start(context, q, i < 0 && last != null && step == 0 ? last.positionMs : 0, 1);
@@ -98,15 +99,31 @@ public final class NativeQueue {
      */
     public static void skip(Context context, int step) {
         final Context app = context.getApplicationContext();
+        keepAwake(app);
         if (active) { move(app, step, false); return; }
         AudioPlayerPlugin.askPage(awake -> {
             if (awake) {
                 if (step > 0) AudioPlayerPlugin.notifyNextTrack(app);
                 else AudioPlayerPlugin.notifyPreviousTrack(app);
+            } else if (active) {
+                // Appuis rapprochés : le premier a déjà pris le relais, celui-ci continue après lui.
+                move(app, step, false);
             } else {
                 takeOver(app, step);
             }
         });
+    }
+
+    // En pause, rien ne retient le téléphone de se rendormir pendant la recherche du titre :
+    // la musique ne serait partie qu'au réveil suivant. Se relâche seul.
+    private static android.os.PowerManager.WakeLock awake;
+    private static synchronized void keepAwake(Context app) {
+        if (awake == null) {
+            android.os.PowerManager pm = (android.os.PowerManager) app.getSystemService(Context.POWER_SERVICE);
+            awake = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "sevenz:suivant");
+            awake.setReferenceCounted(false);
+        }
+        awake.acquire(20_000);
     }
 
     private static void takeOver(Context app, int step) {
@@ -211,7 +228,7 @@ public final class NativeQueue {
             failures = 0;
         }
         // « Précédent » sur le premier titre : on le reprend au début, le bouton répond toujours.
-        if (i < 0 && step > 0) endOfQueue(app);
+        if (i < 0 && step > 0) endOfQueue(app, natural);
         else play(app, 0, step, false);
     }
 
@@ -304,10 +321,12 @@ public final class NativeQueue {
         AudioPlayerPlugin.sendAction(app, AudioService.ACTION_LOAD_FAILED);
     }
 
-    private static void endOfQueue(Context app) {
+    private static void endOfQueue(Context app, boolean natural) {
         // La page web sait prolonger l'écoute (radio de l'artiste) : elle prend la suite si
-        // elle est là. Sinon la lecture s'arrête au dernier titre.
+        // elle est là. Sinon la lecture s'arrête à la fin du dernier titre ; un appui sur
+        // « suivant » le laisse continuer, au lieu de couper la musique.
         AudioPlayerPlugin.askPage(awake -> {
+            if (!awake && !natural) return;
             release();
             if (awake) AudioPlayerPlugin.notifyPageTrackEnded();
             else AudioPlayerPlugin.sendAction(app, AudioPlayerPlugin.ACTION_STOP);
@@ -387,6 +406,7 @@ public final class NativeQueue {
             for (int i = 0; i < a.length(); i++) songs.add(songOf(a.getJSONObject(i)));
             if (songs.isEmpty()) return null;
             SongQueue q = new SongQueue(songs, o.optInt("index"), o.optInt("repeat"));
+            q.stopAtEnd = o.optBoolean("stopAtEnd");
             JSONObject from = o.optJSONObject("source");
             if (from != null) {
                 q.sourceKind = from.optString("kind"); q.sourceName = from.optString("name"); q.sourceRef = from.optString("ref");
@@ -422,6 +442,7 @@ public final class NativeQueue {
             o.put("tracks", a);
             o.put("index", queue.index());
             o.put("repeat", queue.repeat);
+            o.put("stopAtEnd", queue.stopAtEnd);
             if (!queue.sourceKind.isEmpty()) {
                 o.put("source", new JSObject().put("kind", queue.sourceKind).put("name", queue.sourceName).put("ref", queue.sourceRef));
             }

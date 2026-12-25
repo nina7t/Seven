@@ -34,6 +34,16 @@ public class SongQueueTest {
         assertEquals(-1, q(2, SongQueue.REPEAT_ONE).neighbour(2, 1, false));
     }
 
+    // Minuterie « à la fin de ce titre » : arrêt à la fin, mais le bouton Suivant passe.
+    @Test public void minuterieArreteALaFinDuTitre() {
+        for (int repeat = 0; repeat <= 2; repeat++) {
+            SongQueue q = q(0, repeat);
+            q.stopAtEnd = true;
+            assertEquals(-1, q.neighbour(0, 1, true));
+            assertEquals(1, q.neighbour(0, 1, false));
+        }
+    }
+
     @Test public void seCaleSurLeTitreEntendu() {
         SongQueue q = q(0, 0);
         assertTrue(q.alignTo("ccc", "autre nom", ""));

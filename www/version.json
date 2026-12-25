@@ -1,6 +1,6 @@
 {
-  "version": "ba5e9023e76d",
-  "built": 1798231447878,
+  "version": "a13b561c303a",
+  "built": 1798234346433,
   "files": [
     {
       "path": "config.js",
@@ -124,7 +124,7 @@
     },
     {
       "path": "sw.js",
-      "sha256": "11c62167e655cb106cf387968f4662fc5df724a13e8f5b171940c2997c82dc65"
+      "sha256": "b985b705f0a1a52455ac98791cb8968a15cdec461c710ea560acdb3d49b4a346"
     }
   ]
 }

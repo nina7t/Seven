@@ -15,6 +15,9 @@ fs.mkdirSync(destDir, { recursive: true });
 fs.copyFileSync(src, dest);
 console.log(`Built: ${src} -> ${dest} (${fs.statSync(dest).size} bytes)`);
 
+// Recopié à la main jusqu'au 25/12/2026 : la publication s'arrêtait dès que sw.js changeait.
+fs.copyFileSync(path.join(__dirname, 'sw.js'), path.join(destDir, 'sw.js'));
+
 // Les polices étaient recopiées à la main dans www/ : une nouvelle police
 // manquait alors dans l'APK sans aucun message.
 const fontsSrc = path.join(__dirname, 'fonts');

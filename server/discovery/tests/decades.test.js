@@ -34,6 +34,7 @@ describe('radios par décennie', () => {
 
   test('écarte les titres douteux (live, reprise…)', () => {
     assert.equal(normalizeTrack({ id: 1, title: 'Song (Live at Wembley)', artist: { name: 'X' } }), null);
+    assert.equal(normalizeTrack({ id: 3, title: 'Last Christmas', artist: { name: 'Wham!' } }), null);
     assert.equal(normalizeTrack({ id: 2, title: 'Song', artist: { name: 'X' }, album: { title: 'Alb' } }).ids.deezer, '2');
   });
 });

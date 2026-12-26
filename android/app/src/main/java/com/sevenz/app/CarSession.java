@@ -94,6 +94,7 @@ public final class CarSession {
     public static void loading(SongQueue.Song song) {
         main.post(() -> {
             if (session == null || !NativeQueue.isLoading()) return;
+            AudioService.sessionChanged();
             session.setMetadata(metadata(song.title, song.artist, song.thumb));
             session.setPlaybackState(new PlaybackStateCompat.Builder().setActions(IDLE_ACTIONS)
                 .setState(PlaybackStateCompat.STATE_BUFFERING, 0, 0f).build());
@@ -102,6 +103,7 @@ public final class CarSession {
 
     static void pausedWhileLoading() {
         if (!announcing()) return;
+        AudioService.sessionChanged();
         session.setPlaybackState(new PlaybackStateCompat.Builder().setActions(IDLE_ACTIONS)
             .setState(PlaybackStateCompat.STATE_PAUSED, 0, 0f).build());
     }
@@ -113,6 +115,7 @@ public final class CarSession {
 
     private static void error(Context context, String message) {
         if (session == null) return;
+        AudioService.sessionChanged();
         session.setPlaybackState(new PlaybackStateCompat.Builder().setActions(IDLE_ACTIONS)
             .setState(PlaybackStateCompat.STATE_ERROR, 0, 0f)
             .setErrorMessage(PlaybackStateCompat.ERROR_CODE_APP_ERROR, message).build());
@@ -124,7 +127,7 @@ public final class CarSession {
         final Context app = context.getApplicationContext();
         s.setActive(false);
         PlayerWidget.Last last = PlayerWidget.last(app);
-        if (last != null) s.setMetadata(metadata(last.title, last.artist, last.thumb));
+        s.setMetadata(last == null ? null : metadata(last.title, last.artist, last.thumb));
         // Jamais « en lecture » à la connexion : la musique ne part que sur demande.
         s.setPlaybackState(new PlaybackStateCompat.Builder().setActions(IDLE_ACTIONS)
             .setState(last == null ? PlaybackStateCompat.STATE_NONE : PlaybackStateCompat.STATE_PAUSED,

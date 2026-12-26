@@ -69,7 +69,9 @@ public final class SongQueue {
     /** Se cale sur le titre entendu. Sans effet s'il n'est pas dans la liste. */
     public synchronized boolean alignTo(String id, String title, String artist) {
         if (!songs.isEmpty() && songs.get(index).same(id, title, artist)) return true;
-        for (int i = 0; i < songs.size(); i++) {
+        // Vers l'avant d'abord : un titre présent deux fois ferait revenir en arrière.
+        for (int n = 1; n < songs.size(); n++) {
+            int i = (index + n) % songs.size();
             if (songs.get(i).same(id, title, artist)) { index = i; return true; }
         }
         return false;

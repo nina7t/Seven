@@ -21,10 +21,10 @@ public class DownloaderImpl extends Downloader {
     private DownloaderImpl() {
         // Sans timeout, une instance YouTube lente bloque le thread d'extraction indéfiniment.
         this.client = new OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
-            .callTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(20, TimeUnit.SECONDS)
             .build();
     }
 

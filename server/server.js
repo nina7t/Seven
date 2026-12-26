@@ -307,14 +307,10 @@ app.get('/api/search', rateLimit, async (req, res) => {
   }
 
   try {
-    const url = `https://api.deezer.com/search?q=${encodeURIComponent(cleanQ)}&limit=${Math.min(parseInt(limit) || 15, 50)}`;
-    const response = await axios.get(url, { timeout: 8000 });
+    // deezerGet redemande quand Deezer répond « trop de demandes » (quota partagé par toute l'app).
+    const data = await deezerGet(`/search?q=${encodeURIComponent(cleanQ)}&limit=${Math.min(parseInt(limit) || 15, 50)}`);
 
-    if (response.data.error) {
-      throw new Error(response.data.error.message || 'Deezer API error');
-    }
-
-    const results = (response.data.data || [])
+    const results = (data.data || [])
       .map(mapDeezerTrackToResult)
       .filter(r => r.artist && r.title);
 
@@ -767,7 +763,8 @@ app.get('/api/deezer/artists', rateLimit, async (req, res) => {
       const cached = artistCache.get(cacheKey);
       if (cached) return res.json({ ...cached, cached: true });
 
-      const data = await deezerGetRaw(`/search/artist?q=${encodeURIComponent(search)}&limit=${Math.max(limit, 20)}`);
+      // deezerGet lève l'erreur : lue comme une liste vide, elle restait en réserve 24 h.
+      const data = await deezerGet(`/search/artist?q=${encodeURIComponent(search)}&limit=${Math.max(limit, 20)}`);
       const ranked = rankArtistMatches(data.data || [], search);
       const solid = ranked.filter(a => (a.nb_fan || 0) >= 1000);
       const kept = (solid.length >= 3 ? solid : ranked).slice(0, limit);

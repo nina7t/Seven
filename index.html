@@ -4343,6 +4343,8 @@ body:has(#cplSheet.open) #mobileBottomNav { z-index: var(--z-layer-4); }
 .cpl-pill.ghost { border: 1px solid #626262; background: transparent; color: #fff; }
 .cpl-pill.go { border: 0; background: var(--accent-primary); color: var(--on-accent); }
 
+/* Playlist supprimée : seuls le retour et le message restent */
+#playlistDetail.pl-missing > :not(#plMissing, .pl-back), #playlistDetail:not(.pl-missing) > #plMissing { display: none !important; }
 /* Page de la playlist vide */
 #playlistDetail.cpl-is-empty .play-big,
 #playlistDetail.cpl-is-empty #detailDownloadBtn,
@@ -5245,15 +5247,7 @@ async function cplSearch(q) {
   if (input.value.trim() !== q) return;
   _plaList(tracks, 'screen', body, 'Aucun résultat. Vérifiez l’orthographe ou essayez d’autres mots.');
 }
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
-  if (document.getElementById('plCoverCreate').classList.contains('open')) plCoverCreateClose();
-  else if (document.getElementById('plCover').classList.contains('open')) plCoverClose();
-  else if (document.getElementById('plInfo').classList.contains('open')) plInfoClose();
-  else if (document.getElementById('plEdit').classList.contains('open')) plEditClose();
-  else if (document.getElementById('cplAdd').classList.contains('finding')) plaFindClose();
-  else if (document.getElementById('cplAdd').classList.contains('open')) closeAddToPlaylistScreen();
-});
+// Échap et retour Android : closeTopLayer() ferme ces écrans.
 </script>
 
 
@@ -7354,8 +7348,7 @@ if (!window.Capacitor || !window.Capacitor.isNativePlatform()) {
       },
       onStateChange(e) {
         if (e.data === YT.PlayerState.PLAYING) {
-          _skipStreak = 0;
-          mSound();
+          soundHeard();
           S.isPlaying = true;
           if (S.audioLoading) showLoadingState(false);   // le son est confirmé
           updatePlayButton();
@@ -7450,7 +7443,9 @@ async function restorePlayerState() {
       if (alive && alive.duration > 0) {
         S._nativePos = alive.position || 0;
         S._nativeDur = alive.duration;
-        S.isPlaying = !!alive.isPlaying;
+        // App fermée pendant l'écoute : le téléphone est passé à d'autres titres depuis.
+        if (alive.videoId && alive.videoId !== st.track.id) syncToNativeTrack(alive.videoId);
+        S.isPlaying = !!(alive.isPlaying || alive.waiting);   // après : le recalage le suppose en lecture
         if (S.isPlaying) startProgress();
       } else {
         S._resumePending = { position: startSec };
@@ -7527,6 +7522,8 @@ async function refreshNativePosition() {
     const p = await window.Capacitor.Plugins.AudioPlayerPlugin.getPosition();
     S._nativePos = p.position || 0;
     S._nativeDur = p.duration || 0;
+    S._nativeStill = p.isPlaying === false;   // en attente du réseau : ce n'est pas du temps d'écoute
+    if (!!S._nativeWaiting !== !!p.waiting) { S._nativeWaiting = !!p.waiting; updatePlayButton(); }
   } catch (e) {
   } finally {
     // Même en cas d'échec : sans ça un pont muet serait harcelé à chaque tick.
@@ -7712,18 +7709,32 @@ async function resolveVideoIdNative(meta, { fetchAudio = true } = {}) {
 
 // Démarrage immédiat : sur téléphone, les premiers titres affichés sont résolus
 // en arrière-plan, l'un après l'autre. Au toucher, il ne reste qu'à jouer.
-function prewarmTracks(tracks, n = 3) {
+// Les `more` suivants : seulement leur vidéo, sans le son (trop lourd pour toute une liste).
+let _prewarmSeq = 0;
+function prewarmTracks(tracks, n = 3, more = 7) {
   if (!isNativeAudio() || !Array.isArray(tracks)) return;
   // La liste vient d'être dessinée : ses lignes visibles aussi, une fois à l'écran.
   setTimeout(() => prewarmVisibleRows(), 1200);
-  const todo = tracks.filter(t => t && (t.id || t.meta)).slice(0, n);
+  // iPhone : quand il ne trouve pas, son resolveTrack interroge lui-même le serveur (100 unités du
+  // quota YouTube par recherche). Pas pour des titres que personne n'a touchés.
+  if (window.Capacitor.getPlatform?.() === 'ios') more = 0;
+  const usable = tracks.filter(t => t && (t.id || t.meta)), seq = ++_prewarmSeq;
   (async () => {
-    for (const t of todo) {
+    for (const t of usable.slice(0, n)) {
       // videoId déjà connu : seule l'adresse audio manque, le natif l'extrait
       // et la garde en cache (sans effet si elle y est déjà).
       if (t.id) { _prewarmId(t.id, false); continue; }
       const vid = await resolveVideoId(t.meta).catch(() => null);
       if (vid && !t.id) t.id = vid;
+    }
+    for (const t of usable.slice(n, n + more)) {
+      // Une autre liste s'est ouverte, ou un titre se lance : la place est à eux.
+      if (seq !== _prewarmSeq || S.audioLoading || document.hidden) return;
+      const key = !t.id && (t.meta.sourceId || `${t.meta.artist}|${t.meta.title}`);
+      if (!key || _resolveCache[key]) continue;
+      // resolveVideoIdNative et pas resolveVideoId, qui se rabat sur le serveur (voir plus haut).
+      const vid = await resolveVideoIdNative(t.meta, { fetchAudio: false });
+      if (vid) rememberResolved(key, vid);   // au toucher, resolveVideoId le trouve là
     }
   })();
 }
@@ -7806,12 +7817,19 @@ async function resolveVideoIdViaProxy(meta) {
   return best;
 }
 
+// De quoi chercher la vidéo d'un titre. Un titre liké puis ajouté à une playlist a pu être
+// enregistré sans identifiant ni meta (avant le 26/12) : son nom et son artiste suffisent.
+function searchableMeta(t) {
+  if (!t.meta && !t.id && t.title && t.channel) t.meta = { title: t.title, artist: t.channel, album: t.album || '', coverUrl: t.thumb || '', durationSec: t.duration || null };
+  return t.meta;
+}
+
 // Complète S.queue[index].id (videoId) pour une piste issue de Deezer.
 async function ensureVideoId(index, opts) {
   const track = S.queue[index];
   if (!track) return null;
   if (track.id) return track.id;
-  if (!track.meta) return null;
+  if (!searchableMeta(track)) return null;
   const vid = await resolveVideoId(track.meta, opts);
   if (vid) track.id = vid;
   return vid;
@@ -7834,7 +7852,7 @@ async function resolveAndPlay(index) {
   if (track.id) { playTrack(index); return; }
 
   const reqId = ++_playRequestId; // abandonne si un autre clic lance une lecture
-  const row = document.querySelector(`.result-item[data-index="${index}"]`);
+  const row = S._searchQueue?.[index] === track && document.querySelector(`.result-item[data-index="${index}"]`);
   if (row) row.classList.add('resolving');
   // Retour immédiat (< 400 ms) : la résolution prend 1 à 3 s, pendant lesquelles
   // le lecteur restait vide. On affiche déjà le titre et la pochette touchés.
@@ -7863,12 +7881,13 @@ async function resolveAndPlay(index) {
     }
     if (!vid) {
       showLoadingState(false);
-      handlePlaybackFailure(index, 'Piste introuvable en lecture');
+      handlePlaybackFailure(index, 'Piste introuvable en lecture', true);
       return;
     }
     // La file peut avoir changé pendant la résolution : jouer l'index actuel
     // de la piste initiale, ou abandonner si elle a disparu.
-    const currentIndex = S.queue.findIndex(t => t === originalTrack || (vid && t.id === vid));
+    let currentIndex = S.queue.indexOf(originalTrack);   // d'abord lui : la file peut avoir un double
+    if (currentIndex === -1) currentIndex = S.queue.findIndex(t => t?.id === vid);
     if (currentIndex === -1) {
       showLoadingState(false);
       console.warn('[Resolve] piste déplacée ou supprimée pendant la résolution');
@@ -7879,7 +7898,7 @@ async function resolveAndPlay(index) {
     console.error('[Resolve] échec:', e);
     if (reqId === _playRequestId) {
       showLoadingState(false);
-      handlePlaybackFailure(index, 'Erreur de résolution audio');
+      handlePlaybackFailure(index, 'Erreur de résolution audio', true);
     }
   } finally {
     if (row) row.classList.remove('resolving');
@@ -7959,7 +7978,7 @@ async function doSearch(query) {
     if (!results.length) {
       // Pas de repli sur l'ancien flux YouTube : on préfère zéro résultat à des
       // titres non vérifiés.
-      S.queue = [];
+      S._searchQueue = [];
       // Impasse évitée : on rappelle ce qui a été cherché et on propose une suite.
       resultsEl.innerHTML = searchResultsHead(query) + `
         <div style="padding:48px 24px;text-align:center">
@@ -7971,9 +7990,10 @@ async function doSearch(query) {
       return;
     }
 
-    // File de lecture : id (videoId) volontairement null, résolu au clic.
-    S.queue = results.map(metaToQueueItem);
-    setQueueSource('search', query);
+    // Titres affichés : id (videoId) volontairement null, résolu au clic. Ils restent à part :
+    // S.queue est la file en cours d'écoute, regarder des résultats ne doit pas la remplacer.
+    S._searchQueue = results.map(metaToQueueItem);
+    S._searchQuery = query;
 
     resultsEl.innerHTML = searchResultsHead(query) + `
       <div class="search-results-list" id="srList">
@@ -7987,7 +8007,7 @@ async function doSearch(query) {
     `;
     bindMetadataResultClicks();
     syncPlayingMarkers();
-    prewarmTracks(S.queue);
+    prewarmTracks(S._searchQueue);
 
     // Dictée « mets-moi X » : lance directement la piste si le match est net.
     consumeVoiceIntent();
@@ -8005,7 +8025,7 @@ async function doSearch(query) {
         const list = document.getElementById('srList');
         if (list && !document.querySelector('.mb-artist-card')) {
           list.insertAdjacentHTML('beforebegin', renderDeezerArtistCard(data));
-          applyHeroGradient(resultsEl, data.deezer.picture || S.queue[0]?.thumb);
+          applyHeroGradient(resultsEl, data.deezer.picture || S._searchQueue[0]?.thumb);
         }
 
         const list2 = document.getElementById('srList');
@@ -8264,19 +8284,33 @@ async function hydrateDurations(tracks, save) {
 
 // Clics sur les résultats de recherche (format métadonnées Deezer).
 // Différence clé avec l'ancien binder YouTube : aucun videoId dans le DOM.
-// Tout est indexé sur S.queue, et le videoId est résolu à la demande.
+// Tout est indexé sur S._searchQueue, et le videoId est résolu à la demande.
 function bindMetadataResultClicks() {
   document.querySelectorAll('.result-item').forEach(row => {
     row.addEventListener('click', function(e) {
       if (e.target.closest('.action-btn, .track-more, .sr-like')) return;
-      const qi = parseInt(this.dataset.index), m = S.queue[qi]?.meta;
+      const qi = parseInt(this.dataset.index), m = S._searchQueue[qi]?.meta;
       if (m) saveRecentEntry(recentFromMeta({ ...m, type: 'track' }));
       _m.tap = { at: Date.now(), rank: qi };
       mTrack('result_tap', { rank: qi, sinceSearch: _m.search ? Date.now() - _m.search.at : null });
-      resolveAndPlay(qi);
+      playSearchResult(qi);
     });
   });
   // Le « ⋯ » (trackMenuBtn) porte ses propres actions : like, playlist, hors-ligne.
+}
+// Les résultats deviennent la file d'écoute ici, au moment d'en jouer un. En copie : la file
+// peut être modifiée ensuite sans décaler les lignes encore à l'écran.
+function playSearchResult(i) {
+  S.queue = S._searchQueue.slice();
+  setQueueSource('search', S._searchQuery);
+  resolveAndPlay(i);
+}
+// Résultat encore sans identifiant : cherché avant un like, un ajout ou un partage.
+async function searchTrackReady(t, i) {
+  const r = S._searchQueue?.[i];
+  if (t.id || !_sameTrack(r, t)) return t;
+  await _trackVideoId(r);
+  return r;
 }
 
 // Rendu d'un résultat à partir des métadonnées Deezer.
@@ -8331,8 +8365,7 @@ async function srQuickLike(n, btn) {
   apply(!btn.classList.contains('on'));
   btn.dataset.busy = '1';
   try {
-    let t = track;
-    if (!t.id && Number.isInteger(qi) && _sameTrack(S.queue[qi], t)) { await ensureVideoId(qi).catch(() => null); t = S.queue[qi] || t; }
+    const t = await searchTrackReady(track, qi);
     toggleTrackLike(t);
     apply(isTrackLiked(t));
   } finally { delete btn.dataset.busy; }
@@ -8402,13 +8435,14 @@ function playTrack(index, opts) {
   cancelNativeCrossfade();
   // Piste issue de la recherche Deezer pas encore résolue (ex : lecture
   // automatique de la suivante) : on passe par la résolution avant de jouer.
-  if (!track.id && track.meta) { resolveAndPlay(index); return; }
+  if (!track.id && searchableMeta(track)) { resolveAndPlay(index); return; }
   if (!track.id) {
     console.warn('playTrack: piste sans identifiant ni métadonnées', track);
     haltPlayback('Piste non jouable (identifiant manquant)');
     return;
   }
   mPlayAsk(track);
+  if (_m.play && opts?.startAt) _m.play.from = opts.startAt;   // à garder si cet essai échoue aussi
   S.currentTrack = track;
   S.currentIndex = index;
   notePlayed(track);
@@ -8438,7 +8472,7 @@ function playTrack(index, opts) {
   if (!isNative && S.player?.loadVideoById) {
     // Web fallback - YouTube IFrame
     if (reqId !== _playRequestId) return;
-    S.player.loadVideoById(track.id);
+    S.player.loadVideoById(opts?.startAt > 3 ? { videoId: track.id, startSeconds: opts.startAt } : track.id);
     if (reqId !== _playRequestId) return;
     // Titre choisi ≠ son confirmé : on reste en chargement jusqu'à l'état PLAYING
     // de l'IFrame (onStateChange). Avant, l'égaliseur bougeait avant le premier son.
@@ -8489,7 +8523,7 @@ function playTrack(index, opts) {
       showLoadingState(false);
       // Avant : toast puis silence définitif. C'était la seule impasse où la
       // musique mourait vraiment. On marque la piste et on passe à la suivante.
-      handlePlaybackFailure(index, err?.message || 'lecture impossible');
+      handlePlaybackFailure(index, err?.message || 'lecture impossible', true);
     });
     document.getElementById('progressFill').style.width = '0%';
     updateMediaSession(track);
@@ -8545,6 +8579,13 @@ function showLoadingState(show) {
   // État « chargement » lisible partout (S.audioLoading, body.audio-loading). Comme chez
   // Spotify (vidéo 17/12), l'égaliseur de la ligne choisie bouge déjà pendant ce temps.
   if (show && !S.audioLoading) S._loadingSince = Date.now();
+  // Réseau très faible : l'attente peut dépasser une minute. On le dit une fois par titre, sans
+  // rien couper : le serveur de secours met jusqu'à 50 s à se réveiller.
+  if (!show || S._slowTrack !== S.currentTrack) {
+    clearTimeout(S._slowTimer);
+    S._slowTrack = show ? S.currentTrack : null;
+    if (show) S._slowTimer = setTimeout(() => showToast('Connexion lente, le titre met du temps à arriver', 'info'), 12000);
+  }
   S.audioLoading = !!show;
   document.body.classList.toggle('audio-loading', !!show);
   markLoadingRow(show);
@@ -8589,11 +8630,10 @@ async function preloadUpcoming(count) {
   if (!window.Capacitor?.isNativePlatform()) return;
   if (!window.Capacitor.Plugins.AudioPlayerPlugin) return;
 
-  const startIdx = S.currentIndex + 1;
-  const endIdx = Math.min(startIdx + count, S.queue.length);
+  // Dans l'ordre où ils seront joués, pas celui de la liste, quand l'aléatoire est allumé.
+  const next = S.shuffle ? shuffleCandidates().map(i => S.queue[i]) : S.queue.slice(S.currentIndex + 1);
 
-  for (let i = startIdx; i < endIdx; i++) {
-    const track = S.queue[i];
+  for (const track of next.slice(0, count)) {
     if (trackSkipped(track)) continue;
     if (!track.id) continue; // pas encore résolue (métadonnées Deezer)
 
@@ -8721,7 +8761,8 @@ function updatePlayButton() {
   // barre mini et celui de l'overlay Now Playing. Passer par cette fonction
   // partout évite qu'un des deux reste figé sur la mauvaise icône.
   const state = S.isPlaying ? 'pause' : 'play';
-  document.body.classList.toggle('audio-playing', !!S.isPlaying);   // anime / fige les barres des listes
+  // Anime / fige les barres des listes. Son en attente du réseau : figées, rien ne s'entend.
+  document.body.classList.toggle('audio-playing', !!S.isPlaying && !S._nativeWaiting);
   ['playBtn', 'np-play-btn', 'npStickPlay'].forEach(id => {
     const btn = document.getElementById(id);
     if (!btn || btn.dataset.playState === state) return; // pas de réécriture inutile
@@ -8740,10 +8781,27 @@ function updatePlayButton() {
 // l'utilisatrice appuyait sur un bouton incapable d'agir. Volontairement distinct
 // de la bascule optimiste de togglePlay(), qui doit pouvoir devancer le natif.
 function haltPlayback(message, kind) {
-  S.isPlaying = false;
+  const t = getPlayerTime();
+  // Titre fini, ou jamais entendu : il repartira du début.
+  stopHere(S._dead.has(S.currentTrack) || t > getPlayerDuration() - 3 ? 0 : t);
   showLoadingState(false);
-  updatePlayButton();
   if (message) showToast(message, kind || 'error');
+}
+
+// Arrêt sans autre titre derrière. Le lecteur du téléphone est vide, fini, ou encore sur
+// l'ancien titre : resume() n'y ferait rien ou relancerait le mauvais. On le met en pause, et
+// « lecture » relancera le titre affiché, à cette position (voir togglePlay).
+function stopHere(position) {
+  S.isPlaying = false;
+  updatePlayButton();
+  S._resumePending = { position };
+  if (isNativeAudio()) {
+    S._nativePos = position;
+    paintRestoredProgress(position, S._nativeDur);
+    window.Capacitor.Plugins.AudioPlayerPlugin.pause().catch(() => {});
+  } else {
+    S.player?.pauseVideo?.();
+  }
 }
 
 // Retour haptique à l'appui. Sans lui, un bouton de transport dans une WebView
@@ -8766,9 +8824,9 @@ function haptic(kind) {
 async function togglePlay() {
   if (!S.currentTrack) return;
 
-  // Dernière écoute restaurée au lancement (téléphone) : rien n'est chargé dans
-  // le lecteur natif, resume() n'aurait aucun effet. On relance le titre là où
-  // il s'était arrêté.
+  // Dernière écoute restaurée au lancement (téléphone), ou arrêt après un échec
+  // (stopHere) : rien n'est chargé dans le lecteur natif, resume() n'aurait aucun
+  // effet. On relance le titre là où il s'était arrêté.
   if (S._resumePending) {
     const { position } = S._resumePending;
     tapFeedback();
@@ -8830,14 +8888,12 @@ function playNext(userInitiated = false) {
   // la minuterie reste armée pour le titre suivant)
   if (S._sleepAfterTrack && !userInitiated) {
     S._sleepAfterTrack = false;
-    if (window.Capacitor?.isNativePlatform()) {
-      window.Capacitor.Plugins.AudioPlayerPlugin?.pause();
-    } else {
-      S.player?.pauseVideo?.();
-    }
-    S.isPlaying = false;
-    updatePlayButton();
-    showToast('Lecture arr\u00eat\u00e9e par la minuterie');
+    const stop = () => { stopHere(0); showToast('Lecture arr\u00eat\u00e9e par la minuterie'); };
+    if (!isNativeAudio()) { stop(); return; }
+    // Page endormie : elle n'apprend la fin du titre qu'à son réveil. Musique relancée
+    // entre-temps par les écouteurs : ne pas la couper.
+    window.Capacitor.Plugins.AudioPlayerPlugin.getPosition()
+      .then(p => { if (!p.isPlaying || p.position > p.duration - 15) stop(); }, stop);
     return;
   }
 
@@ -8961,6 +9017,7 @@ async function loadRecommendedTracks(videoId) {
   if (seed?.channel) {
     try {
       const tracks = await fetchDeezerRadio(seed.channel, seed.title);
+      if (S.currentTrack !== seed) return;   // autre titre choisi pendant la recherche : le laisser jouer
       if (tracks.length) {
         const disliked = new Set(lsParse('sevenz_disliked', []));
         const queue = tracks.filter(t => !t.id || !disliked.has(t.id));
@@ -8982,9 +9039,11 @@ async function loadRecommendedTracks(videoId) {
   // Toutes les sorties qui suivent sont des impasses : personne derrière ne
   // relancera de piste, donc c'est ici que l'état de lecture doit redescendre.
   // Sans ça l'app se croyait en lecture avec une file vide.
+  if (S.currentTrack !== seed) return;   // la radio a échoué, mais un autre titre joue déjà
   if (!videoId) { haltPlayback('Plus rien à lire — aucune suite trouvée'); return; }
   try {
     const res = await fetchWithRetry(`${PROXY_URL}/youtube/related?videoId=${videoId}&maxResults=10`);
+    if (S.currentTrack !== seed) return;
     if (res.status === 429 || res.status === 503) {
       console.warn('[Recommandations] quota API dépassé');
       haltPlayback('Plus rien à lire — quota de recommandations atteint');
@@ -9009,7 +9068,7 @@ async function loadRecommendedTracks(videoId) {
     showToast('Lecture des recommandations');
   } catch (err) {
     console.error('[Recommandations] échec', err);
-    haltPlayback('Plus rien à lire — recommandations indisponibles');
+    if (S.currentTrack === seed) haltPlayback('Plus rien à lire — recommandations indisponibles');
   }
 }
 
@@ -9018,16 +9077,10 @@ async function preloadNext() {
   if (!window.Capacitor?.isNativePlatform()) return;
   if (!window.Capacitor.Plugins.AudioPlayerPlugin) return;
   
-  let nextIndex;
-  if (S.shuffle) {
-    const libres = shuffleCandidates();
-    nextIndex = libres.length ? libres[Math.floor(Math.random() * libres.length)] : S.queue.length;
-  } else {
-    nextIndex = nextLiveIndex(S.currentIndex) ?? S.queue.length;
-  }
-  
-  if (nextIndex >= S.queue.length) return;
-  
+  // Le même choix que « suivant » : en aléatoire, un tirage à part préparait un autre titre.
+  const nextIndex = computeAutoNextIndex(true);
+  if (nextIndex === null || nextIndex < 0) return;
+
   const nextTrack = S.queue[nextIndex];
   if (!nextTrack) return;
   // Résout la piste suivante si elle vient de la recherche Deezer
@@ -9038,7 +9091,8 @@ async function preloadNext() {
 
   try {
     await window.Capacitor.Plugins.AudioPlayerPlugin.preload({
-      videoId: nextTrack.id
+      videoId: nextTrack.id,
+      urgent: true   // celui-ci d'abord : il passe devant les lignes affichées à l'écran
     });
     console.log('[Preload] Preloading track:', nextTrack.title);
   } catch (err) {
@@ -9099,12 +9153,14 @@ const _XFADE_DEBUG = false;
 // Titre que la lecture automatique doit sauter : injouable, artiste non diffusé, ou
 // masqué dans la playlist en cours (spTrackOff, bloc sp-menus).
 // Sans réseau, un titre qui n'est pas téléchargé est sauté aussi (dlUnavailable).
-function trackSkipped(t) { return !t || !!t.dead || !!S._smartOut?.has(t) || dlUnavailable(t) || (typeof spTrackOff === 'function' && spTrackOff(t)); }
+function trackSkipped(t) { return !t || S._dead.has(t) || !!S._smartOut?.has(t) || dlUnavailable(t) || (typeof spTrackOff === 'function' && spTrackOff(t)); }
+// La marque « injouable » reste en mémoire : écrite sur le titre, elle partait avec la playlist sur
+// le téléphone et dans le compte, et un soir de mauvais réseau le faisait sauter pour toujours.
+S._dead = new WeakSet();
 function markTrackDead(track, reason) {
   if (!track) return;
-  track.dead = true;
-  track._deadReason = reason || 'source audio introuvable';
-  console.warn('[Lecture] piste injouable:', track.title, '—', track._deadReason);
+  S._dead.add(track);
+  console.warn('[Lecture] piste injouable:', track.title, '—', reason || 'source audio introuvable');
 }
 
 // Premier index jouable STRICTEMENT après `from`. Borné par la taille de la file :
@@ -9130,6 +9186,15 @@ function prevLiveIndex(from) {
 const MAX_CONSECUTIVE_SKIPS = 3;
 let _skipStreak = 0;              // pistes sautées d'affilée sans qu'un son sorte
 let _advancingAfterFailure = false; // verrou anti double-avance
+// Du son sort vraiment : série de sauts rompue, titre de nouveau jouable. C'est le SEUL
+// endroit qui remet ce compteur à zéro — une promesse résolue par le plugin ne prouve pas
+// qu'on entend quelque chose.
+function soundHeard() {
+  _skipStreak = 0;
+  S._dead.delete(S.currentTrack);
+  S._resumePending = null;   // relancé d'ailleurs (écran verrouillé, casque) : « pause » doit mettre en pause
+  mSound();
+}
 
 // Titre que l'utilisateur vient de toucher. S'il ne se lit pas, on reste dessus avec
 // un message et « Réessayer » : avant, l'app passait seule au suivant, et on croyait
@@ -9144,17 +9209,22 @@ function notePick(track) {
 
 // SEUL point d'entrée pour réagir à un échec de lecture. Idempotent et plafonné.
 // Avant, chaque échec se terminait par un toast de 3 s puis le silence définitif.
-function handlePlaybackFailure(index, reason) {
+// neverStarted : le titre n'a pas pu se charger. _m.play seul ne le dit pas toujours : l'ancien
+// titre, qui joue encore pendant ce temps, le vide s'il se coupe puis reprend.
+function handlePlaybackFailure(index, reason, neverStarted) {
   if (_advancingAfterFailure) return;
   _advancingAfterFailure = true;
   try {
     const track = S.queue[index];
+    const unheard = neverStarted || _m.play?.track === track;   // demandé, jamais entendu : c'est encore le choix de la personne
+    // Où « lecture » reprendra si on s'arrête ici. Jamais entendu : getPlayerTime() est celui de l'ancien titre.
+    const pos = unheard ? _m.play?.from || 0 : getPlayerTime();
     mFail(track, reason);
     const pick = S._userPick;
-    if (pick && pick.track === track && Date.now() - pick.at < 60000) {
+    if (pick && pick.track === track && (unheard || Date.now() - pick.at < 60000)) {
       S._userPick = null;
       showLoadingState(false);
-      S.isPlaying = false; updatePlayButton();
+      stopHere(pos);
       const label = (track?.title || 'ce titre').slice(0, 28);
       showToast(navigator.onLine ? 'Impossible de lire « ' + label + ' » pour le moment' : 'Pas de connexion', 'error', {
         action: { label: 'Réessayer', run: () => {
@@ -9173,7 +9243,7 @@ function handlePlaybackFailure(index, reason) {
       const n = dlOffline() ? computeAutoNextIndex(true) : null;
       if (n != null && n >= 0 && n !== index) { playTrack(n); return; }   // un titre téléchargé plus loin
       showToast('Pas de connexion — lecture interrompue', 'error');
-      S.isPlaying = false; updatePlayButton();
+      stopHere(pos);
       return;
     }
     markTrackDead(track, reason);
@@ -9189,7 +9259,7 @@ function handlePlaybackFailure(index, reason) {
           if (n !== null && n >= 0) playTrack(n);
         } }
       });
-      S.isPlaying = false; updatePlayButton();
+      stopHere(pos);
       return;
     }
     const name = (track?.title || 'Ce titre').slice(0, 28);
@@ -9198,10 +9268,10 @@ function handlePlaybackFailure(index, reason) {
     const next = computeAutoNextIndex(true);
     if (next === null || next < 0) {
       if (S.currentTrack?.id) loadRecommendedTracks(S.currentTrack.id);
-      else { S.isPlaying = false; updatePlayButton(); }
+      else stopHere(pos);
       return;
     }
-    if (next === index) { S.isPlaying = false; updatePlayButton(); return; } // anti-boucle dur
+    if (next === index) { stopHere(pos); return; } // anti-boucle dur
     playTrack(next);
   } finally {
     _advancingAfterFailure = false;
@@ -9313,7 +9383,7 @@ async function preresolveUpcoming(indices) {
   for (const i of indices) {
     if (faits >= NATIVE_PRERESOLVE_MAX) break;
     const t = S.queue[i];
-    if (trackSkipped(t) || t.id || !t.meta) continue;
+    if (trackSkipped(t) || t.id || !searchableMeta(t)) continue;
     try {
       // Pas d'extraction audio ici : le natif prépare lui-même le titre suivant.
       // (iPhone seulement ; Android garde son comportement validé.)
@@ -9375,6 +9445,28 @@ async function extendQueueAhead() {
 // fondu ni file d'avance, sinon le téléphone passe droit au titre APRÈS celui demandé.
 function isTrackLoading() { return !!S.audioLoading && Date.now() - (S._loadingSince || 0) < 20000; }
 
+// Places des prochains titres, dans l'ordre où ils seront joués.
+function upcomingIndexes() {
+  const vus = new Set([S.currentIndex]), parcourus = [];
+  let idx = S.currentIndex;
+  for (let n = 0; n < NATIVE_UPCOMING_COUNT; n++) {
+    let next;
+    if (S.shuffle) {
+      // Même ordre que la file affichée ; un titre pas encore résolu l'est juste après,
+      // comme en lecture dans l'ordre.
+      next = shuffleCandidates(vus)[0];
+      if (next == null) break;
+    } else {
+      next = nextLiveIndex(idx);
+      if (next === null && S.repeat === 1) next = S.queue.findIndex(t => !trackSkipped(t));
+    }
+    if (next === null || next < 0 || vus.has(next)) break;
+    vus.add(next); idx = next;
+    parcourus.push(next);
+  }
+  return parcourus;
+}
+
 async function pushUpcomingToNative() {
   const plugin = window.Capacitor?.Plugins?.AudioPlayerPlugin;
   if (!plugin?.setUpcoming) return;   // web, ou APK plus ancien que ce code
@@ -9391,26 +9483,12 @@ async function pushUpcomingToNative() {
     // Répéter ce titre : c'est le natif qui le reboucle.
     if (S.currentTrack?.id) tracks = [S.currentTrack];
   } else {
-    const vus = new Set([S.currentIndex]);
-    const parcourus = [];
-    let idx = S.currentIndex;
-    for (let n = 0; n < NATIVE_UPCOMING_COUNT; n++) {
-      let next;
-      if (S.shuffle) {
-        // Même ordre que la file affichée ; un titre pas encore résolu l'est juste après,
-        // comme en lecture dans l'ordre.
-        next = shuffleCandidates(vus)[0];
-        if (next == null) break;
-      } else {
-        next = nextLiveIndex(idx);
-        if (next === null && S.repeat === 1) next = S.queue.findIndex(t => !trackSkipped(t));
-      }
-      if (next === null || next < 0 || vus.has(next)) break;
-      vus.add(next); idx = next;
-      parcourus.push(next);
-      const t = S.queue[next];
-      if (!trackSkipped(t) && t.id) tracks.push(t);
-    }
+    const parcourus = upcomingIndexes();
+    const jouables = l => l.map(i => S.queue[i]).filter(t => !trackSkipped(t) && t.id);
+    tracks = jouables(parcourus);
+    // Sans réseau et rien de téléchargé après ce titre : la vraie suite quand même, si le
+    // téléphone sait attendre le retour du réseau.
+    if (!tracks.length && dlOffline()) tracks = dlWholeQueue(() => jouables(upcomingIndexes()));
 
     // Trop peu de pistes résolues d'avance : on en résout quelques-unes
     // maintenant, puis on reconstitue la liste.
@@ -9419,9 +9497,7 @@ async function pushUpcomingToNative() {
     if (tracks.length < parcourus.length) {
       sendUpcoming(plugin, tracks);
       const gagnees = await preresolveUpcoming(parcourus);
-      if (gagnees) {
-        tracks = parcourus.map(i => S.queue[i]).filter(t => !trackSkipped(t) && t.id);
-      }
+      if (gagnees) tracks = jouables(parcourus);
     }
   }
 
@@ -9474,6 +9550,12 @@ function notePlayed(track) {
 function resetShuffleSeen() {
   S._shuffleSeen = new WeakSet();
   if (S.currentTrack) S._shuffleSeen.add(S.currentTrack);
+}
+// Nouvelle liste lancée : l'aléatoire repart de zéro. Une playlist relancée le même jour n'avait
+// plus un seul titre « pas encore entendu » : elle s'arrêtait après un titre, pour une radio.
+function newShuffleRound() {
+  S._shuffleSeen = new WeakSet();
+  S._shuffleKey = new WeakMap();
 }
 // L'ordre d'aléatoire est tiré une fois par titre (une clé au hasard) au lieu d'être
 // retiré au sort à chaque passage : la file montre le vrai ordre à venir, et on peut le
@@ -9617,12 +9699,16 @@ async function preloadNextForCrossfade(depth = 0) {
 // Ne touche jamais à la lecture : le son tourne déjà, on rattrape l'affichage.
 function syncToNativeTrack(videoId) {
   if (!videoId) return;
-  const idx = S.queue.findIndex(t => t && t.id === videoId);
+  if (S.queue[S.currentIndex]?.id === videoId && S.currentTrack?.id === videoId) return;  // déjà à jour
+  // Le même titre peut être deux fois dans la file : on cherche d'abord dans ce qui reste à
+  // jouer. Prendre le premier venu ramenait en arrière, et la lecture tournait en rond.
+  let idx = S.shuffle ? shuffleCandidates().find(i => S.queue[i].id === videoId) ?? -1
+    : S.queue.findIndex((t, i) => i > S.currentIndex && t?.id === videoId);
+  if (idx < 0) idx = S.queue.findIndex(t => t && t.id === videoId);
   if (idx < 0) {
     console.warn('[Native] avance vers une piste absente de la file :', videoId);
     return;
   }
-  if (S.currentIndex === idx && S.currentTrack?.id === videoId) return;  // déjà à jour
 
   console.log('[Native] resynchronisation sur la piste avancée sans JS :', videoId);
   // Titres joués sans le JS (écran verrouillé) : entendus eux aussi, sinon l'aléatoire les rejouerait.
@@ -10195,7 +10281,7 @@ function recordListeningTime() {
   if (!_statsTickAt) { _statsTickAt = now; return; }
   const elapsed = Math.min(2, Math.max(0, (now - _statsTickAt) / 1000));
   _statsTickAt = now;
-  if (!S.isPlaying || !S.currentTrack) return;
+  if (!S.isPlaying || !S.currentTrack || S._nativeStill) return;
   S.stats.totalSeconds = (Number(S.stats.totalSeconds) || 0) + elapsed;
   if (typeof wrapAddSeconds === 'function') wrapAddSeconds(elapsed);
   _statsUnsavedSeconds += elapsed;
@@ -10969,7 +11055,7 @@ function renderSuggestList(){
   // Dès que la frappe marque une pause, on prépare les premiers titres proposés :
   // au toucher, le son part sans les ~3 s de recherche et d'extraction.
   clearTimeout(_suggestPrewarmTimer);
-  _suggestPrewarmTimer=setTimeout(()=>prewarmTracks(_suggestItems.filter(x=>x.type==='track').map(metaToQueueItem),2),400);
+  _suggestPrewarmTimer=setTimeout(()=>prewarmTracks(_suggestItems.filter(x=>x.type==='track').map(metaToQueueItem),2,0),400);
 }
 function suggestRow(it,i){
   const img=it.type==='artist'?it.picture:(it.thumbUrl||it.coverUrl);
@@ -11229,16 +11315,17 @@ function consumeVoiceIntent(){
   const intent = _pendingVoice;
   _pendingVoice = null;
   if (!intent || Date.now() - intent.at > 20000) return;
-  if (!S.queue.length) return;
+  const found = S._searchQueue;
+  if (!found.length) return;
 
-  let best = 0, bestScore = voiceMatchScore(intent.spoken, S.queue[0]);
-  for (let i = 1; i < Math.min(S.queue.length, 8); i++) {
-    const sc = voiceMatchScore(intent.spoken, S.queue[i]);
+  let best = 0, bestScore = voiceMatchScore(intent.spoken, found[0]);
+  for (let i = 1; i < Math.min(found.length, 8); i++) {
+    const sc = voiceMatchScore(intent.spoken, found[i]);
     if (sc > bestScore) { bestScore = sc; best = i; }
   }
   // En dessous de la moitié des mots retrouvés, on préfère laisser choisir.
   if (bestScore < 0.5) { showToast('Choisis le bon titre dans la liste', 'info'); return; }
-  resolveAndPlay(best);
+  playSearchResult(best);
 }
 // Bibliothèque calquée sur « Your Library » de Spotify : puces exclusives avec
 // croix, tri en feuille, liste ou grille, « Titres likés » épinglé, actions à
@@ -11403,9 +11490,9 @@ async function renderAlbumsView() {
       channel: item.snippet.channelTitle,
       thumb: item.snippet.thumbnails.medium?.url
     }));
-    S.queue = tracks;
+    S._albumsList = tracks;   // devient la file au toucher, pas à l'affichage
     grid.innerHTML = tracks.map((t,i) => `
-      <div class="bubble-card" onclick="playTrack(${i})">
+      <div class="bubble-card" onclick="S.queue=S._albumsList.slice();playTrack(${i})">
         <div class="bubble-cover">
           <img src="${esc(dzImg(t.thumb, 500))}" alt="" onerror="this.parentElement.style.background='var(--card)'">
           <button class="bubble-play"><i class="ti ti-player-play-filled"></i></button>
@@ -12712,8 +12799,16 @@ document.addEventListener('DOMContentLoaded', () => refreshDownloads().then(dlSt
 // navigator.onLine dit « connecté » dès qu'un réseau existe, même sans Internet derrière : un titre
 // n'est donc jamais grisé à tort, mais un Wi-Fi sans Internet garde l'ancien comportement.
 function dlOffline() { return navigator.onLine === false && _dl.native; }
+// Vrai pendant qu'on écrit la file du téléphone : depuis l'APK 1.7 il attend lui-même le retour du
+// réseau. Lui retirer les titres non téléchargés arrêtait la musique à la fin du titre en cours.
+let _dlForPhone = false;
+function dlWholeQueue(build) {
+  // L'iPhone connaît aussi cette commande, mais n'attend pas le réseau.
+  _dlForPhone = window.Capacitor?.getPlatform?.() === 'android' && nativeHas('setSleepTimer');
+  try { return build(); } finally { _dlForPhone = false; }
+}
 function dlUnavailable(t) {
-  if (!t || !dlOffline() || isDownloaded(t)) return false;
+  if (!t || _dlForPhone || !dlOffline() || isDownloaded(t)) return false;
   // Titre Deezer sans identifiant, mais déjà résolu et téléchargé : il se lit.
   const vid = !t.id && t.meta && _resolveCache[t.meta.sourceId || `${t.meta.artist}|${t.meta.title}`];
   if (vid && _dl.ids.has(vid)) return false;
@@ -12756,7 +12851,7 @@ function dlAutoSet(id, on) {
   else delete store[id];
   dlAutoSave(store);
 }
-const dlAutoWants = t => !isDownloaded(t) && !t.dead && !!(t.id || t.meta) && !_dlAutoFailed.has(_plTrackKey(t));
+const dlAutoWants = t => !isDownloaded(t) && !S._dead.has(t) && !!(t.id || t.meta) && !_dlAutoFailed.has(_plTrackKey(t));
 // Sur données mobiles, l'ajout attend le Wi-Fi. Android seulement : l'iPhone ne dit pas quel réseau il utilise.
 const dlOnMobileData = () => navigator.connection?.type === 'cellular';
 function dlAutoSchedule(ms = 3000) {
@@ -12811,10 +12906,15 @@ function _openPlaylistDirect(id) {
     S.currentPlaylistId = null;
     const detailEl = document.getElementById('playlistDetail');
     if (detailEl) {
-      detailEl.innerHTML = `<div class="empty-state" style="padding:40px"><i class="ti ti-alert-circle"></i><h3>Playlist introuvable</h3><p>Cette playlist a été supprimée ou n'existe pas.</p><button class="sp-import-btn" onclick="showPlaylistsView()">Retour aux playlists</button></div>`;
+      // Le message s'ajoute à la page, masquée derrière : la remplacer effaçait le titre, la pochette
+      // et la liste, écrits une seule fois dans le HTML, et plus aucune playlist ne s'ouvrait.
+      if (!document.getElementById('plMissing')) detailEl.insertAdjacentHTML('beforeend', `<div id="plMissing" class="empty-state" style="padding:40px"><i class="ti ti-alert-circle"></i><h3>Playlist introuvable</h3><p>Cette playlist a été supprimée ou n'existe pas.</p><button class="sp-import-btn" onclick="showPlaylistsView()">Retour aux playlists</button></div>`);
+      detailEl.classList.add('pl-missing');
+      detailEl.style.background = '';
     }
     return;
   }
+  document.getElementById('playlistDetail').classList.remove('pl-missing');
   prewarmTracks(pl.tracks);
   S.currentPlaylistId = id;
 
@@ -13117,10 +13217,10 @@ function playPlaylist(id) {
   const order = spVisibleOrder(pl);
   if (!order.length) { showToast('Tous les titres de cette playlist sont masqués', 'info'); return; }
   S.queue = order.map(i => pl.tracks[i]); // ordre affiché ; copie de pl.tracks
-  S.currentIndex = 0;
+  S.currentIndex = S.shuffle ? Math.floor(Math.random() * order.length) : 0;
   plMarkQueue(pl);
   setQueueSource('playlist', pl.name, pl.id);
-  playTrack(0);
+  playTrack(S.currentIndex);
 }
 
 function removeFromPlaylist(plId, index) {
@@ -13144,6 +13244,11 @@ async function confirmDelete(id) {
   if (!ok) return;
   S.playlists = S.playlists.filter(p => p.id !== id);
   spForgetCopy(id);   // la copie partagée par lien disparaît aussi
+  // « Retour » ne doit plus mener à sa page. Remplacée, pas retirée : la place dans l'historique ne bouge pas.
+  // Par la racine de SON onglet : la Bibliothèque dans la pile de l'Accueil rendait l'Accueil inaccessible.
+  [[_currentTab, spaStack], ...Object.entries(_tabStacks).map(([tab, t]) => [tab, t.stack])].forEach(([tab, st]) => st.forEach((e, i) => {
+    if (e.view === 'playlist' && e.params?.id === id) st[i] = { view: tab, params: {} };
+  }));
   savePlaylists();
   renderPlaylistGrid();
   renderSidebarPlaylists();
@@ -13509,7 +13614,8 @@ function submitNamePlaylist() {
 
 function cplRowHtml(t, i, plId, src) {
   const pl = S.playlists.find(p => p.id === plId);
-  const done = plId === 'liked' ? isTrackLiked(t) : !!pl?.tracks.some(x => x.id === t.id);
+  // _sameTrack, pas les seuls identifiants : deux titres pas encore cherchés n'en ont aucun.
+  const done = plId === 'liked' ? isTrackLiked(t) : !!pl?.tracks.some(x => _sameTrack(x, t));
   return `<div class="cpl-row"><div class="cpl-row-thumb" style="${t.thumb ? `background-image:url('${cssUrl(t.thumb)}')` : ''}"></div>
     <div class="cpl-row-txt"><div>${esc(t.title)}</div><span>${esc(_trackArtist(t))}</span></div>
     <button class="cpl-add-btn${done ? ' done' : ''}" onclick="cplAddTrack('${plId}','${src}',${i},this)" aria-label="${done ? 'Déjà ajouté' : plId === 'liked' ? 'Ajouter aux titres likés' : 'Ajouter à la playlist'}"><i class="ti ti-${done ? 'check' : 'plus'}"></i></button></div>`;
@@ -13526,8 +13632,9 @@ function cplAddTrack(plId, src, i, btn) {
     return;
   }
   const pl = S.playlists.find(p => p.id === plId);
-  if (!pl || !t || pl.tracks.some(x => x.id === t.id)) return;
-  pl.tracks.push({id:t.id,title:t.title,channel:t.channel,thumb:t.thumb,duration:t.duration||null,addedBy:_currentUser?{uid:_currentUser.uid,name:profileDisplayName()}:null,addedAt:Date.now()});
+  if (!pl || !t || pl.tracks.some(x => _sameTrack(x, t))) return;
+  // meta : sans identifiant, c'est tout ce qui permet de retrouver le titre à la lecture.
+  pl.tracks.push({id:t.id||null,title:t.title,channel:t.channel,thumb:t.thumb,duration:t.duration||null,album:t.album||t.meta?.album||'',...(t.meta?{meta:t.meta}:{}),addedBy:_currentUser?{uid:_currentUser.uid,name:profileDisplayName()}:null,addedAt:Date.now()});
   pl.updatedAt = Date.now();
   savePlaylists(); renderSidebarPlaylists();
   // Vibration légère : ressentie sur Spotify iPhone lors des tests à l'ajout (type et instant
@@ -14744,7 +14851,7 @@ function syncRadioSaveButton() {
 function createPlaylistFromTracks(list, { name, description, cover, extra = {} }) {
   const now = Date.now(), uid = _currentUser?.uid || null;
   const tracks = list
-    .filter(t => !t.dead && (t.title || t.meta?.title))
+    .filter(t => !S._dead.has(t) && (t.title || t.meta?.title))
     .map(t => ({
       id: t.id || null,
       title: t.title || t.meta?.title || '',
@@ -14931,7 +15038,7 @@ async function startRadio(artistName, excludeTitle, opts = {}) {
 function radioSeedTrack(artist, title) {
   const key = `${radioKeyPart(artist)}|${radioKeyPart(title)}`;
   const known = [S.currentTrack, ...S.queue, ...lsParse('sevenz_history', []), ...(S.favorites || [])]
-    .find(t => t?.id && !t.dead && `${radioKeyPart(t.channel || t.meta?.artist)}|${radioKeyPart(t.title || t.meta?.title)}` === key);
+    .find(t => t?.id && !S._dead.has(t) && `${radioKeyPart(t.channel || t.meta?.artist)}|${radioKeyPart(t.title || t.meta?.title)}` === key);
   return { ...mapRadioTrack({ title, artist, image: known?.thumb || '', duration: known?.duration || null }), id: known?.id || null };
 }
 
@@ -15365,6 +15472,7 @@ function moodIsQueue() {
 function playMood(i) {
   if (!_moodTracks[i]) return;
   S.queue = _moodTracks.slice();
+  newShuffleRound();
   S._moodQueue = { id: _moodId, day: _moodDay, queue: S.queue };
   if (S.queue[i].id) playTrack(i);
   else resolveAndPlay(i);
@@ -16523,10 +16631,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // et non dans son onReady, que l'app reprend la dernière écoute.
     restorePlayerState();
     window.Capacitor.Plugins.AudioPlayerPlugin.addListener('playbackStateChanged', (state) => {
-      // Du son sort vraiment : la série de sauts est rompue. C'est le SEUL endroit
-      // qui remet ce compteur à zéro — une promesse résolue par le plugin ne
-      // prouve pas qu'on entend quelque chose.
-      if (state.isPlaying) { _skipStreak = 0; mSound(); }
+      S._nativeWaiting = false;
+      if (state.isPlaying) soundHeard();
       S.isPlaying = state.isPlaying;
       updatePlayButton();
       // Démarre/arrête la boucle de progression (la barre était figée à 0 en natif)
@@ -16593,6 +16699,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e.nativeSkipped) markTrackDead(S.queue.find(t => t && t.id === e.videoId), e.name);
         return;
       }
+      // Déjà arrêtés sur ce titre (stopHere) : l'iPhone peut signaler le même échec une seconde fois,
+      // quand le secours répond enfin. La traiter lancerait tout seul le titre d'après.
+      if (S._resumePending) return;
       const idx = S.currentIndex;
       const track = S.queue[idx];
       // Une URL périmée n'est pas une piste morte : le natif a purgé son cache,
@@ -16812,6 +16921,9 @@ function showToast(message, type = 'success', opts) {
 // le bouton retour Android : les deux doivent fermer ce qui est ouvert avant
 // de faire autre chose. Renvoie true si une couche a été fermée.
 function closeTopLayer() {
+  // Confirmation (askConfirm) : « retour » vaut « Annuler ».
+  const cancel = document.querySelector('.modal-overlay.active [data-act="cancel"]');
+  if (cancel) { cancel.click(); return true; }
   const layers = [
     ['artistPicker',        'open',   () => closeArtistPicker()],
     // Menu « ⋯ » (z-index 10040) : au-dessus de tout le reste, y compris du
@@ -16819,8 +16931,16 @@ function closeTopLayer() {
     ['wrapStory',           'open',   () => closeWrapStory()],
     ['spDialog',            'open',   () => spDialogClose()],
     ['trackSheet',          'open',   () => closeTrackMenu()],
+    // Choix d'une playlist : s'ouvre depuis le menu « ⋯ », donc aussi par-dessus le lecteur plein écran.
+    ['addToPlaylist',       'active', () => document.getElementById('addToPlaylist').classList.remove('active')],
     ['npTitleSheet',        'open',   () => closeSpSheet('npTitleSheet')],
     ['npCreditsSheet',      'open',   () => closeSpSheet('npCreditsSheet')],
+    // Écrans d'une playlist : la pochette s'ouvre par-dessus « Nom et informations ».
+    ['plCoverCreate',       'open',   () => plCoverCreateClose()],
+    ['plCover',             'open',   () => plCoverClose()],
+    ['plInfo',              'open',   () => plInfoClose()],
+    ['plEdit',              'open',   () => plEditClose()],
+    ['cplAdd',              'finding', () => plaFindClose()],
     // Parcours « Créer une playlist » (z-index 10030-10032).
     ['cplAdd',              'open',   () => closeAddToPlaylistScreen()],
     ['cplName',             'open',   () => closeNamePlaylist()],
@@ -17176,9 +17296,14 @@ async function _trackVideoId(track) {
   return vid;
 }
 
+// radioTrackKey ne garde que a-z et 0-9 : en arabe, en japonais ou en russe, tous les titres d'un
+// artiste s'y ressemblent. On compare donc aussi les lettres qu'elle efface.
+function _otherLetters(t) {
+  return `${t.channel || t.artist || ''}${t.title || ''}`.toLowerCase().normalize('NFD').replace(/[\p{Script=Latin}0-9]|[^\p{L}\p{N}]/gu, '');
+}
 function _sameTrack(a, b) {
   if (!a || !b) return false;
-  return a === b || (a.id && a.id === b.id) || radioTrackKey(a) === radioTrackKey(b);
+  return a === b || (a.id && a.id === b.id) || (radioTrackKey(a) === radioTrackKey(b) && _otherLetters(a) === _otherLetters(b));
 }
 
 function _currentView() { return document.querySelector('.main')?.dataset.view || ''; }
@@ -17216,7 +17341,6 @@ async function addTrackToPlaylistFromMenu(track) {
 function addTrackToQueue(track) {
   if (typeof spRefuseBlocked === 'function' && spRefuseBlocked(track)) return;
   const copy = { ...track };
-  delete copy.dead;
   if (!S.currentTrack || !S.queue.length) {
     S.queue = [copy];
     S.currentIndex = 0;
@@ -17562,7 +17686,12 @@ function setSleepTimer(minutes) {
 
   const ms = minutes * 60 * 1000;
   _sleepTimerEnd = Date.now() + ms;
+  // Écran éteint, cette page dort et son compte à rebours avec : c'est le téléphone qui arrête
+  // la musique (APK 1.7). Ici on ne fait plus que l'affichage, sinon la page, réveillée en
+  // retard, couperait une musique relancée entre-temps.
+  const byPhone = nativeSleepTimer(ms);
   _sleepTimer = setTimeout(() => {
+    if (byPhone) { _sleepTimer = null; _sleepTimerEnd = null; syncPlayerExtras(); return; }
     if (window.Capacitor?.isNativePlatform()) {
       window.Capacitor.Plugins.AudioPlayerPlugin?.pause();
     } else {
@@ -17578,7 +17707,20 @@ function setSleepTimer(minutes) {
   showToast(`Arrêt dans ${minutes} min`);
 }
 
+// L'app installée connaît-elle cette commande ? Le code web est plus récent qu'elle.
+function nativeHas(method) {
+  return !!window.Capacitor?.PluginHeaders?.some(h => h.name === 'AudioPlayerPlugin' && h.methods?.some(m => m.name === method));
+}
+
+// Vrai si le téléphone tient la minuterie. 0 = annuler.
+function nativeSleepTimer(ms) {
+  const has = nativeHas('setSleepTimer');
+  if (has) window.Capacitor.Plugins.AudioPlayerPlugin.setSleepTimer({ ms }).catch(() => {});
+  return has;
+}
+
 function cancelSleepTimer() {
+  nativeSleepTimer(0);
   if (_sleepTimer) { clearTimeout(_sleepTimer); _sleepTimer = null; _sleepTimerEnd = null; }
   if (S._sleepAfterTrack) { S._sleepAfterTrack = false; nativeQueueChanged(); }
   document.getElementById('sleepTimerModal')?.remove();
@@ -19500,13 +19642,8 @@ function initMiniPlayerSwipe() {
   async function quickQueueAdd(n) {
     const e = _menuRegistry?.get(n);
     if (!e) return;
-    let t = e.track;
-    const o = e.opts || {}, qi = o.index;
-    if (o.context === 'search' && !t.id && Number.isInteger(qi) && _sameTrack(S.queue[qi], t)) {
-      await ensureVideoId(qi).catch(() => null);
-      t = S.queue[qi] || t;
-    }
-    addTrackToQueue(t);
+    const o = e.opts || {};
+    addTrackToQueue(o.context === 'search' ? await searchTrackReady(e.track, o.index) : e.track);
   }
   function finish(cancelled) {
     if (!st) return;
@@ -21705,16 +21842,9 @@ function openTrackMenu(track, opts = {}) {
   const cover = track.thumb || track.meta?.coverUrl || (track.id ? hqThumb(track.id) : '');
   const qi = opts.index;
   const inQueue = ctx === 'queue' && Number.isInteger(qi) && qi !== S.currentIndex && _sameTrack(S.queue[qi], track);
-  // Recherche : la piste est S.queue[index] sans videoId ; on la résout d'abord
+  // Recherche : la piste est S._searchQueue[index] sans videoId ; on la résout d'abord
   // (comme les anciens boutons de ligne) et on agit sur l'entrée résolue.
-  const withTrack = fn => async () => {
-    let t = track;
-    if (ctx === 'search' && !t.id && Number.isInteger(qi) && _sameTrack(S.queue[qi], t)) {
-      await ensureVideoId(qi).catch(() => null);
-      t = S.queue[qi] || t;
-    }
-    return fn(t);
-  };
+  const withTrack = fn => async () => fn(ctx === 'search' ? await searchTrackReady(track, qi) : track);
   // Masquer : depuis la playlist, ou depuis le lecteur et la file quand elle en vient.
   const inPl = ctx === 'playlist' && opts.playlistId;
   const plId = inPl || ((ctx === 'nowplaying' || ctx === 'queue') && currentQueuePlaylistId()) || '';
@@ -22754,7 +22884,7 @@ spPaintOff();   // lignes déjà affichées avant ce script
     if (S.queue[i].id) playTrack(i); else resolveAndPlay(i);
   }
   /** Premier titre que la lecture ne sauterait pas (injouable, non diffusé). */
-  const firstPlayable = m => Math.max(0, m.tracks.findIndex(t => !(typeof trackSkipped === 'function' ? trackSkipped(t) : t.dead)));
+  const firstPlayable = m => Math.max(0, m.tracks.findIndex(t => !trackSkipped(t)));
   function togglePlayMix(m) {
     if (isQueue(m.kind, m.key, m.day) && S.currentTrack) togglePlay(); else play(m, firstPlayable(m));
   }
@@ -23624,7 +23754,7 @@ function shareAlbum(al) {
 }
 // Tous les titres, dans l'ordre, après le titre en cours et ce qui a déjà été ajouté à la main.
 function queueTracks(tracks) {
-  const list = tracks.map(t => { const c = { ...t }; delete c.dead; return c; });
+  const list = tracks.map(t => ({ ...t }));
   if (!S.currentTrack || !S.queue.length) {
     S.queue = list;
     S.currentIndex = 0;
@@ -23915,7 +24045,7 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
   const TIMER_SVG = '<svg class="sp-timer" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 2h5M12 9v5"/><circle cx="12" cy="14" r="7.6"/></svg>';
   const sameText = (a, b) => (_normLoose(a) || _normLoose(b)) ? _normLoose(a) === _normLoose(b) : String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
   // Bloc sp-menus : titres masqués et artistes non diffusés.
-  const skipped = t => (typeof trackSkipped === 'function' ? trackSkipped(t) : !t || !!t.dead);
+  const skipped = t => trackSkipped(t);
   const queuePlaylist = () => (typeof currentQueuePlaylistId === 'function' ? currentQueuePlaylistId() : '');
   let Q = null;                                        // file d'attente ouverte (section 6)
 
@@ -23925,6 +24055,7 @@ body:not(.audio-playing):not(.audio-loading) .q-now b::before { animation: none;
   // jamais une source périmée.
   function setQueueSource(kind, name, ref) {
     S._queueSource = { queue: S.queue, kind, name: String(name || ''), ref: ref || '' };
+    newShuffleRound();   // avant smartFill, qui place ses suggestions dans le nouvel ordre
     if (S.smartShuffle) smartFill();
   }
   // File rallongée automatiquement (radio de l'artiste en fin de playlist) : les titres
@@ -25466,7 +25597,7 @@ paintShuffle();
     else if (act === 'shuffle' && a) playListShuffled(a.shown, i => play(a, i));
     else if (act === 'play' && a) {
       if (isQueue(a) && S.currentTrack) togglePlay();
-      else play(a, Math.max(0, a.shown.findIndex(t => !(typeof trackSkipped === 'function' ? trackSkipped(t) : t.dead))));
+      else play(a, Math.max(0, a.shown.findIndex(t => !trackSkipped(t))));
     }
     else if (row !== undefined && a && !ev.target.closest('button, a')) play(a, Number(row));
   });
@@ -25968,7 +26099,7 @@ paintShuffle();
   let sent = '';
   function saveQueue() {
     try {
-      const q = queueToSave(), json = JSON.stringify(q);
+      const q = dlWholeQueue(queueToSave), json = JSON.stringify(q);
       if (!q || json === sent) return;
       sent = json;
       plugin.saveQueue(q).catch(() => { sent = ''; });
@@ -25983,7 +26114,7 @@ paintShuffle();
   function libraryToSave() {
     const tracks = [], places = new Map();
     const add = t => {
-      if (!t?.title || t.dead || (typeof spTrackOff === 'function' && spTrackOff(t))) return -1;
+      if (!t?.title || S._dead.has(t) || (typeof spTrackOff === 'function' && spTrackOff(t))) return -1;
       const s = song(t), k = keyOf(s.title, s.artist);
       if (!places.has(k)) { places.set(k, tracks.length); tracks.push(s); }
       else if (!tracks[places.get(k)].id && s.id) tracks[places.get(k)] = s;

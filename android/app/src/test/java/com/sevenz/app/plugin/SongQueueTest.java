@@ -76,4 +76,17 @@ public class SongQueueTest {
         q.moveTo(-1); q.moveTo(7);
         assertEquals(1, q.index());
     }
+
+    /** Un titre présent deux fois : on se cale sur le prochain, sinon la lecture tournerait en rond. */
+    @Test public void alignGoesForwardFirst() {
+        SongQueue q = new SongQueue(java.util.Arrays.asList(
+            new SongQueue.Song("a", "A", "x", "", 0), new SongQueue.Song("b", "B", "x", "", 0),
+            new SongQueue.Song("c", "C", "x", "", 0), new SongQueue.Song("a", "A", "x", "", 0),
+            new SongQueue.Song("d", "D", "x", "", 0)), 2, 0);
+        org.junit.Assert.assertTrue(q.alignTo("a", "", ""));
+        org.junit.Assert.assertEquals(3, q.index());
+        org.junit.Assert.assertTrue(q.alignTo("b", "", ""));   // plus loin : rien, donc on reprend du début
+        org.junit.Assert.assertEquals(1, q.index());
+        org.junit.Assert.assertFalse(q.alignTo("z", "", ""));
+    }
 }

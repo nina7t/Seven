@@ -8,6 +8,9 @@ import android.app.Service;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -86,6 +89,7 @@ public class AudioService extends Service {
     private String nextArtist = "";
     private String nextThumb = "";
     private float nextLoudnessDb = Float.NaN;
+    private boolean nextIsFile = false;
 
     // true entre le démarrage du chevauchement et la promotion de nextPlayer.
     // Pendant ce laps, STATE_ENDED du lecteur sortant doit être IGNORÉ : sinon le JS
@@ -107,7 +111,10 @@ public class AudioService extends Service {
     private static volatile long lastPositionMs = 0;
     private static volatile long lastDurationMs = 0;
     private static volatile boolean lastIsPlaying = false;
+    private static volatile String lastVideoId = "";
 
+    /** Titre chargé : l'app fermée puis rouverte s'y recale (vide si rien n'est chargé). */
+    public static String getLastVideoId() { return lastVideoId; }
     public static double getLastPositionSec() { return lastPositionMs / 1000.0; }
     public static double getLastDurationSec() { return lastDurationMs / 1000.0; }
     public static boolean isLastPlaying() { return lastIsPlaying; }
@@ -164,6 +171,40 @@ public class AudioService extends Service {
     private final Handler crossfadeHandler = new Handler(Looper.getMainLooper());
     private final Handler fadeHandler = new Handler(Looper.getMainLooper());
 
+    // ── Minuterie d'arrêt ──
+    // Tenue ici : écran éteint, la page web s'endort et la sienne ne sonnait qu'au réveil.
+    private static volatile long sleepAt = 0L;   // elapsedRealtime, 0 = pas de minuterie
+    private final Handler sleepHandler = new Handler(Looper.getMainLooper());
+    private final Runnable sleepRunnable = this::checkSleepTimer;
+
+    /** 0 = annuler. Retenue même si rien ne joue encore. */
+    public static void setSleepTimer(long ms) {
+        sleepAt = ms > 0 ? android.os.SystemClock.elapsedRealtime() + ms : 0L;
+        AudioService s = live;
+        if (s != null) s.sleepHandler.post(s.sleepRunnable);
+    }
+
+    private void checkSleepTimer() {
+        sleepHandler.removeCallbacks(sleepRunnable);
+        if (sleepAt == 0L) return;
+        long left = sleepAt - android.os.SystemClock.elapsedRealtime();
+        if (left > 0) { sleepHandler.postDelayed(sleepRunnable, left); return; }
+        sleepAt = 0L;
+        android.util.Log.d("AudioService", "Minuterie d'arrêt");
+        lastPauseAt = android.os.SystemClock.elapsedRealtime();
+        // Entre deux titres : celui qu'on cherche ne doit pas démarrer après l'arrêt.
+        if (player == null || player.getPlaybackState() == Player.STATE_ENDED
+            || player.getPlaybackState() == Player.STATE_IDLE) AudioPlayerPlugin.dropPending();
+        pauseAudio();
+        AudioPlayerPlugin.notifyPlaybackStateChanged(false);
+    }
+
+    /** Lecture relancée : une heure passée pendant la pause ne coupe plus rien. */
+    private void rearmSleepTimer() {
+        if (sleepAt != 0L && sleepAt <= android.os.SystemClock.elapsedRealtime()) sleepAt = 0L;
+        checkSleepTimer();
+    }
+
     private final Runnable updateProgressRunnable = new Runnable() {
         @Override
         public void run() {
@@ -198,17 +239,62 @@ public class AudioService extends Service {
         // START_STICKY) le gardait 10h. Il est pris par playAudio/resumeAudio.
         initMediaSession();
         applyPendingCrossfade();
+        audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (audioManager != null) audioManager.registerAudioDeviceCallback(deviceCallback, null);
+    }
+
+    // Écouteurs retirés pendant que le son attend le réseau : Android ne prévient que si du son
+    // sort. Sans ceci, la musique repartait au retour du réseau, dans le haut-parleur.
+    private AudioManager audioManager;
+    private final AudioDeviceCallback deviceCallback = new AudioDeviceCallback() {
+        @Override
+        public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) {
+            if (player == null || !player.getPlayWhenReady() || player.isPlaying()) return;
+            for (AudioDeviceInfo d : removed) {
+                if (!d.isSink() || !isHeadset(d.getType())) continue;
+                lastPauseAt = android.os.SystemClock.elapsedRealtime();
+                pauseAudio();
+                return;
+            }
+        }
+    };
+
+    private static boolean isHeadset(int type) {
+        switch (type) {
+            case AudioDeviceInfo.TYPE_WIRED_HEADSET:
+            case AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
+            case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
+            case AudioDeviceInfo.TYPE_USB_HEADSET:
+            case AudioDeviceInfo.TYPE_HEARING_AID:
+            case AudioDeviceInfo.TYPE_BLE_HEADSET:
+                return true;
+            default:
+                return false;
+        }
     }
     
     private void initMediaSession() {
         // La voiture en tient déjà une : la même, jamais une seconde (voir CarSession).
         mediaSession = CarSession.held() != null ? CarSession.held() : new MediaSessionCompat(this, "SevenzMedia");
+        forgetSent();
         // SANS ce callback, les contrôles de la notification système MediaSession
         // (lecture/pause, suivant/précédent, barre de progression sur l'écran verrouillé
         // et le volet "Contenu dynamique") n'avaient aucun effet hors de l'app.
         mediaSession.setFlags(MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS | MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS);
         mediaSession.setCallback(new MediaSessionCompat.Callback() {
             private boolean car() { return CarSession.calling(AudioService.this, mediaSession); }
+            // Touche unique d'un casque : Android la comprend comme « lecture » dès que rien ne
+            // s'entend. Pendant l'attente du réseau, elle doit pouvoir dire « stop ».
+            @Override public boolean onMediaButtonEvent(Intent button) {
+                android.view.KeyEvent key = button.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+                if (key != null && wantsToPlay() && !player.isPlaying()
+                        && (key.getKeyCode() == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                            || key.getKeyCode() == android.view.KeyEvent.KEYCODE_HEADSETHOOK)) {
+                    if (key.getAction() == android.view.KeyEvent.ACTION_DOWN && key.getRepeatCount() == 0) onPause();
+                    return true;
+                }
+                return super.onMediaButtonEvent(button);
+            }
             @Override public void onPlay() { lastPauseAt = 0L; if (car()) playOrSkip(0); else resumeAudio(); }
             @Override public void onPause() {
                 // Titre encore en recherche : il se chargera sans partir (voir ACTION_PLAY).
@@ -276,6 +362,7 @@ public class AudioService extends Service {
         
         switch (action) {
             case ACTION_PLAY:
+                AudioPlayerPlugin.playArrived();
                 String url = intent.getStringExtra("url");
                 String playVideoId = intent.getStringExtra("videoId");
                 currentTitle = intent.getStringExtra("title");
@@ -295,7 +382,11 @@ public class AudioService extends Service {
                 long startAt = intent.getLongExtra("startAtMs", 0L);   // reprise depuis le widget
                 if (startAt > 3000 && player != null) player.seekTo(startAt);
                 // La page croit la lecture lancée dès que le titre est trouvé : la détromper.
-                if (!autoPlay) AudioPlayerPlugin.notifyPlaybackStateChanged(false);
+                if (!autoPlay) {
+                    releaseWakeLock();
+                    AudioPlayerPlugin.notifyPlaybackStateChanged(false);
+                }
+                updatePlaybackState();   // le nouveau titre, en chargement, sans attendre le premier son
                 break;
             case ACTION_PAUSE:
                 android.util.Log.d("AudioService", "PAUSE action");
@@ -314,6 +405,12 @@ public class AudioService extends Service {
                 break;
             case ACTION_STOP:
                 android.util.Log.d("AudioService", "STOP action");
+                if (intent.getBooleanExtra("forget", false)) {
+                    // Avant stopAudio(), qui remet le dernier titre sur l'écran de la voiture.
+                    NativeQueue.forget(this);
+                    PlayerWidget.forget(this);
+                    currentVideoId = "";   // sinon stopAudio() réenregistre la position de ce titre
+                }
                 stopAudio();
                 break;
             case ACTION_NEXT:
@@ -362,11 +459,12 @@ public class AudioService extends Service {
                 onLoading(intent);
                 break;
             case ACTION_LOAD_FAILED:
-                if (player != null && player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED) {
+                if (wantsToPlay()) {
                     updateNotification();   // le titre d'avant joue encore
                     updatePlaybackState();
                 } else {
                     if (player == null) stopAudio();
+                    else onSearchOver();
                     PlayerWidget.failed(this);
                     CarSession.failed(this);
                 }
@@ -403,8 +501,7 @@ public class AudioService extends Service {
         } catch (Exception e) {
             android.util.Log.w("AudioService", "startForeground refusé (widget)", e);
         }
-        if ("toggle".equals(cmd) && player != null && player.getPlayWhenReady()
-                && player.getPlaybackState() != Player.STATE_IDLE && player.getPlaybackState() != Player.STATE_ENDED) {
+        if ("toggle".equals(cmd) && wantsToPlay()) {
             lastPauseAt = android.os.SystemClock.elapsedRealtime();
             pauseAudio();
         } else {
@@ -417,8 +514,9 @@ public class AudioService extends Service {
         lastPauseAt = 0L;
         int state = player == null ? Player.STATE_IDLE : player.getPlaybackState();
         if (state == Player.STATE_IDLE || state == Player.STATE_ENDED) {
-            if (NativeQueue.isLoading()) {
+            if (AudioPlayerPlugin.isSearchingNext()) {   // il arrive : ne pas relancer la recherche
                 if (step != 0) NativeQueue.skip(this, step);
+                else resumeAudio();
             } else if (!NativeQueue.resumeLast(this, step)) {
                 stopAudio();
             }
@@ -434,6 +532,8 @@ public class AudioService extends Service {
     // Set false by a PAUSE that arrives while still extracting/loading,
     // so the upcoming track doesn't auto-start once the player is ready.
     private volatile boolean shouldAutoPlay = true;
+    // Titre lu depuis un fichier téléchargé, et non par le réseau.
+    private boolean readingFile = false;
     // Heure (elapsedRealtime) de la dernière pause demandée par l'app ou la notification.
     private volatile long lastPauseAt = 0L;
     
@@ -454,12 +554,15 @@ public class AudioService extends Service {
         if (mediaSession == null) initMediaSession();
 
         currentVideoId = "";
+        readingFile = url.startsWith("file:");
+        stalled = false;
 
         // CRITICAL: Must call startForeground within 5 seconds of service start
         // Start with placeholder notification immediately
         startForeground(NOTIFICATION_ID, buildNotification());
         android.util.Log.d("AudioService", "startForeground called immediately");
         acquireWakeLock();
+        rearmSleepTimer();
         
         // Une nouvelle lecture (choix utilisateur, skip, avance de repli) invalide
         // tout chevauchement et toute piste suivante déjà préparée.
@@ -474,6 +577,8 @@ public class AudioService extends Service {
 
         // Create new player
         player = createSimpleExoPlayer();
+        deadUrl = false;
+        stalled = shouldAutoPlay;   // la page croit déjà à la lecture : ne lui dire que si elle s'arrête
         activePlayer = player;
         currentLoudnessDb = loudnessDb;
         setGain(player, loudnessDb);
@@ -507,8 +612,8 @@ public class AudioService extends Service {
         android.util.Log.d("AudioService", "Creating simple ExoPlayer");
         LoadControl loadControl = new DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                5000,   // minBufferMs
-                15000,  // maxBufferMs
+                50000,  // minBufferMs : près d'une minute d'avance, pour passer un trou de réseau
+                50000,  // maxBufferMs
                 500,    // bufferForPlaybackMs - fast start
                 1000    // bufferForPlaybackAfterRebufferMs
             )
@@ -560,6 +665,13 @@ public class AudioService extends Service {
                     startFadeIn();
                 }
 
+                if (playbackState == Player.STATE_IDLE) {
+                    boolean failed = player.getPlayerError() != null;
+                    if (!failed || !wantsToPlay()) tellPageStopped();
+                    // Après une erreur, la montre resterait sur « en chargement ».
+                    if (failed) { updatePlaybackState(); updateNotification(); }
+                }
+
                 if (playbackState == Player.STATE_ENDED) {
                     // Chevauchement en cours : la piste sortante a fini pendant le fondu,
                     // c'est normal. La promotion est pilotée par la fin de la rampe —
@@ -584,10 +696,12 @@ public class AudioService extends Service {
                     }
 
                     android.util.Log.d("AudioService", "Track ended - notifying JS");
+                    shortenWakeLock();
                     // Le fondu de sortie a déjà ramené le volume à ~0 ; on libère la rampe.
                     cancelFade();
                     releaseNextPlayer();
                     AudioPlayerPlugin.notifyTrackEnded(getApplicationContext());
+                    if (!wantsToPlay()) tellPageStopped();
                 }
             }
 
@@ -601,6 +715,16 @@ public class AudioService extends Service {
                 android.util.Log.e("AudioService", "Lecteur principal en erreur: "
                     + error.getErrorCodeName(), error);
                 final String failedId = currentVideoId;
+                final long resumeAt = Math.max(0, player.getCurrentPosition());
+                PlayerWidget.savePosition(AudioService.this, failedId, resumeAt);
+                // En pause : rien à réparer tout de suite, sinon la musique repartirait toute seule.
+                // Le titre reste chargé, « lecture » le reprendra ici (voir resumeAudio).
+                if (!player.getPlayWhenReady()) { deadUrl = isExpiredUrlError(error); return; }
+                shortenWakeLock();
+
+                // Toujours pas de réseau après une longue attente (voir AudioCache) : ce titre
+                // n'y est pour rien. Il reste chargé, « lecture » le reprendra au même endroit.
+                if (!readingFile && !AudioPlayerPlugin.waitsForPick() && !NativeQueue.isOnline(AudioService.this)) return;
 
                 // Format refusé, coupure réseau... : la même extraction fournit
                 // d'autres adresses (autre format, autre débit). On en essaie une
@@ -609,7 +733,6 @@ public class AudioService extends Service {
                 if (!isExpiredUrlError(error)) {
                     final String alt = AudioPlayerPlugin.nextAlternateUrl(failedId);
                     if (alt != null) {
-                        final long resumeAt = Math.max(0, player.getCurrentPosition());
                         final boolean keepPlaying = player.getPlayWhenReady();
                         final float loudness = currentLoudnessDb; // même piste, même gain
                         android.util.Log.w("AudioService", "Adresse de secours pour " + failedId);
@@ -627,6 +750,7 @@ public class AudioService extends Service {
                                     setVol(player, 1f);
                                     if (resumeAt > 0) player.seekTo(resumeAt);
                                 }
+                                updatePlaybackState();
                             }
                         });
                         AudioPlayerPlugin.notifyPlaybackError(failedId, error.getErrorCodeName(),
@@ -636,12 +760,12 @@ public class AudioService extends Service {
                 }
 
                 // L'URL est probablement morte : ne pas la resservir depuis le cache.
-                AudioPlayerPlugin.invalidateUrl(failedId);
+                AudioPlayerPlugin.invalidateUrl(failedId, readingFile);
                 // Reprise native (écran verrouillé, le JS dort) : 1re erreur ->
                 // ré-extraction de la même piste ; 2e -> piste suivante de la file.
                 int handled = AudioPlayerPlugin.retryAfterError(getApplicationContext(),
-                    failedId, currentTitle, currentArtist, currentThumb);
-                AudioPlayerPlugin.notifyPlaybackError(failedId, error.getErrorCodeName(),
+                    failedId, currentTitle, currentArtist, currentThumb, resumeAt, error.getErrorCodeName());
+                if (handled != 3) AudioPlayerPlugin.notifyPlaybackError(failedId, error.getErrorCodeName(),
                     handled != 0, handled == 2);
             }
 
@@ -661,11 +785,55 @@ public class AudioService extends Service {
                 }
                 updatePlaybackState();
                 updateNotification();
-                AudioPlayerPlugin.notifyPlaybackStateChanged(isPlaying);
+                // Réseau lent : la lecture est toujours demandée. L'annoncer « en pause » à la
+                // page changeait son bouton, et on ne pouvait plus mettre en pause.
+                stalled = !isPlaying && wantsToPlay();
+                if (!stalled) AudioPlayerPlugin.notifyPlaybackStateChanged(isPlaying);
+            }
+
+            @Override
+            public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+                if (selfRef[0] != player || playWhenReady) return;
+                // Écouteurs débranchés : un titre encore en recherche ne doit pas partir non plus.
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
+                    lastPauseAt = android.os.SystemClock.elapsedRealtime();
+                tellPageStopped();
+                // Écouteurs débranchés : le lecteur se met en pause seul, sans passer par pauseAudio().
+                releaseWakeLock();
             }
         });
 
         return newPlayer;
+    }
+
+    /** La lecture est demandée et suit son cours, même si le son attend le réseau ou le titre suivant. */
+    private boolean wantsToPlay() {
+        return player != null && player.getPlayWhenReady()
+            && (player.getPlaybackState() != Player.STATE_IDLE && player.getPlaybackState() != Player.STATE_ENDED
+                || AudioPlayerPlugin.isSearchingNext());
+    }
+
+    /** Vrai si la musique est demandée mais qu'aucun son ne sort encore. */
+    public static boolean isWaiting() { return lastWaiting; }
+    private static volatile boolean lastWaiting = false;
+
+    /** La recherche du titre suivant est abandonnée : ne plus annoncer un chargement. */
+    public static void searchOver() {
+        new Handler(Looper.getMainLooper()).post(() -> { if (live != null) live.onSearchOver(); });
+    }
+    private void onSearchOver() {
+        if (wantsToPlay()) return;   // autre titre demandé entre-temps
+        tellPageStopped();
+        updatePlaybackState();
+        updateNotification();
+    }
+
+    // Vrai tant que le son attend le réseau : la page croit encore à la lecture.
+    private boolean stalled = false;
+    private void tellPageStopped() {
+        if (!stalled) return;
+        stalled = false;
+        AudioPlayerPlugin.notifyPlaybackStateChanged(false);
     }
 
     // Clé de cache = videoId + format (itag), jamais l'URL : les URLs googlevideo
@@ -791,10 +959,13 @@ public class AudioService extends Service {
         }
         if (crossfadeDuration <= 0) return;            // fondu désactivé entre-temps
         if (crossfadeRunning) return;                  // chevauchement déjà en cours
+        // Demande restée en attente pendant le sommeil de la page : c'est le titre en cours.
+        if (videoId != null && !videoId.isEmpty() && videoId.equals(currentVideoId)) return;
 
         releaseNextPlayer();                           // idempotent
 
         nextVideoId = videoId != null ? videoId : "";
+        nextIsFile = url.startsWith("file:");
         nextTitle  = title  != null ? title  : "";
         nextArtist = artist != null ? artist : "";
         nextThumb  = thumb  != null ? thumb  : "";
@@ -937,6 +1108,8 @@ public class AudioService extends Service {
         }
 
         currentVideoId = nextVideoId;
+        readingFile = nextIsFile;
+        stalled = false;
         // La piste promue était en tête de la file native : la retirer, sinon
         // l'avance native (écran verrouillé) la rejouerait en fin de morceau.
         AudioPlayerPlugin.consumeUpcoming(currentVideoId);
@@ -1157,6 +1330,7 @@ public class AudioService extends Service {
     private void loadArtwork(String thumbUrl) {
         if (thumbUrl == null || thumbUrl.isEmpty()) {
             currentArtwork = null;
+            updateMediaMetadata();
             updateNotification(); // Update with placeholder
             return;
         }
@@ -1183,6 +1357,7 @@ public class AudioService extends Service {
                 public void onLoadFailed(@Nullable Drawable errorDrawable) {
                     if (!requested.equals(currentThumb)) return;
                     currentArtwork = null;
+                    updateMediaMetadata();
                     updateNotification(); // Update without artwork
                 }
             });
@@ -1223,6 +1398,25 @@ public class AudioService extends Service {
         }
     }
 
+    // Dernier envoi aux appareils connectés (montre, casque, voiture, écran verrouillé). La boucle
+    // de progression passe deux fois par seconde : elle leur renvoyait à chaque fois le titre et la
+    // pochette entière, même sans rien de neuf. On n'envoie plus que ce qui change.
+    private int sentState = -1;
+    private long sentActions, sentPosition, sentAt;
+    private String sentMeta;
+    private Bitmap sentArt;
+
+    private void forgetSent() { sentState = -1; sentMeta = null; sentArt = null; }
+    /** La voiture a écrit sur la session : le prochain envoi doit tout remettre. */
+    static void sessionChanged() { if (live != null) live.forgetSent(); }
+
+    /** Durée montrée : celle du titre, pas celle d'un fichier YouTube bien plus long. */
+    private long shownDuration() {
+        long dur = player == null ? 0 : Math.max(0, player.getDuration());
+        Double exp = currentVideoId == null || currentVideoId.isEmpty() ? null : EXPECTED_DUR.get(currentVideoId);
+        return exp != null && exp >= 30 && dur > (exp + 25) * 1000 ? (long) (exp * 1000) : dur;
+    }
+
     private void updatePlaybackState() {
         if (mediaSession == null || player == null) return;
         
@@ -1231,45 +1425,51 @@ public class AudioService extends Service {
 
         // Cache des valeurs pour le plugin/JS (lecture thread-safe via volatile)
         lastPositionMs = position;
-        long dur = player.getDuration();
-        lastDurationMs = dur > 0 ? dur : 0;
-        Double expCap = currentVideoId.isEmpty() ? null : EXPECTED_DUR.get(currentVideoId);
-        if (expCap != null && expCap >= 30 && dur > (expCap + 25) * 1000) lastDurationMs = (long) (expCap * 1000);
+        lastDurationMs = shownDuration();
         lastIsPlaying = isPlaying;
+        lastWaiting = !isPlaying && wantsToPlay();
+        lastVideoId = currentVideoId == null ? "" : currentVideoId;
 
-        PlaybackStateCompat playbackState = new PlaybackStateCompat.Builder()
-            .setActions(
-                PlaybackStateCompat.ACTION_PLAY |
-                PlaybackStateCompat.ACTION_PAUSE |
-                PlaybackStateCompat.ACTION_SKIP_TO_NEXT |
-                PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS |
-                PlaybackStateCompat.ACTION_SEEK_TO |
-                PlaybackStateCompat.ACTION_FAST_FORWARD |
-                PlaybackStateCompat.ACTION_REWIND |
-                CarSession.actions()
-            )
-            .setState(
-                isPlaying ? PlaybackStateCompat.STATE_PLAYING : CarSession.held() != null && player.getPlayWhenReady()
-                    && player.getPlaybackState() == Player.STATE_BUFFERING ? PlaybackStateCompat.STATE_BUFFERING : PlaybackStateCompat.STATE_PAUSED,
-                position,
-                1.0f
-            )
-            .build();
-        
-        if (CarSession.announcing()) return;
-        mediaSession.setPlaybackState(playbackState);
+        if (CarSession.announcing()) { forgetSent(); return; }
+
+        int state = isPlaying ? PlaybackStateCompat.STATE_PLAYING
+            : lastWaiting ? PlaybackStateCompat.STATE_BUFFERING : PlaybackStateCompat.STATE_PAUSED;
+        long actions = PlaybackStateCompat.ACTION_PLAY |
+            PlaybackStateCompat.ACTION_PAUSE |
+            PlaybackStateCompat.ACTION_SKIP_TO_NEXT |
+            PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS |
+            PlaybackStateCompat.ACTION_SEEK_TO |
+            PlaybackStateCompat.ACTION_FAST_FORWARD |
+            PlaybackStateCompat.ACTION_REWIND |
+            CarSession.actions();
+        // Les appareils font avancer la position eux-mêmes : on ne corrige que si elle s'écarte.
+        long now = android.os.SystemClock.elapsedRealtime();
+        long shown = sentPosition + (sentState == PlaybackStateCompat.STATE_PLAYING ? now - sentAt : 0);
+        if (state != sentState || actions != sentActions || Math.abs(position - shown) > 1000) {
+            mediaSession.setPlaybackState(new PlaybackStateCompat.Builder()
+                .setActions(actions)
+                .setState(state, position, isPlaying ? 1.0f : 0f)
+                .build());
+            sentState = state; sentActions = actions; sentPosition = position; sentAt = now;
+        }
         updateMediaMetadata();
     }
     
     private void updateMediaMetadata() {
-        if (mediaSession == null || CarSession.announcing()) return;
+        if (mediaSession == null) return;
+        if (CarSession.announcing()) { forgetSent(); return; }
         
-        long duration = player != null ? player.getDuration() : 0;
-        if (duration < 0) duration = 0;
-        
+        String title = currentTitle != null ? currentTitle : "Sevenz";
+        String artist = currentArtist != null ? currentArtist : "Unknown";
+        long duration = shownDuration();
+        String meta = title + '\n' + artist + '\n' + duration;
+        if (meta.equals(sentMeta) && currentArtwork == sentArt) return;
+        sentMeta = meta;
+        sentArt = currentArtwork;
+
         MediaMetadataCompat.Builder metadataBuilder = new MediaMetadataCompat.Builder()
-            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle != null ? currentTitle : "Sevenz")
-            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist != null ? currentArtist : "Unknown")
+            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
+            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
             .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration);
         
         if (currentArtwork != null) {
@@ -1355,9 +1555,43 @@ public class AudioService extends Service {
         releaseWakeLock();
     }
 
+    // Adresse refusée pendant une pause (changement de réseau, longue attente).
+    private boolean deadUrl = false;
+
+    /** « Lecture » sur une adresse morte : en chercher une neuve tout de suite, au même endroit,
+     *  au lieu de redemander l'ancienne plusieurs fois. */
+    private boolean findAnotherUrl() {
+        deadUrl = false;
+        player.play();   // la demande est notée, le son viendra du nouveau lecteur
+        AudioPlayerPlugin.invalidateUrl(currentVideoId, readingFile);
+        if (AudioPlayerPlugin.retryAfterError(getApplicationContext(), currentVideoId, currentTitle,
+                currentArtist, currentThumb, Math.max(0, player.getCurrentPosition()), "HTTP") == 0) return false;
+        shortenWakeLock();
+        stalled = true;
+        updatePlaybackState();
+        updateNotification();
+        return true;
+    }
+
     private void resumeAudio() {
         if (player != null) {
             acquireWakeLock();
+            rearmSleepTimer();
+            // Titre fini, ou arrêté sur une coupure de réseau : play() seul n'y fait rien.
+            int state = player.getPlaybackState();
+            if (state == Player.STATE_ENDED || state == Player.STATE_IDLE) {
+                if (AudioPlayerPlugin.isSearchingNext()) {   // la suite arrive : ne pas rejouer celui-ci
+                    shortenWakeLock();
+                    player.play();   // sans effet sur un titre fini, mais la demande est notée
+                    stalled = true;
+                    updatePlaybackState();
+                    updateNotification();
+                    return;
+                }
+                if (state == Player.STATE_ENDED) player.seekTo(0);
+                else if (deadUrl && findAnotherUrl()) return;
+                else player.prepare();
+            }
             player.play();
             startProgressUpdates();
             updatePlaybackState();
@@ -1373,6 +1607,9 @@ public class AudioService extends Service {
         releaseNextPlayer();
         lastIsPlaying = false;
         lastPositionMs = 0;
+        lastWaiting = false;
+        lastDurationMs = 0;   // plus rien de chargé : l'app rouverte relancera le titre elle-même
+        lastVideoId = "";
 
         if (player != null) {
             PlayerWidget.savePosition(this, currentVideoId, player.getCurrentPosition());
@@ -1417,7 +1654,7 @@ public class AudioService extends Service {
     }
     
     private Notification buildNotification() {
-        boolean isPlaying = player != null && player.isPlaying();
+        boolean isPlaying = wantsToPlay();
         
         // Intent to open app when notification is clicked
         Intent openIntent = new Intent(this, MainActivity.class);
@@ -1513,9 +1750,14 @@ public class AudioService extends Service {
             );
             wakeLock.setReferenceCounted(false);
         }
-        if (!wakeLock.isHeld()) {
-            wakeLock.acquire(10 * 60 * 60 * 1000L); // 10 hours max
-        }
+        // Repris même s'il est déjà tenu : shortenWakeLock() a pu en réduire la durée.
+        wakeLock.acquire(10 * 60 * 60 * 1000L); // 10 hours max
+    }
+
+    // Titre fini ou en erreur : le temps de trouver la suite, réseau coupé compris, puis le
+    // téléphone peut dormir. Sans suite, il restait éveillé jusqu'à 10 h.
+    private void shortenWakeLock() {
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.acquire(AudioPlayerPlugin.NETWORK_PATIENCE_MS + 60_000L);
     }
     
     private void releaseWakeLock() {
@@ -1526,6 +1768,13 @@ public class AudioService extends Service {
     
     @Override
     public void onDestroy() {
+        sleepHandler.removeCallbacks(sleepRunnable);
+        if (audioManager != null) audioManager.unregisterAudioDeviceCallback(deviceCallback);
+        lastIsPlaying = false;
+        lastWaiting = false;
+        lastPositionMs = 0;
+        lastDurationMs = 0;
+        lastVideoId = "";
         stopProgressUpdates();
         stopCrossfadeMonitoring();
         cancelFade();

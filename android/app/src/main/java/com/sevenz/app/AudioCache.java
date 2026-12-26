@@ -1,6 +1,7 @@
 package com.sevenz.app;
 
 import android.content.Context;
+import android.os.SystemClock;
 
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
@@ -8,6 +9,7 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.media3.common.C;
 import androidx.media3.database.StandaloneDatabaseProvider;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.ResolvingDataSource;
@@ -16,6 +18,10 @@ import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
 import androidx.media3.datasource.cache.SimpleCache;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
+
+import com.sevenz.app.plugin.AudioPlayerPlugin;
+import com.sevenz.app.plugin.NativeQueue;
 
 import java.io.File;
 
@@ -91,13 +97,48 @@ public final class AudioCache {
         // DefaultDataSource : les adresses file:// (titres téléchargés, OfflineStore) sont
         // lues directement sur le disque, sans passer par le cache ; le reste va au réseau.
         SimpleCache c = get(context);
-        if (c == null) return new DefaultMediaSourceFactory(new DefaultDataSource.Factory(context, upstream));
+        if (c == null) return patient(context, new DefaultMediaSourceFactory(new DefaultDataSource.Factory(context, upstream)));
         CacheDataSource.Factory dataSource = new CacheDataSource.Factory()
             .setCache(c)
             .setUpstreamDataSourceFactory(upstream)
             // Une erreur de lecture du cache (fichier abîmé) ne doit pas bloquer
             // la piste : on repasse par le réseau.
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
-        return new DefaultMediaSourceFactory(new DefaultDataSource.Factory(context, dataSource));
+        return patient(context, new DefaultMediaSourceFactory(new DefaultDataSource.Factory(context, dataSource)));
     }
+
+    /**
+     * Réseau coupé (tunnel, zone blanche en courant) : ExoPlayer abandonnait le titre au bout de
+     * 3 secondes, et les suivants avec lui. Tant que le téléphone n'a plus de réseau, il garde le
+     * titre et réessaie toutes les 5 s au plus : la musique repart seule, au même endroit.
+     * Avec du réseau, rien ne change : trois essais, puis l'adresse de secours (voir onPlayerError).
+     */
+    private static MediaSource.Factory patient(Context context, DefaultMediaSourceFactory factory) {
+        final Context app = context.getApplicationContext();
+        return factory.setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy() {
+            private volatile long outSince, outSeenAt;
+
+            @Override public long getRetryDelayMsFor(LoadErrorInfo info) {
+                // Le serveur a répondu non : l'adresse est morte, inutile d'insister (voir onPlayerError).
+                if (info.exception instanceof HttpDataSource.InvalidResponseCodeException) outSeenAt = 0;
+                if (!NativeQueue.isOnline(app)) {
+                    long now = SystemClock.elapsedRealtime();
+                    if (outSeenAt == 0 || now - outSeenAt > BACK_ONLINE_MS) outSince = now;
+                    outSeenAt = now;
+                }
+                return super.getRetryDelayMsFor(info);
+            }
+
+            @Override public int getMinimumLoadableRetryCount(int dataType) {
+                long now = SystemClock.elapsedRealtime();
+                // Titre touché, pas encore entendu : l'app doit répondre vite, pas attendre.
+                boolean wait = outSeenAt > 0 && now - outSeenAt < BACK_ONLINE_MS
+                    && now - outSince < AudioPlayerPlugin.NETWORK_PATIENCE_MS && !AudioPlayerPlugin.waitsForPick();
+                return wait ? Integer.MAX_VALUE : super.getMinimumLoadableRetryCount(dataType);
+            }
+        });
+    }
+
+    /** Laisse passer un essai après le retour du réseau, avant de juger l'adresse mauvaise. */
+    private static final long BACK_ONLINE_MS = 20_000;
 }

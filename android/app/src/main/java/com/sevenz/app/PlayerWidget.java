@@ -134,6 +134,18 @@ public class PlayerWidget extends AppWidgetProvider {
         });
     }
 
+    /** Changement de compte : le widget redevient vide, comme avant la première écoute. */
+    static void forget(Context c) {
+        prefs(c).edit().remove("id").remove("title").remove("artist").remove("thumb")
+            .remove("pos_id").remove("pos").remove("cover_of").apply();
+        shownId = shownTitle = "";
+        pendingTitle = pendingArtist = null;
+        cover = coverSource = null;
+        state = State.PAUSED;
+        coverFile(c).delete();
+        render(c);
+    }
+
     static void savePosition(Context c, String id, long ms) {
         if (id == null || id.isEmpty()) return;
         prefs(c).edit().putString("pos_id", id).putLong("pos", Math.max(0, ms)).apply();

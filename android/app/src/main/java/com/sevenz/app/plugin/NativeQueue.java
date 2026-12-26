@@ -64,7 +64,7 @@ public final class NativeQueue {
             before = step == 0 && active ? queue : null;
             queue = q; active = true; failures = 0;
         }
-        play(context.getApplicationContext(), startAtMs, step, false);
+        play(context.getApplicationContext(), startAtMs, step, false, false);
     }
 
     /** Titre choisi sur l'écran de la voiture : injouable, on le dit, sans en jouer un autre. */
@@ -109,7 +109,7 @@ public final class NativeQueue {
                 // Appuis rapprochés : le premier a déjà pris le relais, celui-ci continue après lui.
                 move(app, step, false);
             } else {
-                takeOver(app, step);
+                takeOver(app, step, false);
             }
         });
     }
@@ -126,16 +126,42 @@ public final class NativeQueue {
         awake.acquire(20_000);
     }
 
-    private static void takeOver(Context app, int step) {
+    /** `natural` : fin d'un titre, et non un appui. Faux si rien n'a pu être pris en charge. */
+    private static boolean takeOver(Context app, int step, boolean natural) {
         SongQueue q = load(app);
         PlayerWidget.Last now = PlayerWidget.last(app);
         if (q == null || now == null || !q.alignTo(now.id, now.title, now.artist)) {
             // Pas de file connue pour ce titre : la suite déjà prête, sinon rien.
-            if (step > 0) AudioPlayerPlugin.advanceNatively(app);
-            return;
+            return step > 0 && AudioPlayerPlugin.advanceNatively(app);
         }
+        if (natural && q.stopAtEnd) return false;   // minuterie « à la fin de ce titre » : la page la range à son réveil
         synchronized (NativeQueue.class) { queue = q; active = true; failures = 0; }
-        move(app, step, false);
+        move(app, step, natural);
+        return true;
+    }
+
+    /**
+     * Fin d'un titre alors que les quelques titres confiés d'avance sont épuisés. La page
+     * continue si elle répond ; écran éteint elle dort, et la musique s'arrêtait là, au bout
+     * d'environ six titres. Le téléphone poursuit alors avec la file entière.
+     */
+    static void continueAfter(Context context) {
+        final Context app = context.getApplicationContext();
+        final long gen = AudioPlayerPlugin.playGen.get();
+        AudioPlayerPlugin.askPage(awake -> {
+            if (gen != AudioPlayerPlugin.playGen.get()) return;   // autre titre demandé entre-temps
+            if (awake || !takeOver(app, 1, true)) AudioPlayerPlugin.notifyPageTrackEnded();
+        });
+    }
+
+    /** Titre illisible, plus rien de prêt après lui : la page si elle répond, sinon la file entière. */
+    static void continueAfterError(Context context, String videoId, String error) {
+        final Context app = context.getApplicationContext();
+        final long gen = AudioPlayerPlugin.playGen.get();
+        AudioPlayerPlugin.askPage(awake -> {
+            if (gen != AudioPlayerPlugin.playGen.get()) return;
+            if (awake || !takeOver(app, 1, false)) AudioPlayerPlugin.notifyPlaybackError(videoId, error, false, false);
+        });
     }
 
     /** Arrêt demandé : un titre encore en recherche ne doit pas démarrer ensuite. */
@@ -200,14 +226,14 @@ public final class NativeQueue {
     /** 2e erreur du même titre pendant la lecture : passer au suivant. */
     static boolean onUnplayable(Context context) {
         if (!active || context == null) return false;
-        nextAfterFailure(context.getApplicationContext(), 1);
+        nextAfterFailure(context.getApplicationContext(), 1, true, false);
         return true;
     }
 
     /** 1re erreur : une nouvelle extraction du même titre. */
-    static boolean retryCurrent(Context context) {
+    static boolean retryCurrent(Context context, long positionMs) {
         if (!active || context == null) return false;
-        play(context.getApplicationContext(), 0, 1, true);
+        play(context.getApplicationContext(), positionMs, 1, true, true);
         return true;
     }
 
@@ -221,6 +247,8 @@ public final class NativeQueue {
     }
 
     private static void move(Context app, int step, boolean natural) {
+        // Appui sur « suivant » alors que la musique attendait déjà le réseau : elle continue d'attendre.
+        final boolean patient = natural || AudioPlayerPlugin.isSearchingNext() || AudioService.isWaiting();
         final int i;
         synchronized (NativeQueue.class) {
             i = queue.neighbour(queue.index(), step, natural);
@@ -229,10 +257,11 @@ public final class NativeQueue {
         }
         // « Précédent » sur le premier titre : on le reprend au début, le bouton répond toujours.
         if (i < 0 && step > 0) endOfQueue(app, natural);
-        else play(app, 0, step, false);
+        else play(app, 0, step, false, patient);
     }
 
-    private static void play(Context app, long startAtMs, int step, boolean retry) {
+    /** `patient` : personne n'attend devant l'écran ; réseau coupé, on attend son retour. */
+    private static void play(Context app, long startAtMs, int step, boolean retry, boolean patient) {
         final Song song;
         synchronized (NativeQueue.class) { song = queue.current(); }
         if (song == null) return;
@@ -263,25 +292,48 @@ public final class NativeQueue {
         }
         new Thread(() -> {
             String url = resolve(app, song);
+            boolean down = false;   // le réseau ne répond pas, même si le téléphone se dit connecté
+            while (url == null && patient) {
+                if (downloadedAhead() && !AudioPlayerPlugin.networkAnswers(app)) { down = true; break; }
+                if (!AudioPlayerPlugin.networkCameBack(app, gen)) { down = !AudioPlayerPlugin.networkAnswers(app); break; }
+                url = resolve(app, song);
+            }
             if (gen != AudioPlayerPlugin.playGen.get() || !active) return;   // autre demande entre-temps
             if (url == null) {
                 Log.w(TAG, "Titre injouable : " + song.id);
-                nextAfterFailure(app, step);
+                nextAfterFailure(app, step, patient, down);
                 return;
             }
-            loadingGen = 0;
-            if (!retry) AudioPlayerPlugin.retryAllowed(song.id);   // sinon un titre abîmé reviendrait sans fin
-            if (song.seconds > 0) AudioService.setExpectedDuration(song.id, song.seconds);
-            if (!AudioPlayerPlugin.sendSong(app, AudioPlayerPlugin.ACTION_PLAY, song, url, startAtMs, askedAt)) {
-                release();
-                PlayerWidget.failed(app);
-                return;
-            }
-            onStarted(app);
+            final String found = url;
+            // Sur le fil principal : la page apprend le titre AVANT de savoir s'il joue (pause demandée
+            // pendant la recherche), jamais dans l'autre sens.
+            main.post(() -> {
+                if (gen != AudioPlayerPlugin.playGen.get() || !active) return;
+                loadingGen = 0;
+                if (!retry) AudioPlayerPlugin.retryAllowed(song.id);   // sinon un titre abîmé reviendrait sans fin
+                if (song.seconds > 0) AudioService.setExpectedDuration(song.id, song.seconds);
+                if (!AudioPlayerPlugin.sendSong(app, AudioPlayerPlugin.ACTION_PLAY, song, found, startAtMs, askedAt)) {
+                    release();
+                    PlayerWidget.failed(app);
+                    return;
+                }
+                onStarted(app);
+            });
             // La suite est préparée d'avance : « suivant » répond alors en une demi-seconde.
             Song next = peekNext();
             if (next != null && next != song) resolve(app, next);
         }).start();
+    }
+
+    /** Un titre téléchargé plus loin dans la file : sans réseau, on y va plutôt que d'attendre. */
+    private static boolean downloadedAhead() {
+        synchronized (NativeQueue.class) {
+            if (queue == null) return false;
+            for (int i = queue.index() + 1; i < queue.songs.size(); i++) {
+                if (OfflineStore.localUri(queue.songs.get(i).id) != null) return true;
+            }
+            return false;
+        }
     }
 
     private static void onStarted(Context app) {
@@ -290,8 +342,8 @@ public final class NativeQueue {
         save(app);
     }
 
-    private static void nextAfterFailure(Context app, int step) {
-        boolean online = isOnline(app);
+    private static void nextAfterFailure(Context app, int step, boolean patient, boolean down) {
+        boolean online = !down && isOnline(app);
         int found = -1;
         synchronized (NativeQueue.class) {
             failures++;
@@ -306,7 +358,7 @@ public final class NativeQueue {
             }
             if (found >= 0) queue.moveTo(found);
         }
-        if (found >= 0) { play(app, 0, step, false); return; }
+        if (found >= 0) { play(app, 0, step, false, patient); return; }
         if (AudioService.hasPlayer() && (step != 0 || before != null)) {
             // Le titre d'avant est encore chargé : on y revient, sa file reste utilisable.
             loadingGen = 0;
@@ -327,9 +379,11 @@ public final class NativeQueue {
         // « suivant » le laisse continuer, au lieu de couper la musique.
         AudioPlayerPlugin.askPage(awake -> {
             if (!awake && !natural) return;
+            // Page endormie : elle affichera ce dernier titre, arrêté, et « lecture » le relancera.
+            if (!awake) AudioPlayerPlugin.publishNativeQueue(false);
             release();
             if (awake) AudioPlayerPlugin.notifyPageTrackEnded();
-            else AudioPlayerPlugin.sendAction(app, AudioPlayerPlugin.ACTION_STOP);
+            else if (!AudioPlayerPlugin.hasPage()) AudioPlayerPlugin.sendAction(app, AudioPlayerPlugin.ACTION_STOP);
         });
     }
 
@@ -391,6 +445,14 @@ public final class NativeQueue {
     private static final java.util.concurrent.ThreadPoolExecutor io = new java.util.concurrent.ThreadPoolExecutor(
         1, 1, 10, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.LinkedBlockingQueue<>());
     static { io.allowCoreThreadTimeOut(true); }
+
+    /** Changement de compte : la file de la personne précédente ne doit plus pouvoir repartir. */
+    public static void forget(Context context) {
+        final File f = new File(context.getFilesDir(), FILE);
+        release();   // la file en mémoire ne sert plus : tout passe par `active`
+        AudioPlayerPlugin.clearUpcoming();
+        io.execute(f::delete);   // après les écritures déjà demandées
+    }
 
     private static void write(Context app, String json) {
         io.execute(() -> com.sevenz.app.SmallFile.write(new File(app.getFilesDir(), FILE), json));

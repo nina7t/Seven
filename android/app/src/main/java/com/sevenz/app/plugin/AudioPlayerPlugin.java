@@ -60,6 +60,8 @@ public class AudioPlayerPlugin extends Plugin {
     // file : plus aucun aller-retour JavaScript sur le chemin critique.
     static final class Upcoming {
         final String videoId, title, artist, thumb;
+        long requestedAt = 0;
+        long startAtMs = 0;   // reprise après une erreur en cours de titre
         Upcoming(String v, String t, String a, String th) {
             videoId = v; title = t; artist = a; thumb = th;
         }
@@ -133,6 +135,9 @@ public class AudioPlayerPlugin extends Plugin {
     // Réessayer, passer au suivant ou s'arrêter sur le titre touché : voir RetryPolicy.
     private static final RetryPolicy retryPolicy = new RetryPolicy();
 
+    /** Un titre touché n'a pas encore été entendu : quelqu'un attend devant l'écran. */
+    public static boolean waitsForPick() { return retryPolicy.waitsForPick(); }
+
     /** Appelé par le service dès que le son sort. */
     public static void notifyPlaybackStarted(String videoId) { retryPolicy.onStarted(videoId); NativeQueue.onSound(); }
 
@@ -148,27 +153,33 @@ public class AudioPlayerPlugin extends Plugin {
      * 1er échec -> la piste est remise en tête de file et ré-extraite (l'URL a
      * été purgée du cache par l'appelant). 2e échec -> on saute à la suivante,
      * sauf si l'utilisatrice vient de toucher ce titre (0 : le JS affiche l'erreur).
-     * Renvoie 0 si rien n'a été pris en charge (file vide), 1 = reprise, 2 = saut.
+     * Renvoie 0 si rien n'a été pris en charge, 1 = reprise, 2 = saut, 3 = plus rien de prêt :
+     * la page est prévenue plus tard, seulement si elle répond.
      */
     public static int retryAfterError(android.content.Context context, String videoId,
-                                      String title, String artist, String thumb) {
+                                      String title, String artist, String thumb, long positionMs, String error) {
         if (context == null || videoId == null || videoId.isEmpty()) return 0;
-        RetryPolicy.Action action = retryPolicy.onError(videoId);
+        RetryPolicy.Action action = retryPolicy.onError(videoId, positionMs);
         if (NativeQueue.isActive()) {
             boolean again = action == RetryPolicy.Action.RETRY;
-            if (again ? NativeQueue.retryCurrent(context) : NativeQueue.onUnplayable(context)) return again ? 1 : 2;
+            if (again ? NativeQueue.retryCurrent(context, positionMs) : NativeQueue.onUnplayable(context)) return again ? 1 : 2;
         }
         if (action == RetryPolicy.Action.GIVE_UP) return 0;
         boolean firstFailure = action == RetryPolicy.Action.RETRY;
         if (firstFailure) {
             synchronized (upcoming) {
-                upcoming.addFirst(new Upcoming(videoId,
+                Upcoming same = new Upcoming(videoId,
                     title != null ? title : "Unknown",
                     artist != null ? artist : "Unknown Artist",
-                    thumb != null ? thumb : ""));
+                    thumb != null ? thumb : "");
+                same.startAtMs = positionMs;   // au même endroit, pas depuis le début
+                upcoming.addFirst(same);
             }
         }
-        if (!advanceNatively(context)) return 0;
+        if (!advanceNatively(context)) {
+            NativeQueue.continueAfterError(context, videoId, error);
+            return 3;
+        }
         return firstFailure ? 1 : 2;
     }
     
@@ -406,10 +417,75 @@ public class AudioPlayerPlugin extends Plugin {
         // verrouillé, personne ne répondrait à l'événement ci-dessous.
         if (advanceNatively(context)) return;
 
-        // File vide (ou plus rien à jouer) : on retombe sur le chemin
-        // historique, qui suppose une WebView vivante.
-        if (instance != null) {
-            instance.notifyListeners("trackEnded", new JSObject());
+        // File vide : la page si elle répond, sinon la file entière gardée par le téléphone.
+        if (context != null) NativeQueue.continueAfter(context);
+    }
+
+    // ── Réseau coupé pendant l'écoute ──
+
+    /** Temps pendant lequel on attend le retour du réseau, sans personne devant l'écran. */
+    public static final long NETWORK_PATIENCE_MS = 10 * 60_000L;
+
+    /** Le réseau répond-il vraiment ? En mouvement, on reste souvent « connecté » sans aucun débit. */
+    static boolean networkAnswers(android.content.Context app) {
+        if (!NativeQueue.isOnline(app)) return false;
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL("https://www.youtube.com/generate_204").openConnection();
+            c.setRequestMethod("HEAD");
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(5000);
+            c.getResponseCode();
+            return true;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    /**
+     * Après un échec : si le réseau était coupé, attend son retour et rend vrai (à réessayer).
+     * Rend faux tout de suite si le réseau marche : c'est le titre qui pose problème.
+     * Rend faux aussi après dix minutes, ou si une autre lecture a été demandée. Hors du fil principal.
+     */
+    static boolean networkCameBack(android.content.Context app, long gen) {
+        if (networkAnswers(app)) return false;
+        Log.w(TAG, "Réseau coupé : on attend son retour");
+        long until = android.os.SystemClock.elapsedRealtime() + NETWORK_PATIENCE_MS;
+        while (playGen.get() == gen && android.os.SystemClock.elapsedRealtime() < until) {
+            android.os.SystemClock.sleep(3000);
+            if (playGen.get() == gen && networkAnswers(app)) return true;
+        }
+        return false;
+    }
+
+    // Titre suivant en cours de recherche (valeur de playGen), 0 sinon.
+    private static volatile long advancingGen = 0;
+    /** Le service a reçu le titre : la recherche est finie. */
+    public static void playArrived() { advancingGen = 0; }
+    /** Le titre d'après est cherché : il partira tout seul. */
+    public static boolean isSearchingNext() {
+        return NativeQueue.isLoading() || (advancingGen != 0 && advancingGen == playGen.get());
+    }
+
+    /** Arrêt demandé : aucune recherche en cours ne doit encore lancer un titre. */
+    public static void dropPending() {
+        NativeQueue.cancel();
+        playGen.incrementAndGet();
+    }
+
+    /** Titre suivant ; sans réseau, le premier qui est téléchargé s'il y en a un. */
+    private static Upcoming pollNext(android.content.Context context) {
+        synchronized (upcoming) {
+            if (!NativeQueue.isOnline(context)) {
+                for (Upcoming u : upcoming) {
+                    if (com.sevenz.app.OfflineStore.localUri(u.videoId) == null) continue;
+                    while (upcoming.peek() != u) upcoming.poll();
+                    break;
+                }
+            }
+            return upcoming.poll();
         }
     }
 
@@ -419,50 +495,61 @@ public class AudioPlayerPlugin extends Plugin {
      */
     static boolean advanceNatively(android.content.Context context) {
         if (context == null) return false;
-        final Upcoming next;
-        synchronized (upcoming) {
-            next = upcoming.poll();
-        }
+        final Upcoming next = pollNext(context);
         if (next == null) return false;
         final long gen = playGen.incrementAndGet();
 
         Log.d(TAG, "Avance native vers : " + next.title);
+        // Une pause demandée pendant la recherche doit être respectée (voir ACTION_PLAY).
+        next.requestedAt = android.os.SystemClock.elapsedRealtime();
         final android.content.Context app = context.getApplicationContext();
 
         // URL déjà en cache : départ immédiat, aucune latence.
         String cached = getFreshUrl(next.videoId);
         if (cached != null) {
+            advancingGen = gen;   // jusqu'à son arrivée au service (voir playArrived)
             sendPlay(app, next, cached);
             return true;
         }
 
         // Sinon extraction sur un thread — le service tient le CPU éveillé
         // pendant ce temps grâce à son WakeLock.
+        advancingGen = gen;
         new Thread(() -> {
-            try {
-                java.util.List<String> urls = extractAudioUrls(next.videoId);
+            java.util.List<String> urls = null;
+            do {
+                try {
+                    urls = extractAudioUrls(next.videoId);
+                } catch (Exception e) {
+                    Log.e(TAG, "Avance native : extraction échouée pour " + next.videoId, e);
+                }
                 // Une autre lecture a été demandée pendant l'extraction.
                 if (playGen.get() != gen) return;
-                if (urls.isEmpty()) {
-                    Log.e(TAG, "Avance native : aucun flux audio pour " + next.videoId);
-                    if (giveUpIfPicked(next.videoId)) return;
-                    // Piste injouable : on tente la suivante plutôt que de
-                    // laisser le silence s'installer.
-                    if (!advanceNatively(app) && instance != null) {
-                        instance.notifyListeners("trackEnded", new JSObject());
-                    }
+                if (urls != null && !urls.isEmpty()) {
+                    putUrls(next.videoId, urls);
+                    final String url = urls.get(0);
+                    // Sur le fil principal : la page apprend le changement de titre AVANT de savoir
+                    // s'il joue. Dans l'autre sens, un titre mis en pause s'affichait en lecture.
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                        if (playGen.get() == gen) sendPlay(app, next, url);
+                    });
                     return;
                 }
-                putUrls(next.videoId, urls);
-                sendPlay(app, next, urls.get(0));
-            } catch (Exception e) {
-                Log.e(TAG, "Avance native : extraction échouée pour " + next.videoId, e);
-                if (playGen.get() != gen) return;
-                if (giveUpIfPicked(next.videoId)) return;
-                if (!advanceNatively(app) && instance != null) {
-                    instance.notifyListeners("trackEnded", new JSObject());
-                }
+                if (giveUpIfPicked(next.videoId)) { advancingGen = 0; AudioService.searchOver(); return; }
+                // Réseau coupé : le titre n'y est pour rien, on le reprend au retour du réseau.
+            } while (networkCameBack(app, gen));
+            boolean down = !networkAnswers(app);   // « connecté » ne suffit pas : Wi-Fi sans Internet
+            if (playGen.get() != gen) return;
+            advancingGen = 0;
+            if (down) {
+                // Dix minutes sans réseau : on s'arrête là, sans brûler le reste de la file.
+                synchronized (upcoming) { upcoming.addFirst(next); }
+                AudioService.searchOver();
+                return;
             }
+            // Piste injouable : on tente la suivante plutôt que de
+            // laisser le silence s'installer.
+            if (!advanceNatively(app)) { AudioService.searchOver(); NativeQueue.continueAfter(app); }
         }).start();
         return true;
     }
@@ -477,6 +564,8 @@ public class AudioPlayerPlugin extends Plugin {
         intent.putExtra("title", t.title);
         intent.putExtra("artist", t.artist);
         intent.putExtra("thumb", t.thumb);
+        intent.putExtra("startAtMs", t.startAtMs);
+        intent.putExtra("requestedAt", t.requestedAt);
         // Le service tourne déjà en foreground (la lecture précédente vient de
         // s'achever) : startService suffit et évite le démarrage d'un second.
         // En cas de refus (service mort entre-temps, restriction Android 12+),
@@ -485,6 +574,7 @@ public class AudioPlayerPlugin extends Plugin {
             app.startService(intent);
         } catch (Exception e) {
             Log.e(TAG, "Avance native : service injoignable", e);
+            advancingGen = 0;
             if (instance != null) instance.notifyListeners("trackEnded", new JSObject());
             return;
         }
@@ -711,6 +801,7 @@ public class AudioPlayerPlugin extends Plugin {
         NativeQueue.release();
         Intent intent = new Intent(getContext(), AudioService.class);
         intent.putExtra("action", ACTION_STOP);
+        intent.putExtra("forget", Boolean.TRUE.equals(call.getBoolean("forget", false)));   // changement de compte
         getContext().startService(intent);
         
         JSObject result = new JSObject();
@@ -732,7 +823,16 @@ public class AudioPlayerPlugin extends Plugin {
         result.put("position", AudioService.getLastPositionSec());
         result.put("duration", AudioService.getLastDurationSec());
         result.put("isPlaying", AudioService.isLastPlaying());
+        result.put("videoId", AudioService.getLastVideoId());
+        result.put("waiting", AudioService.isWaiting());   // lecture demandée, son en attente du réseau
         call.resolve(result);
+    }
+
+    /** Minuterie d'arrêt en millisecondes, 0 pour l'annuler. Marche écran éteint et app fermée. */
+    @PluginMethod
+    public void setSleepTimer(PluginCall call) {
+        AudioService.setSleepTimer(Math.max(0, Math.round(call.getDouble("ms", 0.0))));
+        call.resolve();
     }
 
     // Seek absolu (en secondes)
@@ -956,12 +1056,13 @@ public class AudioPlayerPlugin extends Plugin {
         return rest.get(0);
     }
 
-    /** Purge ciblée : appelée quand ExoPlayer refuse une URL (403/410). */
-    public static void invalidateUrl(String videoId) {
+    /** Purge ciblée : appelée quand ExoPlayer refuse une URL (403/410). `fromFile` : il lisait
+     *  le fichier téléchargé. Une erreur du réseau, elle, ne dit rien du fichier. */
+    public static void invalidateUrl(String videoId, boolean fromFile) {
         if (videoId != null && !videoId.isEmpty()) urlCache.remove(videoId);
         // Fichier téléchargé illisible (abîmé) : le retirer, sinon il serait resservi
         // à chaque essai ; le titre repasse par le réseau.
-        if (com.sevenz.app.OfflineStore.localUri(videoId) != null) {
+        if (fromFile && com.sevenz.app.OfflineStore.localUri(videoId) != null) {
             Log.w(TAG, "Fichier hors ligne illisible, supprimé : " + videoId);
             com.sevenz.app.OfflineStore.delete(videoId);
         }

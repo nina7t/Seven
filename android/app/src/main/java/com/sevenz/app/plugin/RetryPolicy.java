@@ -1,6 +1,6 @@
 package com.sevenz.app.plugin;
 
-import java.util.Set;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -11,7 +11,8 @@ import java.util.concurrent.ConcurrentHashMap;
 final class RetryPolicy {
     enum Action { RETRY, SKIP, GIVE_UP }
 
-    private final Set<String> retried = ConcurrentHashMap.newKeySet();
+    // Titre -> endroit (ms) de son dernier raté.
+    private final Map<String, Long> retried = new ConcurrentHashMap<>();
     private volatile String picked = null;
 
     /** Lecture demandée par l'app. Un raté plus ancien ne compte plus : avant, il restait
@@ -26,12 +27,21 @@ final class RetryPolicy {
         if (videoId != null && videoId.equals(picked)) picked = null;
     }
 
+    boolean waitsForPick() { return picked != null; }
+
     boolean isPicked(String videoId) {
         return videoId != null && videoId.equals(picked);
     }
 
-    Action onError(String videoId) {
-        if (retried.add(videoId)) return Action.RETRY;
+    Action onError(String videoId) { return onError(videoId, 0); }
+
+    /** Le titre a bien avancé depuis son dernier raté : c'est une nouvelle panne, pas la même. */
+    Action onError(String videoId, long positionMs) {
+        Long before = retried.get(videoId);
+        if (before == null || positionMs > before + 30_000) {
+            retried.put(videoId, positionMs);
+            return Action.RETRY;
+        }
         // Oubli après abandon : une écoute ultérieure aura droit à sa reprise.
         retried.remove(videoId);
         return isPicked(videoId) ? Action.GIVE_UP : Action.SKIP;

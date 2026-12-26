@@ -278,8 +278,11 @@ public class YouTube {
                         let newStreams = streamManifest.compactMap { try? Stream(format: $0, availableAt: videoInfo.streamsAvailableAt) }
                         
                         // make sure only one stream per itag exists
+                        // Ajout SEVENZ (à remettre après une mise à jour de YouTubeKit) : pour le format 140,
+                        // celui que l'app joue, garder l'adresse de chaque client. AudioEngine choisit celle
+                        // qui se lit sans attendre la fin d'une publicité.
                         for stream in newStreams {
-                            if existingITags.insert(stream.itag.itag).inserted {
+                            if stream.itag.itag == 140 || existingITags.insert(stream.itag.itag).inserted {
                                 streams.append(stream)
                             }
                         }

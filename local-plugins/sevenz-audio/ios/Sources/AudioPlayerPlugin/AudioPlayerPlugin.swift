@@ -17,6 +17,7 @@ public class AudioPlayerPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "pause", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "resume", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setSleepTimer", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "isPlaying", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "getPosition", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "seekTo", returnType: CAPPluginReturnPromise),
@@ -44,6 +45,21 @@ public class AudioPlayerPlugin: CAPPlugin, CAPBridgedPlugin {
         engine.eventSink = { [weak self] event, data in
             self?.notifyListeners(event, data: data)
         }
+        // Même question et même délai qu'askPage sur Android. Tout se passe sur le thread principal.
+        engine.askPage = { [weak self] answer in
+            var answered = false
+            let once: (Bool) -> Void = { awake in
+                if !answered { answered = true; answer(awake) }
+            }
+            self?.bridge?.webView?.evaluateJavaScript(
+                "typeof skipNext==='function'&&typeof S!=='undefined'&&!!S.currentTrack&&S.queue.length>0"
+            ) { result, _ in once(result as? Bool == true) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { once(false) }
+        }
+        engine.waitForPage = { [weak self] answered in
+            guard let page = self?.bridge?.webView else { answered(); return }
+            page.evaluateJavaScript("1") { _, _ in answered() }
+        }
     }
 
     // MARK: - Lecture
@@ -59,10 +75,12 @@ public class AudioPlayerPlugin: CAPPlugin, CAPBridgedPlugin {
 
         DispatchQueue.main.async {
             self.engine.play(videoId: videoId, title: title, artist: artist, thumb: thumb) { error in
-                if let error = error {
-                    call.reject(error)
-                } else {
+                guard let error = error else { call.resolve(["success": true]); return }
+                self.engine.tellFailure { stillTrue in
+                    if stillTrue { call.reject(error); return }
+                    // Relancé depuis sans la page : elle quitte le chargement comme après une réussite.
                     call.resolve(["success": true])
+                    self.engine.confirmPause()
                 }
             }
         }
@@ -95,6 +113,12 @@ public class AudioPlayerPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func stop(_ call: CAPPluginCall) {
         DispatchQueue.main.async { self.engine.stop(); call.resolve(["success": true]) }
+    }
+
+    /// Pause dans `ms` millisecondes, même si la page dort. 0 = annuler.
+    @objc func setSleepTimer(_ call: CAPPluginCall) {
+        let ms = call.getDouble("ms") ?? 0
+        DispatchQueue.main.async { self.engine.setSleepTimer(ms: ms); call.resolve() }
     }
 
     @objc func isPlaying(_ call: CAPPluginCall) {
@@ -303,7 +327,10 @@ public class AudioPlayerPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("URL de recherche invalide")
             return
         }
-        URLSession.shared.dataTask(with: url) { data, _, err in
+        // 15 s et non les 60 s par défaut : au-delà, mieux vaut le message d'erreur de la page.
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 15
+        URLSession.shared.dataTask(with: req) { data, _, err in
             guard let data = data, err == nil,
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let items = json["items"] as? [[String: Any]],

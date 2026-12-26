@@ -98,6 +98,13 @@ final class AudioEngine: NSObject {
     /// passe à vrai dès la mise en mémoire tampon : comparé à lui, « ça joue » n'était
     /// jamais envoyé, et le JS ne remettait pas à zéro son compteur de titres en échec.
     private var announcedPlaying = false
+    /// La musique doit-elle jouer ? Vrai dès la demande, avant tout son : une pause arrivée pendant
+    /// un chargement (bouton, casque débranché, appel) doit encore compter quand le titre est prêt.
+    private var wantsPlay = false
+    /// Le titre courant n'a pas pu jouer et rien d'autre n'arrive : « lecture » doit le relancer.
+    private var failed = false
+    /// Un appel a coupé la musique : elle ne reprend après que si elle jouait avant.
+    private var resumeAfterInterruption = false
 
     private lazy var proxyBase: String = AudioEngine.loadProxyBase()
 
@@ -162,6 +169,8 @@ final class AudioEngine: NSObject {
               completion: @escaping (String?) -> Void) -> Int {
         playGen += 1
         let gen = playGen
+        wantsPlay = true
+        failed = false
         abortCrossfade()
         // Adresse à extraire (5-6 s) et un titre qui joue : on le laisse jouer jusqu'à ce que
         // le nouveau soit prêt, plutôt que d'imposer un silence. Adresse déjà en cache : le
@@ -173,6 +182,8 @@ final class AudioEngine: NSObject {
         }
 
         current = TrackMeta(videoId: videoId, title: title, artist: artist, thumb: thumb)
+        lastPosSec = 0   // celle de l'ancien titre : « lecture » après un échec s'en servirait
+        lastDurSec = 0
         retriedWithProxy = false
         retriedFresh = false
 
@@ -182,11 +193,11 @@ final class AudioEngine: NSObject {
             guard gen == self.playGen else { completion("Superseded"); return }
             if let primary = primary {
                 self.currentFallbackUrl = fallback
-                self.startPlayback(urlString: primary, autoplay: true)
+                self.startPlayback(urlString: primary, autoplay: self.wantsPlay)
                 completion(nil)
+                self.confirmPause()
             } else {
-                // Échec : on coupe l'ancien titre, sinon il continuerait sous le message d'erreur.
-                self.stopOutgoing()
+                self.giveUp()
                 completion(err ?? "Résolution impossible")
             }
         }
@@ -196,16 +207,40 @@ final class AudioEngine: NSObject {
     /// Lecture directe d'une URL (méthode `play` legacy).
     func play(url: String, title: String, artist: String, thumb: String) {
         playGen += 1
+        wantsPlay = true
+        failed = false
         abortCrossfade()
         stopCurrent()
         current = TrackMeta(videoId: "", title: title, artist: artist, thumb: thumb)
+        lastPosSec = 0
         currentFallbackUrl = nil
         retriedWithProxy = true
         retriedFresh = true
         startPlayback(urlString: url, autoplay: true)
     }
 
+    /// Pause demandée pendant le chargement : la page se croit en lecture dès que le titre est
+    /// prêt, on la détrompe juste après.
+    func confirmPause() {
+        if !wantsPlay { emit("playbackStateChanged", ["isPlaying": false]) }
+    }
+
+    /// Le titre ne partira pas. L'ancien, laissé en lecture pendant le chargement, s'arrête aussi
+    /// (il continuerait sous le message d'erreur) et l'écran verrouillé repropose « lecture ».
+    private func giveUp() {
+        stopCurrent()
+        stopOutgoing()
+        wantsPlay = false
+        failed = true
+        lastIsPlaying = false
+        updateNowPlaying()
+    }
+
     func pause() {
+        wantsPlay = false
+        resumeAfterInterruption = false
+        // Pendant un fondu, le titre suivant joue déjà : il continuerait seul (comme sur Android).
+        if crossfadeRunning { abortCrossfade() }
         player?.pause()
         outgoing?.pause()
         updateNowPlayingRate()
@@ -214,14 +249,43 @@ final class AudioEngine: NSObject {
     }
 
     func resume() {
-        guard let p = player else { return }
+        wantsPlay = true
+        guard let p = player else {
+            // Échec ou coupure de réseau : plus de lecteur, on relance le titre là où il en était.
+            // Un titre qui charge encore partira tout seul, inutile de le redemander.
+            guard failed, !current.videoId.isEmpty else { return }
+            let track = current, position = lastPosSec
+            _ = play(videoId: track.videoId, title: track.title, artist: track.artist, thumb: track.thumb) { [weak self] err in
+                guard let self = self, err != "Superseded" else { return }
+                if let err = err {
+                    self.lastPosSec = position   // pour l'essai suivant
+                    self.emitPlaybackError(name: err, videoId: track.videoId)
+                    return
+                }
+                self.restorePosition(position)
+                self.emit("trackChanged", ["videoId": track.videoId])
+            }
+            return
+        }
         p.play()
         if crossfadeMs > 0 { startFadeInIfNeeded() }
         updateNowPlayingRate()
     }
 
+    /// Replace un titre relancé là où il en était. La position est retenue tout de suite : si le
+    /// son ne vient toujours pas, l'essai suivant doit la retrouver.
+    private func restorePosition(_ position: Double) {
+        guard position > 2 else { return }
+        lastPosSec = position
+        player?.seek(to: CMTime(seconds: position, preferredTimescale: 600))
+    }
+
     func stop() {
         playGen += 1
+        wantsPlay = false
+        failed = false
+        resumeAfterInterruption = false
+        setSleepTimer(ms: 0)
         abortCrossfade()
         stopCurrent()
         stopOutgoing()
@@ -242,6 +306,27 @@ final class AudioEngine: NSObject {
         // Un seek annule un fondu en cours (comportement Android).
         if fadeOutStarted || crossfadeRunning { abortCrossfade() }
         nextTrackRequested = false
+    }
+
+    private var sleepTimer: DispatchSourceTimer?
+
+    /// Minuterie d'arrêt, tenue ici : écran éteint, la page dort et la sienne avec. 0 = annuler.
+    func setSleepTimer(ms: Double) {
+        sleepTimer?.cancel()
+        sleepTimer = nil
+        guard ms > 0 else { return }
+        let end = Date().addingTimeInterval(ms / 1000)
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        // Retard borné à 1 s : asyncAfter en tolère beaucoup plus sur une longue attente.
+        timer.schedule(wallDeadline: .now() + ms / 1000, leeway: .seconds(1))
+        timer.setEventHandler { [weak self] in
+            self?.sleepTimer = nil
+            // Très en retard : l'app était suspendue à l'heure dite, donc rien ne jouait.
+            // Ne pas couper la musique que la personne vient de relancer.
+            if Date().timeIntervalSince(end) < 30 { self?.pause() }
+        }
+        timer.resume()
+        sleepTimer = timer
     }
 
     func isPlaying() -> Bool { lastIsPlaying }
@@ -345,6 +430,9 @@ final class AudioEngine: NSObject {
         // Le titre précédent, laissé en lecture pendant l'extraction, s'arrête ici.
         stopOutgoing()
         stopCurrent()
+        // Nouvelle écoute, même titre compris : la coupure du silence de fin peut resservir.
+        capFiredFor = nil
+        silentSince = nil
         guard let p = makePlayer(urlString: urlString) else {
             emitPlaybackError(name: "INVALID_URL", videoId: current.videoId)
             return
@@ -563,8 +651,6 @@ final class AudioEngine: NSObject {
 
     private func promoteNextPlayer() {
         guard let np = nextPlayer else { return }
-        let wasPlaying = np.rate > 0 || (player?.rate ?? 0) > 0
-
         // Bascule : le prochain devient le courant.
         if let tok = itemEndObserver { NotificationCenter.default.removeObserver(tok); itemEndObserver = nil }
         itemStatusObs = nil
@@ -577,6 +663,8 @@ final class AudioEngine: NSObject {
         nextPlayer = nil
         nextItemStatusObs = nil
         current = nextMeta
+        capFiredFor = nil
+        silentSince = nil
         currentFallbackUrl = nextFallbackUrl
         retriedWithProxy = false
         retriedFresh = false
@@ -595,7 +683,7 @@ final class AudioEngine: NSObject {
         rateObs = player?.observe(\.timeControlStatus, options: [.new]) { [weak self] pl, _ in
             self?.onTimeControlStatus(pl)
         }
-        if !wasPlaying { player?.pause() }
+        if wantsPlay { player?.play() } else { player?.pause() }
 
         crossfadeRunning = false
         fadeOutStarted = false
@@ -623,39 +711,80 @@ final class AudioEngine: NSObject {
         nextTrackRequested = false
 
         // Avance native si la file a des titres (JS endormi possible).
-        if let next = upcoming.first {
-            upcoming.removeFirst()
-            let vid = next.videoId
-            current = TrackMeta(videoId: vid, title: next.title, artist: next.artist, thumb: next.thumb)
-            debug("[queue] avance native → \(vid)")
-            // Entre deux titres, plus aucun son ne sort : iOS peut suspendre l'appli au milieu
-            // de l'extraction. Une tâche d'arrière-plan nous laisse le temps de relancer le son.
-            var bgTask = UIBackgroundTaskIdentifier.invalid
-            bgTask = UIApplication.shared.beginBackgroundTask(withName: "sevenz-next-track") {
-                UIApplication.shared.endBackgroundTask(bgTask)
-                bgTask = .invalid
+        if upcoming.isEmpty { emit("trackEnded", [:]) } else { advanceNative() }
+    }
+
+    /// Passe au premier titre de la file sans la page web.
+    private func advanceNative() {
+        let next = upcoming.removeFirst()
+        let vid = next.videoId
+        playGen += 1
+        let gen = playGen
+        failed = false
+        // Suivant pas encore prêt : l'ancien reste audible, mais n'est plus suivi. Sinon sa fin,
+        // arrivée pendant l'extraction, ferait avancer la file une seconde fois.
+        if cachedUrl(for: vid) == nil { detachAsOutgoing() }
+        current = TrackMeta(videoId: vid, title: next.title, artist: next.artist, thumb: next.thumb)
+        lastPosSec = 0
+        lastDurSec = 0
+        debug("[queue] avance native → \(vid)")
+        resolveAudio(videoId: vid) { [weak self] primary, fallback, _ in
+            // Un titre demandé entre-temps a pris la main : ne pas le remplacer.
+            guard let self = self, gen == self.playGen else { return }
+            if let primary = primary {
+                self.currentFallbackUrl = fallback
+                self.retriedWithProxy = false
+                self.retriedFresh = false
+                self.startPlayback(urlString: primary, autoplay: self.wantsPlay)
+                self.emit("trackChanged", ["videoId": vid])
+                self.confirmPause()
+                // Préparer tout de suite le titre d'après, pendant que celui-ci joue.
+                self.preloadFirstUpcoming()
+            } else {
+                self.giveUp()
+                self.tellFailure { if $0 { self.emit("trackEnded", [:]) } }
             }
-            let endBgTask = {
-                if bgTask != .invalid { UIApplication.shared.endBackgroundTask(bgTask); bgTask = .invalid }
+        }
+    }
+
+    /// La page web répond-elle tout de suite ? Posé par le plugin.
+    var askPage: ((_ answer: @escaping (Bool) -> Void) -> Void)?
+
+    /// Rappelle dès que la page répond, même des heures après. Posé par le plugin.
+    var waitForPage: ((_ answered: @escaping () -> Void) -> Void)?
+
+    /// À un avis d'échec, la page change de titre ou s'arrête. Endormie, elle ne le lit qu'à son
+    /// réveil : si « lecture » ou « suivant » ont relancé la musique entre-temps, elle la couperait.
+    /// On attend donc qu'elle réponde, puis `send` dit si l'échec est encore vrai.
+    func tellFailure(_ send: @escaping (_ stillTrue: Bool) -> Void) {
+        guard UIApplication.shared.applicationState == .background, let waitForPage = waitForPage else {
+            send(true); return
+        }
+        let gen = playGen
+        waitForPage { send(gen == self.playGen) }
+    }
+
+    /// « Suivant » / « précédent » des écouteurs, de la montre ou de l'écran verrouillé. App en
+    /// arrière-plan, iOS peut avoir endormi la page : on lui demande d'abord si elle répond, et
+    /// sans réponse le téléphone agit seul (comme NativeQueue.skip sur Android). L'ordre ne lui est
+    /// pas envoyé en même temps : reçu à son réveil, il changerait de titre une seconde fois.
+    private func remoteSkip(_ event: String) {
+        guard UIApplication.shared.applicationState == .background, let askPage = askPage else {
+            emit(event, [:]); return
+        }
+        askPage { [weak self] awake in
+            guard let self = self else { return }
+            if !awake, event == "skipPrevious" {
+                self.seekTo(seconds: 0)   // la file ne connaît que la suite : retour au début du titre
+            } else if !awake, let i = self.upcoming.firstIndex(where: { $0.videoId != self.current.videoId }) {
+                // « Répéter ce titre » met le titre en cours dans la file : « suivant » le saute.
+                self.upcoming.removeFirst(i)
+                self.abortCrossfade()
+                self.wantsPlay = true
+                self.advanceNative()
+            } else {
+                self.emit(event, [:])
             }
-            resolveAudio(videoId: vid) { [weak self] primary, fallback, _ in
-                defer { endBgTask() }
-                guard let self = self else { return }
-                if let primary = primary {
-                    self.currentFallbackUrl = fallback
-                    self.retriedWithProxy = false
-                    self.retriedFresh = false
-                    self.stopCurrent()
-                    self.startPlayback(urlString: primary, autoplay: true)
-                    self.emit("trackChanged", ["videoId": vid])
-                    // Préparer tout de suite le titre d'après, pendant que celui-ci joue.
-                    self.preloadFirstUpcoming()
-                } else {
-                    self.emit("trackEnded", [:])
-                }
-            }
-        } else {
-            emit("trackEnded", [:])
         }
     }
 
@@ -705,10 +834,8 @@ final class AudioEngine: NSObject {
                     return
                 }
                 self.currentFallbackUrl = fallback
-                self.startPlayback(urlString: primary, autoplay: true)
-                if resumeAt > 2 {
-                    self.player?.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600))
-                }
+                self.startPlayback(urlString: primary, autoplay: self.wantsPlay)
+                self.restorePosition(resumeAt)
             }
             return
         }
@@ -716,7 +843,8 @@ final class AudioEngine: NSObject {
             retriedWithProxy = true
             debug("[audio] échec URL directe, retry via proxy")
             stopCurrent()
-            startPlayback(urlString: fb, autoplay: true)
+            startPlayback(urlString: fb, autoplay: wantsPlay)
+            restorePosition(resumeAt)
             return
         }
         emitPlaybackError(name: reason, videoId: vid)
@@ -755,7 +883,8 @@ final class AudioEngine: NSObject {
         if let item = player?.currentItem {
             let pos = item.currentTime().seconds
             let dur = item.duration.seconds
-            if pos.isFinite { lastPosSec = pos }
+            // Pas encore prêt, le lecteur annonce 0 : garder la position à laquelle on le relance.
+            if pos.isFinite, item.status == .readyToPlay { lastPosSec = pos }
             if dur.isFinite { lastDurSec = cappedDur(dur) }
         }
         lastIsPlaying = (player?.rate ?? 0) > 0 || player?.timeControlStatus == .playing
@@ -845,9 +974,17 @@ final class AudioEngine: NSObject {
             return
         }
         resolveWaiters[videoId] = [completion]
+        // App en arrière-plan sans aucun son (entre deux titres, reprise après une coupure) : iOS peut
+        // la suspendre au milieu de l'extraction. Cette tâche nous laisse le temps de relancer le son.
+        var bgTask = UIBackgroundTaskIdentifier.invalid
+        let endBgTask = {
+            if bgTask != .invalid { UIApplication.shared.endBackgroundTask(bgTask); bgTask = .invalid }
+        }
+        bgTask = UIApplication.shared.beginBackgroundTask(withName: "sevenz-next-track", expirationHandler: endBgTask)
         let completion: (String?, String?, String?) -> Void = { [weak self] primary, fallback, error in
             let waiters = self?.resolveWaiters.removeValue(forKey: videoId) ?? []
             waiters.forEach { $0(primary, fallback, error) }
+            endBgTask()
         }
         // Extraction sur l'iPhone (IP résidentielle, comme NewPipe sur Android) ;
         // le serveur, bloqué par YouTube depuis l'hébergeur, ne sert plus que de secours.
@@ -894,7 +1031,9 @@ final class AudioEngine: NSObject {
                 cont.resume(returning: value)
                 return true
             }
-            let task = Task { _ = finish(await extractLocally(videoId: videoId)) }
+            // Passé ce moment, vérifier une adresse (2 s) ferait tout perdre au plafond.
+            let checkUntil = Date().addingTimeInterval(timeoutSec - 3)
+            let task = Task { _ = finish(await extractLocally(videoId: videoId, checkUntil: checkUntil)) }
             DispatchQueue.global().asyncAfter(deadline: .now() + timeoutSec) {
                 if finish(nil) {
                     task.cancel()
@@ -905,18 +1044,43 @@ final class AudioEngine: NSObject {
     }
 
     /// Meilleur flux audio seul en m4a (AAC) : AVPlayer ne lit ni opus ni webm.
-    private static func extractLocally(videoId: String) async -> Extracted? {
+    private static func extractLocally(videoId: String, checkUntil: Date) async -> Extracted? {
         do {
             let streams = try await YouTube(videoID: videoId, methods: [.local]).streams
-            let best = streams.filterAudioOnly()
-                .filter { $0.fileExtension == .m4a }
-                .highestAudioBitrateStream()
-            if best == nil { NSLog("[sevenz-audio] aucun flux m4a pour %@ (%d flux au total)", videoId, streams.count) }
-            return best.map { Extracted(url: $0.url.absoluteString, availableAt: $0.availableAt) }
+            let m4a = streams.filterAudioOnly().filter { $0.fileExtension == .m4a }
+            guard var chosen = m4a.highestAudioBitrateStream() else {
+                NSLog("[sevenz-audio] aucun flux m4a pour %@ (%d flux au total)", videoId, streams.count)
+                return nil
+            }
+            // Le même format arrive de plusieurs clients YouTube. L'un le donne sans attente, mais il
+            // coupe souvent après la première minute (403, 1 fois sur 4 en décembre) : on ne le garde
+            // que si la fin du fichier répond. Sinon, adresse suivante, avec ses ~6 s d'attente.
+            let usual = chosen, itag = queryValue("itag", in: chosen.url)
+            for s in m4a.filter({ queryValue("itag", in: $0.url) == itag }).sorted(by: { $0.availableAt < $1.availableAt }) {
+                chosen = s
+                if s.availableAt > Date() { break }
+                if Date() >= checkUntil { chosen = usual; break }   // extraction lente : comme sans vérification
+                if await servesEnd(s.url) { break }
+            }
+            return Extracted(url: chosen.url.absoluteString, availableAt: chosen.availableAt)
         } catch {
             NSLog("[sevenz-audio] extraction locale KO pour %@ : %@", videoId, String(describing: error))
             return nil
         }
+    }
+
+    private static func queryValue(_ name: String, in url: URL) -> String? {
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == name }?.value
+    }
+
+    /// Demande les deux derniers octets : une adresse bridée répond 403 au lieu de 206.
+    private static func servesEnd(_ url: URL) async -> Bool {
+        guard let size = queryValue("clen", in: url).flatMap({ Int64($0) }), size > 2 else { return false }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 2
+        req.setValue("bytes=\(size - 2)-\(size - 1)", forHTTPHeaderField: "Range")
+        guard let (_, response) = try? await URLSession.shared.data(for: req) else { return false }
+        return (response as? HTTPURLResponse)?.statusCode == 206
     }
 
     private func resolveViaProxy(videoId: String, completion: @escaping (String?, String?, String?) -> Void) {
@@ -1018,14 +1182,15 @@ final class AudioEngine: NSObject {
         cc.pauseCommand.addTarget { [weak self] _ in self?.pause(); return .success }
         cc.togglePlayPauseCommand.addTarget { [weak self] _ in
             guard let s = self else { return .commandFailed }
-            s.lastIsPlaying ? s.pause() : s.resume()
+            // Titre en cours de chargement (pas encore de lecteur) : il compte comme « en lecture ».
+            s.lastIsPlaying || (s.wantsPlay && s.player == nil) ? s.pause() : s.resume()
             return .success
         }
         cc.nextTrackCommand.addTarget { [weak self] _ in
-            self?.emit("skipNext", [:]); return .success
+            self?.remoteSkip("skipNext"); return .success
         }
         cc.previousTrackCommand.addTarget { [weak self] _ in
-            self?.emit("skipPrevious", [:]); return .success
+            self?.remoteSkip("skipPrevious"); return .success
         }
         cc.changePlaybackPositionCommand.addTarget { [weak self] ev in
             guard let s = self, let e = ev as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
@@ -1053,12 +1218,15 @@ final class AudioEngine: NSObject {
               let typeRaw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
               let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else { return }
         if type == .began {
+            let wanted = wantsPlay   // avant pause(), qui l'efface
             pause()
+            resumeAfterInterruption = wanted
         } else if type == .ended {
             let optRaw = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
-            if AVAudioSession.InterruptionOptions(rawValue: optRaw).contains(.shouldResume) {
+            if resumeAfterInterruption, AVAudioSession.InterruptionOptions(rawValue: optRaw).contains(.shouldResume) {
                 resume()
             }
+            resumeAfterInterruption = false
         }
     }
 
@@ -1068,7 +1236,8 @@ final class AudioEngine: NSObject {
               let reasonRaw = info[AVAudioSessionRouteChangeReasonKey] as? UInt,
               let reason = AVAudioSession.RouteChangeReason(rawValue: reasonRaw),
               reason == .oldDeviceUnavailable else { return }
-        pause()
+        // iOS envoie cet avis depuis un autre thread que le principal.
+        DispatchQueue.main.async { self.pause() }
     }
 
     // MARK: - Events / helpers
@@ -1079,12 +1248,18 @@ final class AudioEngine: NSObject {
     }
 
     private func emitPlaybackError(name: String, videoId: String) {
-        emit("playbackError", [
-            "name": name,
-            "videoId": videoId,
-            "nativeRetry": false,
-            "nativeSkipped": false
-        ])
+        // Lecteur bloqué retiré : laissé en place, il renverrait plus tard une seconde erreur, et
+        // la page passerait seule au titre suivant.
+        giveUp()
+        tellFailure { stillTrue in
+            guard stillTrue else { return }
+            self.emit("playbackError", [
+                "name": name,
+                "videoId": videoId,
+                "nativeRetry": false,
+                "nativeSkipped": false
+            ])
+        }
     }
 
     private func debug(_ msg: String) {

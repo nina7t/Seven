@@ -36,4 +36,23 @@ public class RetryPolicyTest {
         p.onError("a");
         assertEquals(RetryPolicy.Action.SKIP, p.onError("a"));
     }
+
+    /** Titre touché, pas encore entendu : on n'attend pas dix minutes le retour du réseau. */
+    @Test public void waitsForPickUntilSound() {
+        RetryPolicy p = new RetryPolicy();
+        p.onPlayRequested("a", true);
+        org.junit.Assert.assertTrue(p.waitsForPick());
+        p.onStarted("a");
+        org.junit.Assert.assertFalse(p.waitsForPick());
+        p.onPlayRequested("b", false);
+        org.junit.Assert.assertFalse(p.waitsForPick());
+    }
+
+    /** Deuxième coupure de réseau plus loin dans le même titre : il a droit à sa reprise. */
+    @Test public void newTroubleLaterInTheSongIsRetried() {
+        RetryPolicy p = new RetryPolicy();
+        assertEquals(RetryPolicy.Action.RETRY, p.onError("a", 20_000));
+        assertEquals(RetryPolicy.Action.RETRY, p.onError("a", 90_000));
+        assertEquals(RetryPolicy.Action.SKIP, p.onError("a", 91_000));
+    }
 }

@@ -3713,10 +3713,14 @@ const Shelf = (() => {
   function away(uid) {
     const unsent = !!json(get('sevenz_lib_sync'))?.dirty;
     const months = keys('sevenz_wrap_').filter(k => /^\d{4}-\d{2}$/.test(k.slice(12)));
+    let whole = true;
     for (const k of [...KEEP, ...months, ...LIB]) {
-      const v = get(k);
+      const v = get(k), lib = LIB.includes(k);
       drop(k);   // d'abord : le même contenu en double ne tiendrait pas toujours
-      if (v !== null && (unsent || !LIB.includes(k))) put(`@${uid}:${k}`, v);
+      if (v === null || (lib && !unsent)) continue;
+      // Bibliothèque rangée en partie seulement : sans « at », elle ne remplacera pas celle du compte.
+      const ok = put(`@${uid}:${k}`, k === 'sevenz_lib_sync' && !whole ? '{"dirty":true}' : v);
+      if (lib && !ok) whole = false;
     }
     // Artistes suivis et bloqués : la liste est dans le compte, il ne reste ici que ce qui n'était pas parti.
     for (const n of ['sevenz_followed', 'sevenz_blocked']) {
@@ -7180,6 +7184,10 @@ function lsParse(key, fallback) {
   }
 }
 
+// Listes de la bibliothèque dont la copie sur l'appareil est en retard (stockage plein) : voir noteLibSync().
+const _notStored = new Set();
+const libStored = (key, ok) => { ok ? _notStored.delete(key) : _notStored.add(key); return ok; };
+
 // State
 const S = {
   player: null,
@@ -9792,15 +9800,15 @@ let _favsFullWarned = false;
 function saveFavorites() {
   const json = JSON.stringify(S.favorites);
   dlAutoSchedule();
-  try { localStorage.setItem('sevenz_favs', json); return true; } catch (e) {}
+  try { localStorage.setItem('sevenz_favs', json); return libStored('favs', true); } catch (e) {}
   for (const k of DISPOSABLE_STORES) {
-    try { localStorage.removeItem(k); localStorage.setItem('sevenz_favs', json); console.warn('[Likes] stockage plein, cache vidé :', k); return true; } catch (e) {}
+    try { localStorage.removeItem(k); localStorage.setItem('sevenz_favs', json); console.warn('[Likes] stockage plein, cache vidé :', k); return libStored('favs', true); } catch (e) {}
   }
   if (!_favsFullWarned) {
     _favsFullWarned = true;
     showToast('Mémoire de l’app pleine : tes derniers likes ne sont pas enregistrés sur cet appareil', 'error');
   }
-  return false;
+  return libStored('favs', false);
 }
 
 function toggleLike() {
@@ -11424,18 +11432,16 @@ function savePlaylists() {
     if (p.coverImage) covers[p.id] = p.coverImage;
     const c = {...p}; delete c.coverImage; return c;
   }).filter(p => !p.collab);   // les playlists à plusieurs ont leur propre stockage (bloc sp-partage)
-  try {
-    localStorage.setItem('sevenz_playlists', JSON.stringify(slim));
-    localStorage.setItem('sevenz_covers', JSON.stringify(covers));
-    dlAutoSchedule();
-  } catch(e) {
-    if (e.name === 'QuotaExceededError' || e.code === 22) {
-      localStorage.removeItem('sevenz_covers');
-      try { localStorage.setItem('sevenz_playlists', JSON.stringify(slim)); } catch(_) {}
-      showToast('Espace local plein : pochettes non sauvegardées. Utilise des images plus légères.', 'error');
-      return;
-    }
-  }
+  // Stockage plein : les caches partent d'abord, les pochettes personnelles en dernier (elles n'existent qu'ici).
+  const put = (key, v) => [null, ...DISPOSABLE_STORES].some(k => {
+    try { if (k) localStorage.removeItem(k); localStorage.setItem(key, v); return true; } catch (e) { return false; }
+  });
+  const lists = JSON.stringify(slim);
+  let ok = put('sevenz_playlists', lists);
+  if (!ok) { localStorage.removeItem('sevenz_covers'); ok = put('sevenz_playlists', lists); }
+  libStored('playlists', ok);
+  if (ok && put('sevenz_covers', JSON.stringify(covers))) dlAutoSchedule();
+  else showToast('Espace local plein : pochettes non sauvegardées. Utilise des images plus légères.', 'error');
   syncToCloud();
 }
 
@@ -12604,8 +12610,9 @@ function isAlbumSaved(id) { return !!id && S.savedAlbums.some(a => a.id === Stri
 function storeSavedAlbums() {
   const json = JSON.stringify(S.savedAlbums);
   for (const k of [null, ...DISPOSABLE_STORES]) {          // stockage plein : on vide d'abord les caches, comme saveFavorites()
-    try { if (k) localStorage.removeItem(k); localStorage.setItem('sevenz_saved_albums', json); return; } catch (e) {}
+    try { if (k) localStorage.removeItem(k); localStorage.setItem('sevenz_saved_albums', json); libStored('albums', true); return; } catch (e) {}
   }
+  libStored('albums', false);
   console.warn('[Albums] enregistrement impossible : stockage plein');
 }
 // Synchro : la liste ne part que si celle du compte a déjà été lue dans cette session.
@@ -18123,7 +18130,8 @@ async function logOut() {
 /** Recharge l'app pour quelqu'un d'autre : rien de ce qui est en mémoire ne doit lui parvenir. */
 async function restartApp() {
   S.isPlaying = false;   // l'état du lecteur est enregistré en quittant la page : il ne doit pas repartir seul
-  if (isNativeAudio()) await Promise.race([window.Capacitor.Plugins.AudioPlayerPlugin.stop(), new Promise(r => setTimeout(r, 500))]).catch(() => {});
+  // forget : Android garde le dernier titre et la file pour le widget et la voiture.
+  if (isNativeAudio()) await Promise.race([window.Capacitor.Plugins.AudioPlayerPlugin.stop({ forget: true }), new Promise(r => setTimeout(r, 500))]).catch(() => {});
   location.reload();
 }
 
@@ -18178,8 +18186,9 @@ function resolveStartupGate(user) {
   if (!user && localStorage.getItem('sevenz_guest')) askArtists(null);
   // Connecté : loadFromCloud() pose la question une fois le compte lu.
   if (!user && !localStorage.getItem('sevenz_guest')) openAuthModal(true); // 1er lancement, pas connecté → on demande de se connecter
-  // Génération en arrière-plan de la playlist Discover Weekly si absente/périmée.
-  setTimeout(() => { try { maybeGenerateDiscoverWeekly(); } catch(e) { console.error('[DiscoverWeekly]', e); } }, 100);
+  // Génération en arrière-plan de la playlist Discover Weekly si absente/périmée. Connecté : loadFromCloud() s'en
+  // charge, une fois le compte lu.
+  if (!user) setTimeout(() => { try { maybeGenerateDiscoverWeekly(); } catch(e) { console.error('[DiscoverWeekly]', e); } }, 100);
 }
 
 // Choix des artistes : proposé une seule fois par compte (ou par appareil pour un invité), et
@@ -18499,7 +18508,7 @@ async function handleNewLogin(user, doc) {
     const data = doc.data();
     // Changements restés ici à la dernière déconnexion, faute de réseau. Si le compte n'a pas bougé depuis,
     // c'est cette version qui est à jour ; sinon elle passe par la question ci-dessous.
-    const left = Shelf.library(user.uid), ahead = !!left && left.at === data.updatedAt;
+    const left = Shelf.library(user.uid), ahead = !!left?.at && left.at === data.updatedAt;
     const base = ahead ? left : data;
     if (left && !ahead) {
       localPl = [...left.playlists, ...localPl];
@@ -18513,16 +18522,26 @@ async function handleNewLogin(user, doc) {
     // Ne demander QUE s'il y a réellement du local absent du compte. Sans ce
     // filtre, se reconnecter sur son propre appareil déclenchait la question à
     // chaque fois, alors que le local n'était qu'une copie du cloud.
-    const newPl   = localPl.filter(lp => !cloudPl.find(p => p.name === lp.name));
+    const newPl   = localPl.filter(lp => !lp.smart && !cloudPl.find(p => p.name === lp.name));   // les automatiques se refont seules
     const newFavs = localFavs.filter(lf => !cloudFavs.find(f => f.id === lf.id));
     const newAlbums = localAlbums.filter(la => !cloudAlbums.find(a => a.id === la.id));
+    // Titres ajoutés ici à une playlist que le compte a déjà, et jamais partis. Comparés par titre et artiste :
+    // l'identifiant d'un titre peut changer quand sa vidéo est trouvée.
+    const late = new Map(), songOf = t => `${t.title}|${t.channel}`.toLowerCase();
+    if (left || lsParse(LIB_SYNC_KEY, {}).dirty) for (const c of cloudPl) {
+      const has = new Set((c.tracks || []).map(songOf)), mine = !c.smart && localPl.find(p => p.id === c.id);
+      const add = mine ? (mine.tracks || []).filter(t => !has.has(songOf(t))) : [];
+      if (add.length) late.set(c.id, add);
+    }
+    const lateCount = [...late.values()].flat().length;
 
     let merge = false;
-    if (newPl.length || newFavs.length || newAlbums.length) {
+    if (newPl.length || newFavs.length || newAlbums.length || lateCount) {
       const bits = [];
       if (newPl.length)   bits.push(`${newPl.length} playlist${newPl.length > 1 ? 's' : ''}`);
       if (newFavs.length) bits.push(`${newFavs.length} titre${newFavs.length > 1 ? 's' : ''} liké${newFavs.length > 1 ? 's' : ''}`);
       if (newAlbums.length) bits.push(`${newAlbums.length} album${newAlbums.length > 1 ? 's' : ''}`);
+      if (lateCount) bits.push(`${lateCount} titre${lateCount > 1 ? 's' : ''} de playlist`);
       merge = await askConfirm({
         title: 'Récupérer tes données locales ?',
         message: `Cet appareil contient ${bits.join(', ').replace(/, ([^,]*)$/, ' et $1')} qui ne sont pas dans ton compte. On les ajoute ?`,
@@ -18531,7 +18550,7 @@ async function handleNewLogin(user, doc) {
       });
     }
 
-    const mergedPl     = merge ? [...cloudPl, ...newPl] : cloudPl;
+    const mergedPl     = merge ? [...cloudPl.map(p => late.has(p.id) ? { ...p, tracks: [...(p.tracks || []), ...late.get(p.id)] } : p), ...newPl] : cloudPl;
     const mergedFavs   = merge ? [...cloudFavs, ...newFavs] : cloudFavs;
     const mergedAlbums = merge ? [...newAlbums, ...cloudAlbums] : cloudAlbums;
     if (merge || ahead) await ref.set({ playlists: mergedPl, favorites: mergedFavs, savedAlbums: mergedAlbums, updatedAt: at }, { merge: true });
@@ -18575,26 +18594,33 @@ function applyProfile(profile = {}) {
   if (av) av.innerHTML = `<img src="${esc(profile.photoBase64)}" style="width:100%;height:100%;border-radius:50%;object-fit:cover">`;
 }
 
-async function loadFromCloud(uid) {
+/** `doc` : le compte, s'il vient d'être lu. */
+async function loadFromCloud(uid, doc) {
   if (!_db) return;
   try {
-    const doc = await _db.collection('users').doc(uid).get();
+    doc ??= await _db.collection('users').doc(uid).get();
     if (doc.metadata?.fromCache) return;   // au mieux nos propres écritures : l'écoute apportera le vrai compte
+    // Changement fait ici et jamais parti (app fermée hors ligne). Si le compte n'a pas bougé depuis, c'est la
+    // bibliothèque d'ici qui est à jour, et elle part. Sinon joinAccount() propose d'ajouter ce qui lui manque.
+    const data = doc.data(), sync = lsParse(LIB_SYNC_KEY, {});
+    const ahead = !!sync.dirty && (doc.metadata?.hasPendingWrites || !!sync.at && sync.at === data?.updatedAt);
     // Connexion ou inscription coupée (réseau, app tuée) : elle reprend ici, avec la bibliothèque de l'appareil.
-    if (!accountMade(doc) || libUid() === '' || Shelf.has(uid)) { await joinAccount(_currentUser, doc); return; }
+    if (!accountMade(doc) || libUid() === '' || Shelf.has(uid) || (sync.dirty && !ahead)) { await joinAccount(_currentUser, doc); return; }
     setLibUid(uid);
-    const data = doc.data();
-    const cloudPlaylists = data.playlists || [];
-    const savedCovers = lsParse('sevenz_covers', {});
-    S.playlists = cloudPlaylists.map(p => ({ ...p, coverImage: savedCovers[p.id] || null }));
-    S.favorites = data.favorites || [];
-    S.savedAlbums = mergeCloudAlbums(data.savedAlbums);
     _albumsCloudUid = uid;
-    noteLibSync(data.updatedAt);
+    if (ahead) pushToCloud();
+    else {
+      const savedCovers = lsParse('sevenz_covers', {});
+      S.playlists = data.playlists.map(p => ({ ...p, coverImage: savedCovers[p.id] || null }));
+      S.favorites = data.favorites || [];
+      S.savedAlbums = mergeCloudAlbums(data.savedAlbums);
+      // Rien à renvoyer : sinon chaque lancement changerait la date du compte, et les autres appareils se croiraient en retard.
+      _applyingRemote = true;
+      try { savePlaylists(); saveFavorites(); storeSavedAlbums(); } finally { _applyingRemote = false; }
+      noteLibSync(data.updatedAt);
+      if (albumsDirty()) syncToCloud();
+    }
     window.spArtistsFromCloud?.(uid, data);
-    savePlaylists();
-    saveFavorites();
-    storeSavedAlbums();
     applyProfile(data.profile);
     renderPlaylistGrid?.();
     renderSidebarPlaylists?.();
@@ -18607,12 +18633,19 @@ async function loadFromCloud(uid) {
 
 let _syncTimer = null;
 let _syncPending = false;   // un envoi local est en attente : on n'écrase pas par le cloud
+let _syncSending = 0;       // envois partis, pas encore confirmés
 // { at : « updatedAt » du compte à la dernière synchro, dirty : un changement fait ici n'est pas encore confirmé }
+// Copie de l'appareil incomplète (stockage plein) : pas de « at », elle ne remplacera jamais le compte.
 const LIB_SYNC_KEY = 'sevenz_lib_sync';
-function noteLibSync(at, dirty = !!_syncTimer) { try { localStorage.setItem(LIB_SYNC_KEY, JSON.stringify({ at, dirty })); } catch (e) {} }
+function noteLibSync(at, dirty = !!_syncTimer || _syncSending > 0) {
+  try { localStorage.setItem(LIB_SYNC_KEY, JSON.stringify({ at: _notStored.size ? undefined : at, dirty })); }
+  catch (e) { localStorage.removeItem(LIB_SYNC_KEY); }
+}
 let _applyingRemote = false; // on applique le cloud : ne pas le renvoyer (boucle entre appareils)
 let _cloudUnsub = null, _cloudWatchUid = null;
 function syncToCloud() {
+  // Tout début du lancement, session pas encore rétablie : le changement est noté, loadFromCloud() l'enverra.
+  if (!_currentUser && libUid() && !_applyingRemote) noteLibSync(lsParse(LIB_SYNC_KEY, {}).at, true);
   if (!_currentUser || !_db || _applyingRemote || (libUid() !== null && libUid() !== _currentUser.uid)) return;
   clearTimeout(_syncTimer);
   _syncPending = true;
@@ -18622,21 +18655,24 @@ function syncToCloud() {
 function pushToCloud() {
   clearTimeout(_syncTimer);
   _syncTimer = null;
-  if (!_currentUser) { _syncPending = false; return; }
+  // Programmé avant une connexion qui attend encore une réponse : partir maintenant écraserait le compte.
+  if (!_currentUser || (libUid() !== null && libUid() !== _currentUser.uid)) { _syncPending = false; return; }
   const playlistsWithoutCovers = S.playlists.filter(p => !p.collab).map(p => { const c={...p}; delete c.coverImage; return c; });
   const albums = _albumsCloudUid === _currentUser.uid ? S.savedAlbums : null, at = Date.now();
   // JSON : retire les champs `undefined`. Firestore les refuse, et l'erreur bloquait toute la
   // synchronisation du compte jusqu'au redémarrage de l'app.
-  return _db.collection('users').doc(_currentUser.uid).set(JSON.parse(JSON.stringify({
+  const sent = _db.collection('users').doc(_currentUser.uid).set(JSON.parse(JSON.stringify({
     playlists: playlistsWithoutCovers,
     favorites: S.favorites,
     ...(albums ? { savedAlbums: albums } : {}),
     updatedAt: at
   // merge : le même document porte le profil (bio, photo) — un set() nu l'effaçait.
-  })), { merge: true })
+  })), { merge: true });
+  _syncSending++;
+  // Un autre changement peut déjà attendre son tour, ou être en route : il n'est pas confirmé pour autant.
+  return sent.finally(() => { _syncSending--; _syncPending = !!_syncTimer || _syncSending > 0; })
     .then(() => { noteLibSync(at); if (albums && albums === S.savedAlbums) setAlbumsDirty(false); })
-    .catch(e => { console.error('syncToCloud:', e); showToast('Synchronisation impossible : ' + (e.code || e.message), 'error'); })
-    .finally(() => { _syncPending = false; });
+    .catch(e => { console.error('syncToCloud:', e); showToast('Synchronisation impossible : ' + (e.code || e.message), 'error'); });
 }
 
 // Synchro automatique : quand un autre appareil modifie le compte (import CSV,
@@ -18659,6 +18695,8 @@ function startCloudWatch(uid) {
     const data = snap.data();
     window.spArtistsFromCloud?.(uid, data);
     if (_syncPending) return; // modif locale en cours d'envoi : elle gagne
+    // App ouverte hors ligne : première lecture du compte, avec peut-être un changement de la fois d'avant à envoyer.
+    if (_albumsCloudUid !== uid && lsParse(LIB_SYNC_KEY, {}).dirty) { loadFromCloud(uid, snap); return; }
     noteLibSync(data.updatedAt);
     const cloudPl = data.playlists || [];
     const cloudFavs = data.favorites || [];
